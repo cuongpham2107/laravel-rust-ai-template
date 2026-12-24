@@ -4,8 +4,10 @@
 .env.backup
 .env.production
 /.cargo/config.local.toml
+/.codegraph/
 /.codex
 /.cursor/
+/.e2e/
 /.idea
 /.nova
 /.vite

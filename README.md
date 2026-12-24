@@ -1,5 +1,45 @@
 <p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
 
+## Bắt đầu
+
+Cần có [Rust](https://rustup.rs) và Node 24.11 trở lên.
+
+```bash
+npm install
+cp .env.example .env
+cargo run -- key:generate
+cargo run -- migrate
+npm run dev
+```
+
+Mở http://localhost:8000. Để dùng quy trình đặc tả và test trình duyệt, cài thêm:
+
+```bash
+npm install -g @fission-ai/openspec
+npx e2e-web install chromium
+```
+
+Nên có thêm [CodeGraph](https://www.npmjs.com/package/@colbymchenry/codegraph) để AI tìm code nhanh và biết sửa chỗ nào ảnh hưởng chỗ nào:
+
+```bash
+npm install -g @colbymchenry/codegraph
+codegraph init
+```
+
+## Làm chức năng mới với AI
+
+1. `/openspec-propose <chức năng>`: AI viết đặc tả, bạn đọc phần ví dụ rồi duyệt.
+2. `/openspec-apply-change`: AI viết test và code.
+3. `/openspec-verify-change`: đối chiếu code với đặc tả.
+4. `/openspec-archive-change`: gộp vào `openspec/specs/`.
+
+Kiểm tra trước khi commit:
+
+```bash
+cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
+npm run types:check && npm run check && npm run test:e2e
+```
+
 ## About Laravel
 
 Laravel for Rust is a full-stack web framework built for ambitious applications. We believe building software should be a productive, rewarding experience from day one. Laravel gives you everything you need out of the box by handling the foundational pieces of modern web development, such as:

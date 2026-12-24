@@ -16,15 +16,25 @@ This is a full-stack Laravel for Rust application with an Inertia + React + Type
 - `resources/js/pages/` — Inertia React page components.
 - `tests/` — Feature and direct component tests (`#[laravel::test]`).
 
+## Workflow
+
+New or changed business behavior goes through OpenSpec: start with the `openspec-propose` skill, wait for the user to approve the specs, then use `openspec-apply-change`, `openspec-verify-change` and `openspec-archive-change`. `openspec/specs/` describes how the app behaves today. Fixes that restore specified behavior, refactors and upgrades don't need a change.
+
 ## Commands
 
+- First-time setup: follow "Bắt đầu" in `README.md`
 - Run tests: `cargo test` (filter by name, e.g. `cargo test posts`)
 - Run app commands: `laravel <command>` (e.g. `laravel route:list`, `laravel list`, `laravel migrate`), or `cargo run -- <command>` if the `laravel` CLI is not installed
-- Lint Rust: `cargo clippy --all-targets`
+- Run browser tests: `npm run test:e2e`
+- Lint Rust: `cargo clippy --all-targets -- -D warnings`
 - Format Rust: `cargo fmt`
 - Typecheck frontend: `npm run types:check`
 - Lint/format frontend: `npm run check` / `npm run check:fix`
 - Build frontend assets: `npm run build` (or `npm run build:ssr` for SSR)
+
+## Finding Code
+
+If `.codegraph/` exists, use CodeGraph before grep or reading whole files: the `codegraph_explore` MCP tool, or `codegraph explore "<question or symbol names>"` in the shell. Before changing a shared function, check what depends on it with `codegraph impact <symbol>`. If `.codegraph/` doesn't exist, use grep; don't create the index yourself. CodeGraph covers source code only, so read docs and config files directly.
 
 ## Conventions
 
@@ -47,3 +57,5 @@ Load the relevant skill under `.agents/skills/` when working on these areas:
 - `testing-laravel-rust-apps` — Writing feature tests, database/factory/seeder setup, faking subsystems, and testing jobs and scheduled code directly.
 - `inertia-frontend` — Building Inertia v3 + React + TypeScript pages, forms, shared props, and Vite Plus assets.
 - `upgrading-laravel-rust` — Upgrading `laravel-rust` to the latest release and applying applicable changes from the bundled `docs/upgrade.md`.
+
+End-to-end tests use e2e; read .agents/skills/e2e/SKILL.md before writing or running one.
