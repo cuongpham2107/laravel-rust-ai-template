@@ -11,6 +11,8 @@ rules:
     - Every permission has a scenario for someone who is not allowed.
   design:
     - Read the installed framework docs first. Prefer what the framework already provides.
+    - If the change touches Rust, load the google-rust-style and writing-laravel-rust-apps skills before writing the design.
+    - If the change touches Rust, add a "Rust interface" section with the main types, function signatures and error cases as Rust code without bodies, each with one plain Vietnamese sentence. Code follows this section; if it has to differ, update the design first.
   tasks:
     - Every scenario has a test, written before the code.
     - Every main user flow also has one browser test in tests/*.e2e.ts, using exact locators only (no agent steps).
@@ -18,6 +20,7 @@ rules:
 operations:
   apply:
     guidance:
+      - Before editing any .rs file, load the google-rust-style skill if its rules aren't already in context, and follow the design's "Rust interface" section.
       - Before marking a task complete, run cargo fmt, cargo clippy --all-targets -- -D warnings, cargo test, npm run types:check, npm run check and npm run test:e2e.
 
 lifecycle:

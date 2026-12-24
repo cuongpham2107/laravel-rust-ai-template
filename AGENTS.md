@@ -39,6 +39,7 @@ If `.codegraph/` exists, use CodeGraph before grep or reading whole files: the `
 ## Conventions
 
 - Check the installed framework docs first. Never guess Laravel for Rust APIs from Laravel PHP or other Rust frameworks—use the `writing-laravel-rust-apps` skill to locate and read the exact Markdown docs for the installed `laravel-rust` version.
+- Before writing or reviewing any Rust, follow the `google-rust-style` skill; load it if its rules aren't already in your context. Laravel conventions win where they differ.
 - Check sibling files before adding new code and match the application's existing patterns. Be disciplined about creating new folders—organize cleanly by domain, keep a model's factory and policy in the same file as the model, and group small sets of events or listeners together rather than splitting every type into its own file.
 - Keep handlers lean and resource-oriented, using standard CRUD actions (`index`, `show`, `create`, `store`, `edit`, `update`, `destroy`). When an operation doesn't fit those verbs, create a focused sub-resource handler module rather than adding custom verb functions to an existing resource.
 - Write expressive, direct, idiomatic Rust. Favor clear domain names, short cohesive functions, and shallow structure over layers of indirection (no speculative repositories or abstract wrappers). Use comments sparingly—only for a non-obvious *why*, never to narrate what the code does.
@@ -49,6 +50,7 @@ If `.codegraph/` exists, use CodeGraph before grep or reading whole files: the `
 Load the relevant skill under `.agents/skills/` when working on these areas:
 
 - `writing-laravel-rust-apps` — Locating version-matched framework docs, application structure, resource handlers, action functions, and Rust style.
+- `google-rust-style` — General Rust style from Google's guide: ownership, naming, error handling, `unsafe`. Laravel conventions win where they differ.
 - `database-and-models` — Models, typed queries, relationships, forward-only migrations, schema builder, and factories.
 - `validation-and-input` — Typed request bodies (`Valid<T>`), query structs (`Query<T>`), authorization hooks, and custom rules.
 - `auth-and-authorization` — Session/request authentication, auth pages, `#[policy]` structs, and permission checks.
