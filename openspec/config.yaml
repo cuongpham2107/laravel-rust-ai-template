@@ -4,17 +4,22 @@ context: |
   Reply and write all artifacts in Vietnamese, in plain words a non-developer can check.
   Keep OpenSpec structural headings and SHALL/MUST keywords in English.
   If a business rule is unclear, ask the user with a suggested answer. Never guess.
+  Users are in Vietnam but the framework clock is UTC. Work out "today", "this month" and every date limit in Asia/Ho_Chi_Minh.
 
 rules:
   specs:
+    - Write requirement names, rules and scenarios in Vietnamese. Only structural headings and SHALL/MUST/GIVEN/WHEN/THEN stay in English.
     - Every rule with a number, unit or date has a scenario with real numbers.
     - Every permission has a scenario for someone who is not allowed.
+    - Every rule about "today", "this month" or a date limit has a scenario between 00:00 and 07:00 Vietnam time.
   design:
     - Read the installed framework docs first. Prefer what the framework already provides.
     - If the change touches Rust, load the google-rust-style and writing-laravel-rust-apps skills before writing the design.
     - If the change touches Rust, add a "Rust interface" section with the main types, function signatures and error cases as Rust code without bodies, each with one plain Vietnamese sentence. Code follows this section; if it has to differ, update the design first.
+    - For every status change, uniqueness or limit rule, say what happens when two requests arrive at once. Enforce it in the database (conditional update, lock or constraint), not by checking first and writing later.
+    - For every email, payment or call to another service, say what happens if the step after it fails and the job runs again.
   tasks:
-    - Every scenario has a test, written before the code.
+    - Every scenario has a test, written before the code. Make the failing test and the code two separate tasks, in that order.
     - Every main user flow also has one browser test in tests/*.e2e.ts, using exact locators only (no agent steps).
 
 operations:
@@ -22,6 +27,12 @@ operations:
     guidance:
       - Before editing any .rs file, load the google-rust-style skill if its rules aren't already in context, and follow the design's "Rust interface" section.
       - Before marking a task complete, run cargo fmt, cargo clippy --all-targets -- -D warnings, cargo test, npm run types:check, npm run check and npm run test:e2e.
+      - |
+        When verifying a change, passing tests are not enough. Write throwaway tests that try to break the code, run them, report every failure as CRITICAL, then delete them. List each test and its result in the report. Always cover:
+        - Every query string and form field at the smallest and largest value its type can hold. No input may cause a 500.
+        - Two conflicting requests sent together with tokio::join!, such as approve and reject, or the same create twice. Exactly one may succeed.
+        - Every job with an email, payment or outside call: make the database write after it fail (in SQLite, a trigger with RAISE(ABORT)), remove the trigger, retry the job, and count what was sent. Calling the job twice without a failure does not count.
+        - "Today" and "this month" at 01:00 Vietnam time on the first day of a month, in the backend and in the page.
 
 lifecycle:
   actions:
