@@ -133,6 +133,16 @@ pub async fn build_xlsx(
 ```
 Sinh file `.xlsx` theo mẫu khách hoàn toàn từ các bản chốt hiệu lực.
 
+```rust
+pub async fn build_xlsx_for_trips(
+    customer_id: u64,
+    template_key: &str,
+    trip_ids: &[u64],
+    options: &ExportOptions,
+) -> laravel::Result<BuiltStatement>;
+```
+Tìm bản chốt hiệu lực cho danh sách chuyến rồi sinh file `.xlsx`; từ chối nếu bất kỳ chuyến nào chưa có bản chốt hiệu lực.
+
 ## Phân loại test cũ
 
 ### Giữ
