@@ -4,7 +4,20 @@ use laravel::prelude::*;
 use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
 
-use crate::models::{Area, Customer, RouteStop, Trip, User};
+use crate::models::{Area, Customer, RouteStop, Trip, TripStatus, User};
+
+/// Trạng thái hiển thị của đơn, tính từ `Trip` thay vì lưu cột riêng.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OrderStatus {
+    Draft,
+    Assigned,
+    Sent,
+    InTransit,
+    Handover,
+    Completed,
+    Cancelled,
+}
 
 /// `Hhhk` là đơn hàng hóa hàng không, `External` là đơn hàng ngoài.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Enum)]
@@ -64,6 +77,33 @@ pub struct Order {
     pub trip: HasOne<Option<Trip>>,
     #[has_many]
     pub stops: HasMany<RouteStop>,
+}
+
+impl Order {
+    /// Tính trạng thái đơn từ chuyến; phải nạp `Order::trip` trước.
+    pub fn status(&self) -> OrderStatus {
+        let Some(trip) = self.trip.as_ref() else {
+            return if self.cancelled_at.is_some() {
+                OrderStatus::Cancelled
+            } else {
+                OrderStatus::Draft
+            };
+        };
+
+        if trip.delivered_at.is_some() {
+            return OrderStatus::Completed;
+        }
+
+        match trip.status {
+            TripStatus::Pending if trip.sent_at.is_some() => OrderStatus::Sent,
+            TripStatus::Pending => OrderStatus::Assigned,
+            TripStatus::Started => OrderStatus::Sent,
+            TripStatus::Delivering => OrderStatus::InTransit,
+            TripStatus::Handover => OrderStatus::Handover,
+            TripStatus::Delivered | TripStatus::Completed => OrderStatus::Completed,
+            TripStatus::Cancelled => OrderStatus::Cancelled,
+        }
+    }
 }
 
 #[factory(Order)]

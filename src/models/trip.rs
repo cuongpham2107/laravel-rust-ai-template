@@ -19,7 +19,7 @@ pub enum TripKind {
 }
 
 /// Trạng thái dùng chung cho cả chuyến và đơn của nó. `Handover` là đang chờ lái xe khác nhận bàn giao.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Enum)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum)]
 #[serde(rename_all = "snake_case")]
 pub enum TripStatus {
     Pending,
@@ -29,6 +29,32 @@ pub enum TripStatus {
     Handover,
     Completed,
     Cancelled,
+}
+
+impl TripStatus {
+    pub fn can_become(self, next: Self, kind: TripKind) -> bool {
+        let is_cargo = kind == TripKind::Cargo;
+
+        match self {
+            Self::Pending => matches!(next, Self::Started | Self::Cancelled),
+            Self::Started => match next {
+                Self::Delivering => is_cargo,
+                Self::Completed => !is_cargo,
+                Self::Handover | Self::Cancelled | Self::Pending => true,
+                Self::Started | Self::Delivered => false,
+            },
+            Self::Delivering => {
+                is_cargo && matches!(next, Self::Delivered | Self::Handover | Self::Cancelled | Self::Started)
+            }
+            Self::Delivered => is_cargo && matches!(next, Self::Completed | Self::Cancelled | Self::Delivering),
+            Self::Handover => match next {
+                Self::Delivering => is_cargo,
+                Self::Started | Self::Cancelled => true,
+                Self::Pending | Self::Delivered | Self::Handover | Self::Completed => false,
+            },
+            Self::Completed | Self::Cancelled => false,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]

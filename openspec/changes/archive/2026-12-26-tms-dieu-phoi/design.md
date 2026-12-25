@@ -207,9 +207,14 @@ pub enum DispatchError {
     #[status(422)] VehicleUnavailable,
     #[status(422)] DriverRequired,
     #[status(422)] DriverInactive,
+    #[status(422)] InvalidReference,
+    #[status(422)] FieldTooLong,
+    #[status(422)] InvalidTotalWeight,
 }
 ```
 Lý do từ chối: 409 là đơn đã đổi trạng thái, 422 là thông tin nhập chưa đúng. Đơn hoặc chuyến không tồn tại thì framework trả 404.
+
+`InvalidReference` là mã tham chiếu (`area_id`, `customer_id`, `location_id`, `vehicle_id`, `driver_id`) vượt `i64::MAX`, nên không thể đưa vào truy vấn hay ghi xuống Postgres. `FieldTooLong` là `cargo_name` hoặc `rate_type` quá 255 ký tự (giới hạn `varchar`). `InvalidTotalWeight` là `total_weight` không dương hoặc vượt phạm vi `decimal(10,2)`. Cả ba đều được kiểm tra trước khi chạm database, để tránh lỗi 500 từ driver. Vì lý do tương tự, `order_id`/`trip_id` vượt `i64::MAX` trả về `ModelNotFound` (404) y hệt một bản ghi không tồn tại, không cần biến thể riêng.
 
 ## Giả định về thay đổi khác
 

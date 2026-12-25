@@ -49,7 +49,7 @@ pub use fee_type::{FeeType, FeeTypeFactory};
 pub use freight_rate::{FreightRate, FreightRateFactory, PricingMethod};
 pub use freight_rate_tier::{FreightRateTier, FreightRateTierFactory};
 pub use location::{GeofenceType, Location, LocationFactory, LocationType};
-pub use order::{CargoType, Order, OrderFactory, OrderType};
+pub use order::{CargoType, Order, OrderFactory, OrderStatus, OrderType};
 pub use overtime_registration::{OvertimeRegistration, OvertimeRegistrationFactory, OvertimeStatus};
 pub use route_stop::{RouteStop, RouteStopFactory, StopKind};
 pub use route_travel_time::{RouteTravelTime, RouteTravelTimeFactory};
