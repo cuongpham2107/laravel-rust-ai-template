@@ -189,7 +189,6 @@ Năm lỗi nghiệp vụ trả về khi thiếu km bắt buộc, km giảm theo 
 
 ```rust
 /// Chia một chuyến thành các chặng lái, theo thứ tự.
-#[must_use]
 pub fn trip_legs(run: &TripRun) -> Result<Vec<Leg>, KmError>;
 ```
 Hàm duy nhất nhận dữ liệu một chuyến và trả về danh sách các chặng nối liền nhau hoặc lỗi km.
@@ -263,7 +262,8 @@ Khung giờ vào/ra của ca; `as_of` dùng làm mốc tính tạm khi ca chưa 
 
 ```rust
 /// Giờ làm và công tính theo giờ Việt Nam (`Asia/Ho_Chi_Minh`).
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// Chỉ derive `PartialEq` vì `ShiftType` ở model chưa derive `Eq`.
+#[derive(Clone, Debug, PartialEq)]
 pub struct ShiftWork {
     pub work_date: Date,
     pub day_minutes: u32,
@@ -295,7 +295,8 @@ Trạng thái km ngoài chuyến: chưa đủ số đồng hồ (`Unknown`), tí
 
 ```rust
 /// KPI của một ca.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// Chỉ derive `PartialEq` vì `ShiftWork` chứa `ShiftType` chưa derive `Eq`.
+#[derive(Clone, Debug, PartialEq)]
 pub struct ShiftKpi {
     pub in_trips: Km,
     pub outside: OutsideKm,
