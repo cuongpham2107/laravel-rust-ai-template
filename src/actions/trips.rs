@@ -3,7 +3,8 @@ use laravel::errors::Status;
 use laravel::model::ModelNotFound;
 use laravel::time::Timestamp;
 
-use crate::models::{Trip, TripStatus};
+use crate::jobs::charges::CalculateTripCharge;
+use crate::models::{Trip, TripKind, TripStatus};
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error, Status)]
 pub enum TripStatusError {
@@ -30,6 +31,7 @@ pub async fn change_status(trip_id: u64, to: TripStatus, at: Timestamp) -> larav
         let mut trip = Trip::query().lock_for_update().find_or_fail(trip_id).await?;
         let from = trip.status;
         let needs_sent_at = trip.sent_at.is_none();
+        let was_first_delivery = trip.delivered_at.is_none();
 
         if !from.can_become(to, trip.kind) {
             return Err(TripStatusError::NotAllowed { from, to }.into());
@@ -66,6 +68,10 @@ pub async fn change_status(trip_id: u64, to: TripStatus, at: Timestamp) -> larav
                 return Err(TripStatusError::AlreadyRunning.into());
             }
             return Err(error);
+        }
+
+        if to == TripStatus::Delivered && was_first_delivery && trip.kind == TripKind::Cargo {
+            CalculateTripCharge { trip_id }.dispatch().await?;
         }
 
         Ok(trip)
