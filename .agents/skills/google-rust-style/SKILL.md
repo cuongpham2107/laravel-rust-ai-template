@@ -20,7 +20,7 @@ description: Áp dụng Google Rust Style Guide cho thiết kế API, tổ chứ
 - Độ dài dòng theo `rustfmt.toml` của project (120), không phải 100.
 - Model, enum riêng của nó, policy và factory nằm chung một file; không tách mỗi kiểu một file.
 - `src/console/mod.rs` được chứa lịch chạy, dù là module cha.
-- Hầu như không viết comment. Doc comment `///` chỉ cần khi viết crate cho nơi khác dùng.
+- Mỗi model có comment `///` ngắn bằng tiếng Việt, xem `STYLE.md`. Chỗ khác hầu như không viết comment.
 - `use laravel::prelude::*;` là cách dùng chuẩn trong handler và route.
 
 ## Checklist cốt lõi

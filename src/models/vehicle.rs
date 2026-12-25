@@ -1,0 +1,99 @@
+use laravel::db::Condition;
+use laravel::model::{BelongsTo, Faker, HasMany, HasOne, IntoCreate, create, factory, model};
+use laravel::numeric::Decimal;
+use laravel::prelude::*;
+use laravel::time::Timestamp;
+use serde::{Deserialize, Serialize};
+
+use crate::models::{Document, Driver, Trip, VehicleKmCycle, VehicleMaintenanceJob, VehicleOwner, VehiclePosition};
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Enum)]
+#[serde(rename_all = "snake_case")]
+pub enum VehicleType {
+    Normal,
+    Cold,
+    AntiVibration,
+    Container,
+    Flatbed,
+    BatWing,
+    AviationSecurity,
+    Other,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Enum)]
+#[serde(rename_all = "snake_case")]
+pub enum VehicleOwnership {
+    Company,
+    Rent,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Enum)]
+#[serde(rename_all = "snake_case")]
+pub enum VehicleAvailability {
+    Available,
+    Off,
+    Maintenance,
+}
+
+/// Xe của công ty hoặc xe thuê. Vị trí hiện tại nằm ở `VehiclePosition`, giấy tờ ở `Document`.
+#[model]
+pub struct Vehicle {
+    pub id: u64,
+    pub plate_number: String,
+    pub registration_number: Option<String>,
+    #[default]
+    pub vehicle_type: VehicleType,
+    pub owner_id: u64,
+    #[default]
+    pub ownership: VehicleOwnership,
+    #[default]
+    pub availability: VehicleAvailability,
+    pub make: Option<String>,
+    pub model_year: Option<i16>,
+    pub load_capacity: Option<Decimal>,
+    pub door_count: Option<i16>,
+    pub cargo_volume: Option<Decimal>,
+    pub odometer_km: Option<Decimal>,
+    #[default]
+    pub km_limit: i32,
+    pub external_driver_name: Option<String>,
+    pub notes: Option<String>,
+    #[default]
+    pub is_active: bool,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+    pub deleted_at: Option<Timestamp>,
+
+    #[belongs_to]
+    pub owner: BelongsTo<VehicleOwner>,
+    #[has_many]
+    pub drivers: HasMany<Driver>,
+    #[has_many]
+    pub documents: HasMany<Document>,
+    #[has_one]
+    pub position: HasOne<Option<VehiclePosition>>,
+    #[has_many]
+    pub km_cycles: HasMany<VehicleKmCycle>,
+    #[has_many]
+    pub maintenance_jobs: HasMany<VehicleMaintenanceJob>,
+    #[has_many]
+    pub trips: HasMany<Trip>,
+}
+
+impl Vehicle {
+    pub fn is_not_deleted() -> Condition {
+        Self::deleted_at.is_null()
+    }
+}
+
+#[factory(Vehicle)]
+pub struct VehicleFactory;
+
+impl VehicleFactory {
+    fn definition(fake: &mut Faker) -> impl IntoCreate<Vehicle> {
+        create!(Vehicle {
+            plate_number: format!("29C-{}", fake.unique().number(10_000..=99_999)),
+            owner: VehicleOwner::factory(),
+        })
+    }
+}

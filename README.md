@@ -2,9 +2,10 @@
 
 ## Bắt đầu
 
-Cần có [Rust](https://rustup.rs) và Node 24.11 trở lên.
+Cần có [Rust](https://rustup.rs), Node 24.11 trở lên và PostgreSQL 16. Có Docker thì lệnh `docker compose up` bên dưới bật sẵn PostgreSQL; đã cài PostgreSQL riêng thì bỏ qua lệnh đó và sửa `DATABASE_URL` trong `.env`. Tài khoản database cần quyền tạo database, vì mỗi test chạy trên một bản sao riêng.
 
 ```bash
+docker compose up -d --wait
 npm install
 cp .env.example .env
 cargo run -- key:generate
@@ -12,7 +13,9 @@ cargo run -- migrate
 npm run dev
 ```
 
-Mở http://localhost:8000. Để dùng quy trình đặc tả và test trình duyệt, cài thêm:
+Mở http://localhost:8000. Nếu `.env` có từ trước khi project chuyển sang PostgreSQL, sửa hai dòng `DB_CONNECTION` và `DATABASE_URL` cho giống `.env.example`.
+
+Để dùng quy trình đặc tả và test trình duyệt, cài thêm:
 
 ```bash
 npm install -g @fission-ai/openspec

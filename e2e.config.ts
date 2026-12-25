@@ -1,8 +1,6 @@
 import { web } from '@e2e-dev/web';
 import type { E2EConfig } from 'e2e';
 
-const database = 'storage/app/e2e.sqlite';
-
 export default {
     targets: [
         {
@@ -12,15 +10,12 @@ export default {
                 command: {
                     executable: 'sh',
                     // Start every run from an empty database, separate from the development one.
-                    args: [
-                        '-c',
-                        `rm -f ${database}* && npm run build && cargo run -- migrate --force && exec cargo run`,
-                    ],
+                    args: ['-c', 'npm run build && cargo run -- migrate:fresh --force && exec cargo run'],
                     env: {
                         SERVER_PORT: '{port}',
                         APP_URL: 'http://127.0.0.1:{port}',
-                        DB_CONNECTION: 'sqlite',
-                        DATABASE_URL: `sqlite://${database}?mode=rwc`,
+                        DB_CONNECTION: 'postgres',
+                        DATABASE_URL: 'postgres://postgres:postgres@127.0.0.1/laravel_e2e',
                     },
                     inheritEnv: ['CARGO_*', 'RUSTUP_*'],
                     startupTimeout: 300_000,

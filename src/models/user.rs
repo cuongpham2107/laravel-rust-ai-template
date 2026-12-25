@@ -1,8 +1,11 @@
 use laravel::auth::{Authenticatable, RememberToken};
 use laravel::hash::PasswordHash;
-use laravel::model::{Faker, IntoCreate, create, factory, model};
+use laravel::model::{Faker, HasOne, IntoCreate, create, factory, model};
 use laravel::time::Timestamp;
 
+use crate::models::Driver;
+
+/// Tài khoản đăng nhập của nhân viên và lái xe. Hồ sơ lái xe nằm ở `Driver`.
 #[model]
 #[derive(Authenticatable)]
 pub struct User {
@@ -12,10 +15,20 @@ pub struct User {
     pub email_verified_at: Option<Timestamp>,
     #[serde(skip)]
     pub password: PasswordHash,
+    pub phone: Option<String>,
+    pub employee_code: Option<String>,
+    #[default]
+    pub is_active: bool,
+    #[serde(skip)]
+    pub fcm_token: Option<String>,
+    pub fcm_token_updated_at: Option<Timestamp>,
     #[serde(skip)]
     pub remember_token: Option<RememberToken>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
+
+    #[has_one]
+    pub driver: HasOne<Option<Driver>>,
 }
 
 #[factory(User)]
