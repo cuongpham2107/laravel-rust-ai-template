@@ -9,17 +9,21 @@ interface Props {
 
 export default function ReportFilters({ action, year, month, station }: Props) {
     return (
-        <Form method="get" action={action} className="flex flex-wrap items-end gap-3">
-            <label className="flex flex-col text-sm text-slate-600">
+        <Form
+            method="get"
+            action={action}
+            className="flex flex-wrap items-end gap-3 rounded-lg border border-border bg-card p-4 shadow-xs"
+        >
+            <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
                 Năm
                 <input
                     type="number"
                     name="year"
                     defaultValue={year}
-                    className="mt-1 w-24 rounded border border-slate-300 px-2 py-1 text-slate-900"
+                    className="h-9 w-24 rounded-md border border-input bg-background px-2.5 text-sm text-foreground"
                 />
             </label>
-            <label className="flex flex-col text-sm text-slate-600">
+            <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
                 Tháng
                 <input
                     type="number"
@@ -27,21 +31,24 @@ export default function ReportFilters({ action, year, month, station }: Props) {
                     min={1}
                     max={12}
                     defaultValue={month}
-                    className="mt-1 w-20 rounded border border-slate-300 px-2 py-1 text-slate-900"
+                    className="h-9 w-20 rounded-md border border-input bg-background px-2.5 text-sm text-foreground"
                 />
             </label>
             {station !== undefined && (
-                <label className="flex flex-col text-sm text-slate-600">
+                <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
                     Ga
                     <input
                         type="text"
                         name="station"
                         defaultValue={station ?? ''}
-                        className="mt-1 w-40 rounded border border-slate-300 px-2 py-1 text-slate-900"
+                        className="h-9 w-40 rounded-md border border-input bg-background px-2.5 text-sm text-foreground"
                     />
                 </label>
             )}
-            <button type="submit" className="rounded bg-slate-900 px-3 py-1.5 text-sm text-white hover:bg-slate-700">
+            <button
+                type="submit"
+                className="inline-flex h-9 items-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground shadow-xs transition hover:opacity-90"
+            >
                 Xem báo cáo
             </button>
         </Form>

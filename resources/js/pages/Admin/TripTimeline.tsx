@@ -60,7 +60,7 @@ export default function TripTimeline({ trip, orders, checkpoints, photos, photoZ
     return (
         <>
             <Head title={`Dòng thời gian chuyến ${trip.trip_code}`} />
-            <main data-testid="trip-timeline" className="mx-auto max-w-6xl space-y-6 p-6">
+            <main data-testid="trip-timeline" className="w-full space-y-6">
                 <header className="flex flex-wrap items-center justify-between gap-4">
                     <div>
                         <p className="text-sm text-slate-500">

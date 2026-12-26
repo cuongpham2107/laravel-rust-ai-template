@@ -940,13 +940,13 @@ impl ResourceAction<TripResource> for CreateBdscTripAction {
             .label("Tạo chuyến đi sửa chữa")
             .icon(Icon::Wrench)
             .color(Color::Warning)
-            .modal_width(Width::TwoExtraLarge)
+            .modal_width(Width::FourExtraLarge)
             .modal_heading("Tạo chuyến đi sửa chữa")
             .modal_description("Tạo chuyến bảo dưỡng, sửa chữa hoặc đăng kiểm")
             .modal_submit_action_label("Tạo chuyến BDSC")
             .schema((Tabs::new()
                 .tab(
-                    Tab::new("Thông tin BDSC").schema((
+                    Tab::new("Thông tin BDSC").columns(2).schema((
                         Select::new(CreateBdscTripInput::MAINTENANCE_TYPES)
                             .label("Loại hình BDSC")
                             .multiple()
@@ -954,17 +954,20 @@ impl ResourceAction<TripResource> for CreateBdscTripAction {
                                 ("maintenance", "Bảo dưỡng"),
                                 ("repair", "Sửa chữa"),
                                 ("inspection", "Đăng kiểm"),
-                            ]),
+                            ])
+                            .column_span_full(),
                         Select::new(CreateBdscTripInput::DESTINATION_LOCATION_ID)
                             .label("Xưởng đích")
                             .search_results_with(search_locations)
                             .option_label_with(label_location),
                         DateTimePicker::new(CreateBdscTripInput::PLANNED_AT).label("Thời gian dự kiến"),
-                        Textarea::new(CreateBdscTripInput::NOTE).label("Ghi chú"),
+                        Textarea::new(CreateBdscTripInput::NOTE)
+                            .label("Ghi chú")
+                            .column_span_full(),
                     )),
                 )
                 .tab(
-                    Tab::new("Phân xe và lái xe").schema((
+                    Tab::new("Phân xe và lái xe").columns(2).schema((
                         Select::new(CreateBdscTripInput::VEHICLE_ID)
                             .label("Phương tiện")
                             .search_results_with(search_vehicles)
@@ -1091,12 +1094,12 @@ impl halogen::Action<TripResource> for EditTripAction {
             .label("Sửa chuyến")
             .icon(Icon::Pencil)
             .color(Color::Primary)
-            .modal_width(Width::TwoExtraLarge)
+            .modal_width(Width::FourExtraLarge)
             .modal_heading("Sửa chuyến")
             .modal_submit_action_label("Lưu thay đổi")
             .schema((Tabs::new()
                 .tab(
-                    Tab::new("Thông tin chuyến").schema((
+                    Tab::new("Thông tin chuyến").columns(2).schema((
                         Select::new(EditTripInput::VEHICLE_ID)
                             .label("Phương tiện")
                             .search_results_with(search_vehicles)
@@ -1109,11 +1112,11 @@ impl halogen::Action<TripResource> for EditTripAction {
                             .label("Lái xe thuê ngoài")
                             .max_length(255),
                         DateTimePicker::new(EditTripInput::PLANNED_AT).label("Giờ dự kiến"),
-                        Textarea::new(EditTripInput::NOTE).label("Ghi chú"),
+                        Textarea::new(EditTripInput::NOTE).label("Ghi chú").column_span_full(),
                     )),
                 )
                 .tab(
-                    Tab::new("Sửa mốc lịch sử").schema((
+                    Tab::new("Sửa mốc lịch sử").columns(2).schema((
                         TextInput::new(EditTripInput::CHECKPOINT_ID)
                             .label("Mã mốc cần sửa")
                             .integer(),

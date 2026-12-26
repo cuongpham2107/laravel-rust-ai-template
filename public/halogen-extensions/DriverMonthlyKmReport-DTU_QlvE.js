@@ -1,4 +1,4 @@
-import { t as e } from "./ReportFilters-C8_ZJd63.js";
+import { t as e } from "./ReportFilters-DGj5uQoe.js";
 import { Head as t, Link as n } from "@inertiajs/react";
 import { useState as r } from "react";
 import { Fragment as i, jsx as a, jsxs as o } from "react/jsx-runtime";
@@ -30,7 +30,7 @@ function c({ year: c, month: l, rows: u, trips: d, exportUrl: f }) {
 	return /* @__PURE__ */ o(i, { children: [
 		/* @__PURE__ */ a(t, { title: "Km tháng lái xe" }),
 		/* @__PURE__ */ o("main", {
-			className: "mx-auto max-w-6xl space-y-4 p-6",
+			className: "w-full space-y-4",
 			children: [
 				/* @__PURE__ */ o("div", {
 					className: "flex flex-wrap items-center justify-between gap-3",
@@ -64,7 +64,7 @@ function c({ year: c, month: l, rows: u, trips: d, exportUrl: f }) {
 					month: l
 				}),
 				/* @__PURE__ */ a("div", {
-					className: "overflow-x-auto rounded-lg border border-slate-200",
+					className: "overflow-x-auto rounded-lg border border-border bg-card shadow-xs",
 					children: /* @__PURE__ */ o("table", {
 						className: "min-w-full text-sm",
 						children: [/* @__PURE__ */ a("thead", {
@@ -136,7 +136,7 @@ function c({ year: c, month: l, rows: u, trips: d, exportUrl: f }) {
 						className: "text-base font-semibold text-slate-900",
 						children: "Chuyến trong kỳ"
 					}), /* @__PURE__ */ a("div", {
-						className: "overflow-x-auto rounded-lg border border-slate-200",
+						className: "overflow-x-auto rounded-lg border border-border bg-card shadow-xs",
 						children: /* @__PURE__ */ o("table", {
 							className: "min-w-full text-sm",
 							children: [/* @__PURE__ */ a("thead", {

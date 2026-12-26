@@ -377,11 +377,11 @@ fn create_order_definition(
     definition: ActionDefinition<(), CreateOrderInput>,
 ) -> ActionDefinition<(), CreateOrderInput> {
     definition
-        .modal_width(Width::TwoExtraLarge)
+        .modal_width(Width::FiveExtraLarge)
         .modal_submit_action_label("Tạo và Gửi")
         .schema((Tabs::new()
             .tab(
-                Tab::new("Thông tin đơn hàng").icon(Icon::FileText).schema((
+                Tab::new("Thông tin đơn hàng").icon(Icon::FileText).columns(2).schema((
                     Select::new(CreateOrderInput::AREA_ID)
                         .label("Khu vực")
                         .search_results_with(search_areas)
@@ -397,14 +397,15 @@ fn create_order_definition(
                         .search_results_with(search_locations)
                         .option_label_with(label_location)
                         .required(),
+                    DateTimePicker::new(CreateOrderInput::PLANNED_LOADING_AT)
+                        .label("Thời gian dự kiến đóng hàng")
+                        .required(),
                     Select::new(CreateOrderInput::DELIVERY_LOCATION_IDS)
                         .label("Điểm giao hàng")
                         .multiple()
                         .search_results_with(search_locations)
                         .option_label_with(label_location)
-                        .required(),
-                    DateTimePicker::new(CreateOrderInput::PLANNED_LOADING_AT)
-                        .label("Thời gian dự kiến đóng hàng")
+                        .column_span_full()
                         .required(),
                     Select::new(CreateOrderInput::CARGO_TYPE)
                         .label("Loại hàng")
@@ -431,11 +432,13 @@ fn create_order_definition(
                     Toggle::new(CreateOrderInput::IS_RETURN_LOAD)
                         .label("Chuyến quay đầu")
                         .default(false),
-                    Textarea::new(CreateOrderInput::NOTES).label("Ghi chú"),
+                    Textarea::new(CreateOrderInput::NOTES)
+                        .label("Ghi chú")
+                        .column_span_full(),
                 )),
             )
             .tab(
-                Tab::new("Phân xe và lái xe").icon(Icon::Truck).schema((
+                Tab::new("Phân xe và lái xe").icon(Icon::Truck).columns(2).schema((
                     Select::new(CreateOrderInput::VEHICLE_ID)
                         .label("Phương tiện")
                         .search_results_with(search_vehicles)
@@ -538,7 +541,7 @@ impl ResourceAction<OrderResource> for CreateOrderHnAction {
         create_order_definition(definition)
             .label("Tạo đơn hàng ngoài")
             .icon(Icon::Upload)
-            .color(Color::Warning)
+            .color(Color::Success)
             .modal_heading("Tạo đơn hàng ngoài")
             .modal_description("Tạo đơn hàng ngoài cho khách hàng")
     }
@@ -606,12 +609,13 @@ impl ResourceAction<OrderResource> for CreateBulkOrdersAction {
         definition
             .label("Tạo nhiều đơn hàng")
             .icon(Icon::Copy)
-            .color(Color::Primary)
+            .color(Color::Gray)
+            .modal_width(Width::FiveExtraLarge)
             .modal_heading("Tạo nhiều đơn hàng")
             .modal_description("Tạo nhiều đơn hàng cùng tuyến trong một lần xác nhận")
             .modal_submit_action_label("Tạo")
             .schema((Tabs::new().tab(
-                Tab::new("Thông tin đơn hàng").schema((
+                Tab::new("Thông tin đơn hàng").columns(2).schema((
                     TextInput::new(CreateBulkOrdersInput::COUNT)
                         .label("Số bản ghi cần tạo")
                         .integer()
@@ -635,7 +639,8 @@ impl ResourceAction<OrderResource> for CreateBulkOrdersAction {
                         .label("Điểm giao hàng")
                         .multiple()
                         .search_results_with(search_locations)
-                        .option_label_with(label_location),
+                        .option_label_with(label_location)
+                        .column_span_full(),
                     Select::new(CreateBulkOrdersInput::CARGO_TYPE)
                         .label("Loại hàng")
                         .options([("GCR", "Hàng thường (GCR)"), ("DGR", "Hàng nguy hiểm (DGR)")])
@@ -655,7 +660,9 @@ impl ResourceAction<OrderResource> for CreateBulkOrdersAction {
                     TextInput::new(CreateBulkOrdersInput::CHARGEABLE_WEIGHT)
                         .label("Tải trọng tính cước")
                         .numeric(),
-                    Textarea::new(CreateBulkOrdersInput::NOTES).label("Ghi chú"),
+                    Textarea::new(CreateBulkOrdersInput::NOTES)
+                        .label("Ghi chú")
+                        .column_span_full(),
                 )),
             ),))
     }
@@ -1423,7 +1430,7 @@ impl halogen::ResourceHooks for OrderResource {
     fn form(form: Form<Order>) -> Form<Order> {
         form.components((Tabs::new()
             .tab(
-                Tab::new("Thông tin đơn hàng").icon(Icon::FileText).schema((
+                Tab::new("Thông tin đơn hàng").icon(Icon::FileText).columns(2).schema((
                     Select::new(Order::order_type)
                         .label("Loại đơn")
                         .options([(OrderType::Hhhk, "HHHK"), (OrderType::External, "Hàng ngoài")])
@@ -1456,12 +1463,13 @@ impl halogen::ResourceHooks for OrderResource {
                     Toggle::new(Order::is_return_load)
                         .label("Chuyến quay đầu")
                         .default(false),
-                    Textarea::new(Order::notes).label("Ghi chú"),
+                    Textarea::new(Order::notes).label("Ghi chú").column_span_full(),
                 )),
             )
             .tab(
                 Tab::new("Phân xe")
                     .icon(Icon::Truck)
+                    .columns(2)
                     .schema((TextInput::new(Order::bill_number).label("Số vận đơn").max_length(255),)),
             ),))
     }

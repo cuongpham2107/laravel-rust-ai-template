@@ -1901,7 +1901,7 @@ function Pn({ vehicles: r, stats: i, positionsUrl: a, routeUrlBase: o }) {
 		x(n.coordinates ?? []);
 	}
 	return /* @__PURE__ */ y(_, { children: [/* @__PURE__ */ v(e, { title: "Bản đồ theo dõi đội xe" }), /* @__PURE__ */ y("main", {
-		className: "mx-auto max-w-7xl space-y-4 p-6",
+		className: "w-full space-y-4",
 		children: [
 			/* @__PURE__ */ y("div", {
 				className: "flex flex-wrap items-center justify-between gap-3",

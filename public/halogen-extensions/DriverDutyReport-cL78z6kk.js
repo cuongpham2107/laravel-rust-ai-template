@@ -1,4 +1,4 @@
-import { t as e } from "./ReportFilters-C8_ZJd63.js";
+import { t as e } from "./ReportFilters-DGj5uQoe.js";
 import { Head as t, Link as n } from "@inertiajs/react";
 import { Fragment as r, jsx as i, jsxs as a } from "react/jsx-runtime";
 // resources/js/pages/Admin/DriverDutyReport.tsx
@@ -71,7 +71,7 @@ function s({ total_shifts: e, total_credit_x: t, total_work_hours: n, total_wait
 }
 function c({ year: o, month: c, rows: l, summary: u }) {
 	return /* @__PURE__ */ a(r, { children: [/* @__PURE__ */ i(t, { title: "Báo cáo trực ca" }), /* @__PURE__ */ a("main", {
-		className: "mx-auto max-w-7xl space-y-4 p-6",
+		className: "w-full space-y-4",
 		children: [
 			/* @__PURE__ */ a("div", {
 				className: "flex flex-wrap items-center justify-between gap-3",
@@ -99,7 +99,7 @@ function c({ year: o, month: c, rows: l, summary: u }) {
 			}),
 			/* @__PURE__ */ i(s, { ...u }),
 			/* @__PURE__ */ i("div", {
-				className: "overflow-x-auto rounded-lg border border-slate-200",
+				className: "overflow-x-auto rounded-lg border border-border bg-card shadow-xs",
 				children: /* @__PURE__ */ a("table", {
 					className: "min-w-full text-sm",
 					children: [/* @__PURE__ */ i("thead", {

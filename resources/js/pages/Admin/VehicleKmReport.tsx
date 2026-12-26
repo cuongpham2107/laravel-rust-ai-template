@@ -41,7 +41,7 @@ export default function VehicleKmReport({ year, month, tab, search, rows, findin
     return (
         <>
             <Head title="Báo cáo km xe" />
-            <main className="mx-auto max-w-6xl space-y-4 p-6">
+            <main className="w-full space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
                         <h1 className="text-xl font-semibold text-slate-900">Báo cáo km xe</h1>
@@ -58,13 +58,13 @@ export default function VehicleKmReport({ year, month, tab, search, rows, findin
                     <nav className="flex gap-2" aria-label="Chế độ báo cáo">
                         <Link
                             href={kmHref}
-                            className={`rounded px-3 py-1.5 text-sm ${kmTab === 'km' ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-700'}`}
+                            className={`rounded-md px-3 py-1.5 text-sm font-medium ${kmTab === 'km' ? 'bg-primary text-primary-foreground' : 'bg-secondary text-secondary-foreground'}`}
                         >
                             Km xe
                         </Link>
                         <Link
                             href={auditHref}
-                            className={`rounded px-3 py-1.5 text-sm ${tab === 'audit' ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-700'}`}
+                            className={`rounded-md px-3 py-1.5 text-sm font-medium ${tab === 'audit' ? 'bg-primary text-primary-foreground' : 'bg-secondary text-secondary-foreground'}`}
                         >
                             Rà lỗi km
                         </Link>
@@ -86,11 +86,14 @@ export default function VehicleKmReport({ year, month, tab, search, rows, findin
                                     className="mt-1 rounded border border-slate-300 px-2 py-1 text-slate-900"
                                 />
                             </label>
-                            <button type="submit" className="rounded bg-slate-900 px-3 py-1.5 text-sm text-white">
+                            <button
+                                type="submit"
+                                className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground"
+                            >
                                 Tìm
                             </button>
                         </form>
-                        <div className="overflow-x-auto rounded-lg border border-slate-200">
+                        <div className="overflow-x-auto rounded-lg border border-border bg-card shadow-xs">
                             <table className="min-w-full text-sm">
                                 <thead className="bg-slate-50 text-left text-slate-600">
                                     <tr>

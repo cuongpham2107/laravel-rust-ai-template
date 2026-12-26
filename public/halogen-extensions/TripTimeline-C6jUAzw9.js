@@ -4,7 +4,7 @@ import { Fragment as n, jsx as r, jsxs as i } from "react/jsx-runtime";
 function a({ trip: a, orders: o, checkpoints: s, photos: c, photoZipUrl: l }) {
 	return /* @__PURE__ */ i(n, { children: [/* @__PURE__ */ r(e, { title: `Dòng thời gian chuyến ${a.trip_code}` }), /* @__PURE__ */ i("main", {
 		"data-testid": "trip-timeline",
-		className: "mx-auto max-w-6xl space-y-6 p-6",
+		className: "w-full space-y-6",
 		children: [
 			/* @__PURE__ */ i("header", {
 				className: "flex flex-wrap items-center justify-between gap-4",

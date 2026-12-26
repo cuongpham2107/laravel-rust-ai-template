@@ -18,7 +18,7 @@ function o({ year: o, month: s, month_label: c, prev_url: l, next_url: u, driver
 	}
 	let v = Array.from(_.entries()).sort(([e], [t]) => e.localeCompare(t));
 	return /* @__PURE__ */ i(n, { children: [/* @__PURE__ */ r(e, { title: "Lịch ca trực lái xe" }), /* @__PURE__ */ i("main", {
-		className: "mx-auto max-w-6xl space-y-4 p-6",
+		className: "w-full space-y-4",
 		children: [
 			/* @__PURE__ */ i("div", {
 				className: "flex flex-wrap items-center justify-between gap-3",

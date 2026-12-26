@@ -1,0 +1,153 @@
+/*
+ * Theme chính của bảng quản trị TMS - ASGT (Halogen + React).
+ * Giữ `@import '@halogenhq/react/app.css'` ở dòng đầu tiên để giữ nguyên thứ tự cascade layer của UI SDK.
+ */
+@import '@halogenhq/react/app.css';
+
+/* Quét toàn bộ trang custom và component React để Tailwind biên dịch đủ utility classes. */
+@source '../../js/pages/Admin';
+@source '../../js/components';
+
+:root {
+    --radius: 0.5rem;
+
+    --background: #f5f6fa;
+    --foreground: #0f172a;
+    --card: #ffffff;
+    --card-foreground: #0f172a;
+    --popover: #ffffff;
+    --popover-foreground: #0f172a;
+
+    --primary: #008fd5;
+    --primary-foreground: #ffffff;
+    --primary-text: #0077b3;
+
+    --secondary: #eef2f7;
+    --secondary-foreground: #0f172a;
+    --muted: #f1f5f9;
+    --muted-foreground: #64748b;
+    --accent: #e8f4fc;
+    --accent-foreground: #0f172a;
+
+    --border: #e2e8f0;
+    --input: #cbd5e1;
+    --control: #64748b;
+    --ring: #008fd5;
+
+    --card-muted: #f8fafc;
+    --card-raised: #ffffff;
+
+    --sidebar: #0f1623;
+    --sidebar-foreground: rgba(255, 255, 255, 0.82);
+    --sidebar-primary: #008fd5;
+    --sidebar-primary-foreground: #ffffff;
+    --sidebar-accent: rgba(255, 255, 255, 0.1);
+    --sidebar-accent-foreground: #ffffff;
+    --sidebar-border: rgba(255, 255, 255, 0.08);
+    --sidebar-ring: #008fd5;
+
+    --header-height: 3.25rem;
+}
+
+.dark {
+    color-scheme: dark;
+
+    --background: #090e19;
+    --foreground: #f1f5f9;
+    --card: #0f172a;
+    --card-foreground: #f1f5f9;
+    --popover: #111c33;
+    --popover-foreground: #f1f5f9;
+
+    --primary: #0ea5e9;
+    --primary-foreground: #ffffff;
+    --primary-text: #38bdf8;
+
+    --secondary: #1e293b;
+    --secondary-foreground: #f1f5f9;
+    --muted: #1e293b;
+    --muted-foreground: #94a3b8;
+    --accent: #1e293b;
+    --accent-foreground: #f8fafc;
+
+    --border: #1e293b;
+    --input: #334155;
+    --control: #94a3b8;
+    --ring: #38bdf8;
+
+    --card-muted: #111c33;
+    --card-raised: #1e293b;
+
+    --sidebar: #1a2940;
+    --sidebar-foreground: rgba(255, 255, 255, 0.8);
+    --sidebar-primary: #0099e6;
+    --sidebar-primary-foreground: #ffffff;
+    --sidebar-accent: rgba(255, 255, 255, 0.12);
+    --sidebar-accent-foreground: #ffffff;
+    --sidebar-border: rgba(255, 255, 255, 0.1);
+    --sidebar-ring: #38bdf8;
+}
+
+/* Sidebar đậm phong cách TMS - ASGT */
+[data-sidebar='group-label'] {
+    color: rgba(255, 255, 255, 0.45);
+    font-size: 0.6875rem;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+}
+
+[data-sidebar='menu-button'][data-active='true'],
+[data-sidebar='menu-button'][data-active],
+[data-sidebar='menu-sub-button'][data-active='true'],
+[data-sidebar='menu-sub-button'][data-active] {
+    background-color: var(--sidebar-primary);
+    color: var(--sidebar-primary-foreground);
+    font-weight: 600;
+}
+
+[data-sidebar='menu-button'][data-active='true'] svg,
+[data-sidebar='menu-button'][data-active] svg {
+    color: var(--sidebar-primary-foreground);
+}
+
+/* Header bảng màu xanh navy chuẩn TMS - ASGT (cả bảng Halogen lẫn trang custom React) */
+[data-slot='table-header'] tr,
+table > thead > tr {
+    background-color: #1e3a5f;
+}
+
+.dark [data-slot='table-header'] tr,
+.dark table > thead > tr {
+    background-color: #020617;
+}
+
+[data-slot='table-header'] [data-slot='table-head'],
+table > thead th {
+    background-color: #1e3a5f;
+    color: #ffffff;
+    font-weight: 600;
+    border-left: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.dark [data-slot='table-header'] [data-slot='table-head'],
+.dark table > thead th {
+    background-color: #020617;
+    color: #f8fafc;
+    border-left: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+[data-slot='table-header'] [data-slot='table-head']:first-child,
+table > thead th:first-child {
+    border-left: none;
+}
+
+[data-slot='table-header'] [data-slot='table-head'] button,
+[data-slot='table-header'] [data-slot='table-head'] svg {
+    color: #ffffff;
+}
+
+[data-slot='table-header'] [data-slot='table-head'] button:hover {
+    background-color: rgba(255, 255, 255, 0.12);
+    color: #ffffff;
+}

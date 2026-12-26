@@ -7,7 +7,7 @@ use halogen::custom::CustomPage;
 use halogen::i18n::Label;
 use halogen::schema::{Autocomplete, Checkbox, Component, FieldBase, Form, TextInput, TextInputType};
 use halogen::widgets::Widgets;
-use halogen::{Admin, Dashboard, Icon, NavigationGroup, NavigationItem, Panel, PanelPage};
+use halogen::{Admin, Colors, Dashboard, Density, Icon, NavigationGroup, NavigationItem, Panel, PanelPage, Width};
 use halogen_permissions::Permissions;
 use halogen_react::React;
 use laravel::auth::Auth;
@@ -226,6 +226,13 @@ async fn reject_out_of_range_ids(request: Request, next: Next) -> laravel::Resul
 pub fn panel() -> Panel<User, Admin> {
     let panel = Panel::new(AdminPolicy::view_panel)
         .renderer::<React>()
+        .brand_name("TMS - ASGT")
+        .brand_logo("/images/ASG.png")
+        .brand_logo_height("2rem")
+        .colors(Colors::new().primary("#008fd5"))
+        .theme("/halogen-theme/theme.css")
+        .max_content_width(Width::Full)
+        .density(Density::Compact)
         .locale("vi")
         .timezone("Asia/Ho_Chi_Minh")
         .database_transactions()

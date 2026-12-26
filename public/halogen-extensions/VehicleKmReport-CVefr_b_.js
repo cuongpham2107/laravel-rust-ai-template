@@ -1,11 +1,11 @@
-import { t as e } from "./ReportFilters-C8_ZJd63.js";
+import { t as e } from "./ReportFilters-DGj5uQoe.js";
 import { Head as t, Link as n } from "@inertiajs/react";
 import { Fragment as r, jsx as i, jsxs as a } from "react/jsx-runtime";
 // resources/js/pages/Admin/VehicleKmReport.tsx
 function o({ year: o, month: s, tab: c, search: l, rows: u, findings: d }) {
 	let f = c === "audit" ? "km" : c, p = `/admin/vehicle-km-reports?year=${o}&month=${s}&tab=audit`, m = `/admin/vehicle-km-reports?year=${o}&month=${s}&tab=km`;
 	return /* @__PURE__ */ a(r, { children: [/* @__PURE__ */ i(t, { title: "Báo cáo km xe" }), /* @__PURE__ */ a("main", {
-		className: "mx-auto max-w-6xl space-y-4 p-6",
+		className: "w-full space-y-4",
 		children: [
 			/* @__PURE__ */ a("div", {
 				className: "flex flex-wrap items-center justify-between gap-3",
@@ -37,11 +37,11 @@ function o({ year: o, month: s, tab: c, search: l, rows: u, findings: d }) {
 					"aria-label": "Chế độ báo cáo",
 					children: [/* @__PURE__ */ i(n, {
 						href: m,
-						className: `rounded px-3 py-1.5 text-sm ${f === "km" ? "bg-slate-900 text-white" : "bg-slate-100 text-slate-700"}`,
+						className: `rounded-md px-3 py-1.5 text-sm font-medium ${f === "km" ? "bg-primary text-primary-foreground" : "bg-secondary text-secondary-foreground"}`,
 						children: "Km xe"
 					}), /* @__PURE__ */ i(n, {
 						href: p,
-						className: `rounded px-3 py-1.5 text-sm ${c === "audit" ? "bg-slate-900 text-white" : "bg-slate-100 text-slate-700"}`,
+						className: `rounded-md px-3 py-1.5 text-sm font-medium ${c === "audit" ? "bg-primary text-primary-foreground" : "bg-secondary text-secondary-foreground"}`,
 						children: "Rà lỗi km"
 					})]
 				})]
@@ -77,12 +77,12 @@ function o({ year: o, month: s, tab: c, search: l, rows: u, findings: d }) {
 					}),
 					/* @__PURE__ */ i("button", {
 						type: "submit",
-						className: "rounded bg-slate-900 px-3 py-1.5 text-sm text-white",
+						className: "rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground",
 						children: "Tìm"
 					})
 				]
 			}), /* @__PURE__ */ i("div", {
-				className: "overflow-x-auto rounded-lg border border-slate-200",
+				className: "overflow-x-auto rounded-lg border border-border bg-card shadow-xs",
 				children: /* @__PURE__ */ a("table", {
 					className: "min-w-full text-sm",
 					children: [/* @__PURE__ */ i("thead", {

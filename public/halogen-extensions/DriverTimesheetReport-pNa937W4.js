@@ -1,11 +1,11 @@
-import { t as e } from "./ReportFilters-C8_ZJd63.js";
+import { t as e } from "./ReportFilters-DGj5uQoe.js";
 import { Head as t, Link as n } from "@inertiajs/react";
 import { Fragment as r, jsx as i, jsxs as a } from "react/jsx-runtime";
 // resources/js/pages/Admin/DriverTimesheetReport.tsx
 function o({ year: o, month: s, station: c, daysInMonth: l, rows: u, exportUrl: d }) {
 	let f = Array.from({ length: l }, (e, t) => t + 1);
 	return /* @__PURE__ */ a(r, { children: [/* @__PURE__ */ i(t, { title: "Bảng công lái xe" }), /* @__PURE__ */ a("main", {
-		className: "mx-auto max-w-full space-y-4 p-6",
+		className: "w-full space-y-4",
 		children: [
 			/* @__PURE__ */ a("div", {
 				className: "flex flex-wrap items-center justify-between gap-3",
@@ -40,7 +40,7 @@ function o({ year: o, month: s, station: c, daysInMonth: l, rows: u, exportUrl: 
 				station: c
 			}),
 			/* @__PURE__ */ i("div", {
-				className: "overflow-x-auto rounded-lg border border-slate-200",
+				className: "overflow-x-auto rounded-lg border border-border bg-card shadow-xs",
 				children: /* @__PURE__ */ a("table", {
 					className: "min-w-full text-sm",
 					children: [/* @__PURE__ */ i("thead", {

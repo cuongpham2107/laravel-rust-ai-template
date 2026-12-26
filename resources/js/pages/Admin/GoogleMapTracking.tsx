@@ -144,7 +144,7 @@ export default function GoogleMapTracking({
     return (
         <>
             <Head title="Bản đồ theo dõi đội xe" />
-            <main className="mx-auto max-w-7xl space-y-4 p-6">
+            <main className="w-full space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
                         <h1 className="text-xl font-semibold text-slate-900">Theo dõi đội xe trực tiếp</h1>

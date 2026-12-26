@@ -82,7 +82,7 @@ export default function DriverDutyReport({ year, month, rows, summary }: Props) 
     return (
         <>
             <Head title="Báo cáo trực ca" />
-            <main className="mx-auto max-w-7xl space-y-4 p-6">
+            <main className="w-full space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
                         <h1 className="text-xl font-semibold text-slate-900">Báo cáo trực ca</h1>
@@ -96,7 +96,7 @@ export default function DriverDutyReport({ year, month, rows, summary }: Props) 
                 </div>
                 <ReportFilters action="/admin/driver-duty-reports" year={year} month={month} />
                 <DriverDutySummaryWidget {...summary} />
-                <div className="overflow-x-auto rounded-lg border border-slate-200">
+                <div className="overflow-x-auto rounded-lg border border-border bg-card shadow-xs">
                     <table className="min-w-full text-sm">
                         <thead className="bg-slate-50 text-left text-slate-600">
                             <tr>

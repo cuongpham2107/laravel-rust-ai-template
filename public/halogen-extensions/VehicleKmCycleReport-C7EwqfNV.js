@@ -1,4 +1,4 @@
-import { t as e } from "./ReportFilters-C8_ZJd63.js";
+import { t as e } from "./ReportFilters-DGj5uQoe.js";
 import { Head as t, Link as n, useForm as r, usePage as i } from "@inertiajs/react";
 import { useState as a } from "react";
 import { Fragment as o, jsx as s, jsxs as c } from "react/jsx-runtime";
@@ -21,7 +21,7 @@ function l({ year: l, month: u, rows: d }) {
 	return /* @__PURE__ */ c(o, { children: [
 		/* @__PURE__ */ s(t, { title: "Kỳ km xe" }),
 		/* @__PURE__ */ c("main", {
-			className: "mx-auto max-w-6xl space-y-4 p-6",
+			className: "w-full space-y-4",
 			children: [
 				/* @__PURE__ */ c("div", {
 					className: "flex flex-wrap items-center justify-between gap-3",
@@ -60,7 +60,7 @@ function l({ year: l, month: u, rows: d }) {
 					month: u
 				}),
 				/* @__PURE__ */ s("div", {
-					className: "overflow-x-auto rounded-lg border border-slate-200",
+					className: "overflow-x-auto rounded-lg border border-border bg-card shadow-xs",
 					children: /* @__PURE__ */ c("table", {
 						className: "min-w-full text-sm",
 						children: [/* @__PURE__ */ s("thead", {

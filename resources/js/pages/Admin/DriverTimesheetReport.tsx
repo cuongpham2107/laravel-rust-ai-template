@@ -32,7 +32,7 @@ export default function DriverTimesheetReport({ year, month, station, daysInMont
     return (
         <>
             <Head title="Bảng công lái xe" />
-            <main className="mx-auto max-w-full space-y-4 p-6">
+            <main className="w-full space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
                         <h1 className="text-xl font-semibold text-slate-900">Bảng công lái xe</h1>
@@ -53,7 +53,7 @@ export default function DriverTimesheetReport({ year, month, station, daysInMont
                     </div>
                 </div>
                 <ReportFilters action="/admin/driver-timesheet-reports" year={year} month={month} station={station} />
-                <div className="overflow-x-auto rounded-lg border border-slate-200">
+                <div className="overflow-x-auto rounded-lg border border-border bg-card shadow-xs">
                     <table className="min-w-full text-sm">
                         <thead className="bg-slate-50 text-center text-slate-600">
                             <tr>

@@ -74,7 +74,7 @@ export default function DriverShiftCalendar({
     return (
         <>
             <Head title="Lịch ca trực lái xe" />
-            <main className="mx-auto max-w-6xl space-y-4 p-6">
+            <main className="w-full space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
                         <h1 className="text-xl font-semibold text-slate-900">Lịch ca trực lái xe</h1>
