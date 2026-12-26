@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::future::Future;
 
 use laravel::Result;
-use laravel::auth::{Access, Ability};
+use laravel::auth::{Ability, Access};
 use laravel::http::Query;
 use laravel::numeric::Decimal;
 use laravel::time::Timestamp;
@@ -321,11 +321,7 @@ async fn build_props(_user: &User, query: DispatchBoardQuery) -> Result<Dispatch
     let mut order_query = Order::query()
         .with((Order::trip, Order::stops, Order::customer, Order::area))
         .filter(Order::planned_loading_at.ge(from) & Order::planned_loading_at.lt(to));
-    if let Some(status) = query
-        .status
-        .as_deref()
-        .and_then(OrderStatus::parse_key)
-    {
+    if let Some(status) = query.status.as_deref().and_then(OrderStatus::parse_key) {
         order_query = Order::apply_status_filter(order_query, status);
     }
     let orders = order_query
@@ -367,11 +363,7 @@ async fn build_props(_user: &User, query: DispatchBoardQuery) -> Result<Dispatch
         .collect::<Vec<_>>();
 
     let open_trips = Trip::query()
-        .filter(Trip::status.is_in([
-            TripStatus::Started,
-            TripStatus::Delivering,
-            TripStatus::Delivered,
-        ]))
+        .filter(Trip::status.is_in([TripStatus::Started, TripStatus::Delivering, TripStatus::Delivered]))
         .order_by(Trip::id.asc())
         .get()
         .await?;
@@ -379,17 +371,11 @@ async fn build_props(_user: &User, query: DispatchBoardQuery) -> Result<Dispatch
     for trip in open_trips {
         open_trip_by_vehicle.insert(trip.vehicle_id, trip);
     }
-    let open_order_ids: Vec<u64> = open_trip_by_vehicle
-        .values()
-        .filter_map(|trip| trip.order_id)
-        .collect();
+    let open_order_ids: Vec<u64> = open_trip_by_vehicle.values().filter_map(|trip| trip.order_id).collect();
     let open_orders = if open_order_ids.is_empty() {
         Vec::new()
     } else {
-        Order::query()
-            .filter(Order::id.is_in(open_order_ids))
-            .get()
-            .await?
+        Order::query().filter(Order::id.is_in(open_order_ids)).get().await?
     };
     let order_codes: HashMap<u64, String> = open_orders
         .into_iter()
@@ -445,17 +431,11 @@ async fn build_props(_user: &User, query: DispatchBoardQuery) -> Result<Dispatch
         .order_by(Trip::id.asc())
         .get()
         .await?;
-    let handover_order_ids: Vec<u64> = handover_trips
-        .iter()
-        .filter_map(|trip| trip.order_id)
-        .collect();
+    let handover_order_ids: Vec<u64> = handover_trips.iter().filter_map(|trip| trip.order_id).collect();
     let handover_orders = if handover_order_ids.is_empty() {
         Vec::new()
     } else {
-        Order::query()
-            .filter(Order::id.is_in(handover_order_ids))
-            .get()
-            .await?
+        Order::query().filter(Order::id.is_in(handover_order_ids)).get().await?
     };
     let handover_order_codes: HashMap<u64, String> = handover_orders
         .into_iter()
@@ -495,15 +475,9 @@ async fn build_props(_user: &User, query: DispatchBoardQuery) -> Result<Dispatch
     let report_trips = if report_trip_ids.is_empty() {
         Vec::new()
     } else {
-        Trip::query()
-            .filter(Trip::id.is_in(report_trip_ids))
-            .get()
-            .await?
+        Trip::query().filter(Trip::id.is_in(report_trip_ids)).get().await?
     };
-    let report_trips_by_id: HashMap<u64, Trip> = report_trips
-        .into_iter()
-        .map(|trip| (trip.id, trip))
-        .collect();
+    let report_trips_by_id: HashMap<u64, Trip> = report_trips.into_iter().map(|trip| (trip.id, trip)).collect();
     let pending_km_reports = km_reports
         .into_iter()
         .map(|report| {
@@ -917,10 +891,7 @@ pub struct UpdateOrderInput {
 impl UpdateOrderInput {
     async fn into_new_order(self) -> Result<NewOrder> {
         let existing = Order::query().with(Order::stops).find(self.order_id).await?;
-        let existing_stops = existing
-            .as_ref()
-            .map(|order| order.stops.to_vec())
-            .unwrap_or_default();
+        let existing_stops = existing.as_ref().map(|order| order.stops.to_vec()).unwrap_or_default();
         let planned_loading_at = match self.planned_loading_at.as_deref() {
             Some(raw) => parse_planned_at(Some(raw))?,
             None => existing
@@ -1010,9 +981,9 @@ fn parse_planned_at(raw: Option<&str>) -> Result<Timestamp> {
         return Ok(laravel::now().timestamp());
     };
     raw.parse::<Timestamp>().or_else(|_| {
-        let date: Date = raw.parse().map_err(|_| {
-            laravel::Error::msg("invalid planned_loading_at")
-        })?;
+        let date: Date = raw
+            .parse()
+            .map_err(|_| laravel::Error::msg("invalid planned_loading_at"))?;
         Ok(date.at(0, 0, 0, 0).in_tz(VIETNAM_TZ)?.timestamp())
     })
 }
@@ -1121,10 +1092,7 @@ impl PageHandler<VehicleDispatchBoard> for AssignOrderHandler {
     }
 
     async fn handle(user: &User, input: AssignOrderInput) -> Result<OrderActionOutput> {
-        let order = Order::query()
-            .with(Order::trip)
-            .find_or_fail(input.order_id)
-            .await?;
+        let order = Order::query().with(Order::trip).find_or_fail(input.order_id).await?;
         let mut output = order_output(&order);
         let trip = orders::assign(
             input.order_id,
@@ -1156,10 +1124,7 @@ impl PageHandler<VehicleDispatchBoard> for SendOrderHandler {
 
     async fn handle(_user: &User, input: OrderIdInput) -> Result<OrderActionOutput> {
         let trip = orders::send(input.order_id).await?;
-        let order = Order::query()
-            .with(Order::trip)
-            .find_or_fail(input.order_id)
-            .await?;
+        let order = Order::query().with(Order::trip).find_or_fail(input.order_id).await?;
         let mut output = order_output(&order);
         output.trip_code = Some(trip.trip_code);
         Ok(output)
@@ -1251,10 +1216,7 @@ impl PageHandler<VehicleDispatchBoard> for ReassignOrderHandler {
     }
 
     async fn handle(_user: &User, input: AssignOrderInput) -> Result<OrderActionOutput> {
-        let order = Order::query()
-            .with(Order::trip)
-            .find_or_fail(input.order_id)
-            .await?;
+        let order = Order::query().with(Order::trip).find_or_fail(input.order_id).await?;
         let mut output = order_output(&order);
         let trip = orders::reassign(
             input.order_id,
@@ -1307,11 +1269,11 @@ impl PageHandler<VehicleDispatchBoard> for CreateEmptyTripHandler {
                 kind: special_trips::SpecialTripKind::Empty,
                 vehicle_id: input.vehicle_id,
                 driver_id: input.driver_id,
-                start: (input.start_location_id.is_some() || input.start_address.is_some()).then(|| NewStop {
+                start: (input.start_location_id.is_some() || input.start_address.is_some()).then_some(NewStop {
                     location_id: input.start_location_id,
                     address: input.start_address,
                 }),
-                end: (input.end_location_id.is_some() || input.end_address.is_some()).then(|| NewStop {
+                end: (input.end_location_id.is_some() || input.end_address.is_some()).then_some(NewStop {
                     location_id: input.end_location_id,
                     address: input.end_address,
                 }),

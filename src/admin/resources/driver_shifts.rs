@@ -1,4 +1,4 @@
-use laravel::auth::{Access, Ability};
+use laravel::auth::{Ability, Access};
 use laravel::db::Builder;
 use laravel::numeric::Decimal;
 use serde::{Deserialize, Serialize};
@@ -107,8 +107,8 @@ impl ResourceAction<DriverShiftResource> for BulkCreateShifts {
     }
 
     async fn handle(_user: &User, input: BulkCreateShiftsInput) -> laravel::Result<ActionResult> {
-        let shift_type = parse_shift_type(&input.shift_type)
-            .ok_or_else(|| laravel::Error::msg("invalid shift type"))?;
+        let shift_type =
+            parse_shift_type(&input.shift_type).ok_or_else(|| laravel::Error::msg("invalid shift type"))?;
         let inputs = input
             .driver_ids
             .into_iter()
@@ -182,7 +182,10 @@ impl halogen::ResourceHooks for DriverShiftResource {
 
     fn form(form: Form<DriverShift>) -> Form<DriverShift> {
         form.components((
-            TextInput::new(DriverShift::driver_id).label("Lái xe").integer().required(),
+            TextInput::new(DriverShift::driver_id)
+                .label("Lái xe")
+                .integer()
+                .required(),
             Select::new(DriverShift::shift_type)
                 .label("Loại ca")
                 .options([
@@ -191,7 +194,9 @@ impl halogen::ResourceHooks for DriverShiftResource {
                     (ShiftType::NightHalf, "Nửa ca đêm"),
                 ])
                 .required(),
-            DateTimePicker::new(DriverShift::started_at).label("Bắt đầu ca").required(),
+            DateTimePicker::new(DriverShift::started_at)
+                .label("Bắt đầu ca")
+                .required(),
             DateTimePicker::new(DriverShift::ended_at).label("Kết thúc ca"),
         ))
     }
@@ -205,9 +210,14 @@ impl halogen::ResourceHooks for DriverShiftResource {
                     shift_type_label(shift.shift_type)
                 })
                 .label("Loại ca"),
-                TextColumn::new(DriverShift::started_at).label("Bắt đầu").date_time().sortable(),
+                TextColumn::new(DriverShift::started_at)
+                    .label("Bắt đầu")
+                    .date_time()
+                    .sortable(),
                 TextColumn::new(DriverShift::ended_at).label("Kết thúc").date_time(),
-                TextColumn::new(DriverShift::work_date).label("Ngày làm việc").sortable(),
+                TextColumn::new(DriverShift::work_date)
+                    .label("Ngày làm việc")
+                    .sortable(),
             ))
             .default_sort(DriverShift::started_at, halogen::table::SortDirection::Desc)
     }
@@ -216,8 +226,10 @@ impl halogen::ResourceHooks for DriverShiftResource {
         infolist.components((
             TextEntry::new(DriverShift::id).label("Mã ca"),
             TextEntry::new(DriverShift::driver_id).label("Lái xe"),
-            TextEntry::computed("shift_type_label", |shift: &DriverShift| shift_type_label(shift.shift_type))
-                .label("Loại ca"),
+            TextEntry::computed("shift_type_label", |shift: &DriverShift| {
+                shift_type_label(shift.shift_type)
+            })
+            .label("Loại ca"),
             TextEntry::new(DriverShift::started_at).label("Bắt đầu"),
             TextEntry::new(DriverShift::ended_at).label("Kết thúc"),
             TextEntry::computed("kpi", |shift: &DriverShift| {
@@ -229,7 +241,10 @@ impl halogen::ResourceHooks for DriverShiftResource {
                     loaded += leg.loaded_km.clone();
                     empty += leg.empty_km.clone();
                 }
-                format!("Tổng {total} km · Có tải {loaded} km · Rỗng {empty} km · {} chuyến", shift.legs.len())
+                format!(
+                    "Tổng {total} km · Có tải {loaded} km · Rỗng {empty} km · {} chuyến",
+                    shift.legs.len()
+                )
             })
             .label("KPI ca"),
         ))

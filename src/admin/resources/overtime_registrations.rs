@@ -1,15 +1,13 @@
-use laravel::auth::{Access, Ability};
+use laravel::auth::{Ability, Access};
 
 use halogen::action::{ActionDefinition, ActionResult, Actions, EditAction};
-use halogen::form::{DatePicker, Form, Select, Textarea, TextInput};
+use halogen::form::{DatePicker, Form, Select, TextInput, Textarea};
 use halogen::table::{SelectFilter, Table, TextColumn};
 use halogen::{Color, Icon, Notification, Status};
 
 use crate::actions::overtime;
 use crate::admin::AdminNavGroup;
-use crate::models::{
-    OvertimeRegistration, OvertimeRegistrationPolicy, OvertimeStatus, ShiftType, User,
-};
+use crate::models::{OvertimeRegistration, OvertimeRegistrationPolicy, OvertimeStatus, ShiftType, User};
 
 fn shift_type_label(shift_type: ShiftType) -> &'static str {
     match shift_type {
@@ -33,7 +31,9 @@ pub struct ConfirmOvertime;
 impl halogen::Action<OvertimeRegistrationResource> for ConfirmOvertime {
     type Input = ();
 
-    fn definition(definition: ActionDefinition<OvertimeRegistration, ()>) -> ActionDefinition<OvertimeRegistration, ()> {
+    fn definition(
+        definition: ActionDefinition<OvertimeRegistration, ()>,
+    ) -> ActionDefinition<OvertimeRegistration, ()> {
         definition
             .label("Duyệt")
             .icon(Icon::Check)
@@ -46,11 +46,7 @@ impl halogen::Action<OvertimeRegistrationResource> for ConfirmOvertime {
         Ability::check(OvertimeRegistrationPolicy::update, Some(user), registration).await
     }
 
-    async fn handle(
-        registration: &mut OvertimeRegistration,
-        user: &User,
-        _input: (),
-    ) -> laravel::Result<ActionResult> {
+    async fn handle(registration: &mut OvertimeRegistration, user: &User, _input: ()) -> laravel::Result<ActionResult> {
         overtime::review(registration.id, true, user).await?;
         Ok(ActionResult::success("Đã duyệt đơn tăng ca."))
     }
@@ -62,7 +58,9 @@ pub struct RejectOvertime;
 impl halogen::Action<OvertimeRegistrationResource> for RejectOvertime {
     type Input = ();
 
-    fn definition(definition: ActionDefinition<OvertimeRegistration, ()>) -> ActionDefinition<OvertimeRegistration, ()> {
+    fn definition(
+        definition: ActionDefinition<OvertimeRegistration, ()>,
+    ) -> ActionDefinition<OvertimeRegistration, ()> {
         definition
             .label("Từ chối")
             .icon(Icon::X)
@@ -75,11 +73,7 @@ impl halogen::Action<OvertimeRegistrationResource> for RejectOvertime {
         Ability::check(OvertimeRegistrationPolicy::update, Some(user), registration).await
     }
 
-    async fn handle(
-        registration: &mut OvertimeRegistration,
-        user: &User,
-        _input: (),
-    ) -> laravel::Result<ActionResult> {
+    async fn handle(registration: &mut OvertimeRegistration, user: &User, _input: ()) -> laravel::Result<ActionResult> {
         overtime::review(registration.id, false, user).await?;
         Ok(ActionResult::success("Đã từ chối đơn tăng ca."))
     }
@@ -117,7 +111,9 @@ impl halogen::ResourceHooks for OvertimeRegistrationResource {
         table
             .columns((
                 TextColumn::new(OvertimeRegistration::id).label("Mã").sortable(),
-                TextColumn::new(OvertimeRegistration::driver_id).label("Lái xe").sortable(),
+                TextColumn::new(OvertimeRegistration::driver_id)
+                    .label("Lái xe")
+                    .sortable(),
                 TextColumn::computed("shift_type_label", |registration: &OvertimeRegistration| {
                     shift_type_label(registration.shift_type)
                 })
@@ -148,21 +144,14 @@ impl halogen::ResourceHooks for OvertimeRegistrationResource {
                     ("rejected", "Đã từ chối"),
                 ])
                 .query_with(
-                    |query: laravel::db::Builder<OvertimeRegistration>,
-                     _user: &User,
-                     values: &[String]| {
-                        match values.first().map(String::as_str) {
-                            Some("pending") => {
-                                query.filter(OvertimeRegistration::status.eq(OvertimeStatus::Pending))
-                            }
-                            Some("confirmed") => {
-                                query.filter(OvertimeRegistration::status.eq(OvertimeStatus::Confirmed))
-                            }
-                            Some("rejected") => {
-                                query.filter(OvertimeRegistration::status.eq(OvertimeStatus::Rejected))
-                            }
-                            _ => query,
-                        }
+                    |query: laravel::db::Builder<OvertimeRegistration>, _user: &User, values: &[String]| match values
+                        .first()
+                        .map(String::as_str)
+                    {
+                        Some("pending") => query.filter(OvertimeRegistration::status.eq(OvertimeStatus::Pending)),
+                        Some("confirmed") => query.filter(OvertimeRegistration::status.eq(OvertimeStatus::Confirmed)),
+                        Some("rejected") => query.filter(OvertimeRegistration::status.eq(OvertimeStatus::Rejected)),
+                        _ => query,
                     },
                 ),))
             .default_sort(OvertimeRegistration::created_at, halogen::table::SortDirection::Desc)

@@ -22,8 +22,8 @@ use crate::models::{AdminPolicy, TripChargePolicy, TripKmReportPolicy, TripSettl
 
 use self::pages::VehicleDispatchBoard;
 use self::resources::{
-    DriverShiftResource, OrderResource, OvertimeRegistrationResource, RoleResource, StaffAccountResource,
-    TripResource, VehicleMaintenanceJobResource, register_master_and_pricing,
+    DriverShiftResource, OrderResource, OvertimeRegistrationResource, RoleResource, StaffAccountResource, TripResource,
+    VehicleMaintenanceJobResource, register_master_and_pricing,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, halogen::HasLabel)]

@@ -9,8 +9,8 @@ use laravel::time::{Timestamp, ToSpan};
 use crate::actions::maintenance;
 use crate::jobs::charges::CalculateTripCharge;
 use crate::models::{
-    CheckpointType, Driver, Order, RouteStop, StopKind, Trip, TripCheckpoint, TripKind, TripLeg, TripPhoto,
-    TripStatus, Vehicle, VehicleOwnership,
+    CheckpointType, Driver, Order, RouteStop, StopKind, Trip, TripCheckpoint, TripKind, TripLeg, TripPhoto, TripStatus,
+    Vehicle, VehicleOwnership,
 };
 use crate::services::notifications::{self, NewNotification};
 use crate::support::km::{self, Crew, Handover, Mark, ShiftDriver, TripRun};

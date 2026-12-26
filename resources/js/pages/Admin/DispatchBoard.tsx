@@ -160,6 +160,11 @@ const primaryButtonClass =
     'rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50';
 const inputClass = 'h-9 w-full rounded-md border border-input bg-background px-3 text-sm';
 
+function formText(form: FormData, name: string) {
+    const value = form.get(name);
+    return typeof value === 'string' ? value : '';
+}
+
 export default function DispatchBoard({ props }: CustomPageProps<DispatchBoardProps>) {
     const [showCreate, setShowCreate] = useState(false);
     const [assigningOrder, setAssigningOrder] = useState<DispatchOrderRow | null>(null);
@@ -172,7 +177,7 @@ export default function DispatchBoard({ props }: CustomPageProps<DispatchBoardPr
     const [status, setStatus] = useState(props.statusFilter ?? '');
 
     const reload = async () => {
-        await router.reload({ only: ['props'] });
+        router.reload({ only: ['props'] });
     };
 
     const run = async (action: () => Promise<void>) => {
@@ -185,7 +190,7 @@ export default function DispatchBoard({ props }: CustomPageProps<DispatchBoardPr
     };
 
     const filter = async (nextDate: string, nextStatus: string) => {
-        await router.get(
+        router.get(
             window.location.pathname,
             {
                 date: nextDate || undefined,
@@ -201,11 +206,11 @@ export default function DispatchBoard({ props }: CustomPageProps<DispatchBoardPr
         const payload = {
             area_id: Number(form.get('areaId')),
             customer_id: Number(form.get('customerId')),
-            order_type: String(form.get('orderType') ?? 'HHHK'),
-            cargo_name: String(form.get('cargoName') ?? '') || null,
+            order_type: formText(form, 'orderType') || 'HHHK',
+            cargo_name: formText(form, 'cargoName') || null,
             total_packages: form.get('totalPackages') ? Number(form.get('totalPackages')) : null,
-            total_weight: form.get('totalWeight') ? String(form.get('totalWeight')) : null,
-            notes: String(form.get('notes') ?? '') || null,
+            total_weight: formText(form, 'totalWeight') || null,
+            notes: formText(form, 'notes') || null,
             pickup_location_id: form.get('pickupLocationId') ? Number(form.get('pickupLocationId')) : null,
             delivery_location_id: form.get('deliveryLocationId') ? Number(form.get('deliveryLocationId')) : null,
         };
@@ -259,11 +264,11 @@ export default function DispatchBoard({ props }: CustomPageProps<DispatchBoardPr
             order_id: editingOrder.id,
             area_id: Number(form.get('areaId')),
             customer_id: Number(form.get('customerId')),
-            order_type: String(form.get('orderType') ?? 'HHHK'),
-            cargo_name: String(form.get('cargoName') ?? '') || null,
+            order_type: formText(form, 'orderType') || 'HHHK',
+            cargo_name: formText(form, 'cargoName') || null,
             total_packages: form.get('totalPackages') ? Number(form.get('totalPackages')) : null,
-            total_weight: form.get('totalWeight') ? String(form.get('totalWeight')) : null,
-            notes: String(form.get('notes') ?? '') || null,
+            total_weight: formText(form, 'totalWeight') || null,
+            notes: formText(form, 'notes') || null,
         };
         await run(async () => {
             await requestJson({ method: 'post', url: props.handlers.updateOrder, data: payload });
@@ -325,7 +330,7 @@ export default function DispatchBoard({ props }: CustomPageProps<DispatchBoardPr
             driver_id: form.get('driverId') ? Number(form.get('driverId')) : null,
             start_location_id: form.get('startLocationId') ? Number(form.get('startLocationId')) : null,
             end_location_id: form.get('endLocationId') ? Number(form.get('endLocationId')) : null,
-            note: String(form.get('note') ?? '') || null,
+            note: formText(form, 'note') || null,
         };
         await run(async () => {
             await requestJson({ method: 'post', url: props.handlers.createEmptyTrip, data: payload });
@@ -391,18 +396,17 @@ export default function DispatchBoard({ props }: CustomPageProps<DispatchBoardPr
                         <button className={primaryButtonClass} type="button" onClick={() => setShowCreate(!showCreate)}>
                             Tạo đơn
                         </button>
-                        <button
-                            className={buttonClass}
-                            type="button"
-                            onClick={() => setShowEmptyTrip(!showEmptyTrip)}
-                        >
+                        <button className={buttonClass} type="button" onClick={() => setShowEmptyTrip(!showEmptyTrip)}>
                             Tạo chuyến rỗng
                         </button>
                     </div>
                 </div>
 
                 {showCreate && (
-                    <form className="grid grid-cols-1 gap-3 rounded-md border p-3 md:grid-cols-3" onSubmit={createOrder}>
+                    <form
+                        className="grid grid-cols-1 gap-3 rounded-md border p-3 md:grid-cols-3"
+                        onSubmit={createOrder}
+                    >
                         <label className="flex flex-col gap-1 text-sm">
                             <span>Khu vực</span>
                             <select className={inputClass} name="areaId" required defaultValue="">
@@ -490,7 +494,10 @@ export default function DispatchBoard({ props }: CustomPageProps<DispatchBoardPr
                 )}
 
                 {showEmptyTrip && (
-                    <form className="grid grid-cols-1 gap-3 rounded-md border p-3 md:grid-cols-3" onSubmit={createEmptyTrip}>
+                    <form
+                        className="grid grid-cols-1 gap-3 rounded-md border p-3 md:grid-cols-3"
+                        onSubmit={createEmptyTrip}
+                    >
                         <label className="flex flex-col gap-1 text-sm">
                             <span>Xe chuyến rỗng</span>
                             <select className={inputClass} name="vehicleId" required defaultValue="">
@@ -532,7 +539,10 @@ export default function DispatchBoard({ props }: CustomPageProps<DispatchBoardPr
                 )}
 
                 {editingOrder && (
-                    <form className="grid grid-cols-1 gap-3 rounded-md border p-3 md:grid-cols-3" onSubmit={updateOrder}>
+                    <form
+                        className="grid grid-cols-1 gap-3 rounded-md border p-3 md:grid-cols-3"
+                        onSubmit={updateOrder}
+                    >
                         <h3 className="font-medium md:col-span-3">Sửa đơn {editingOrder.orderCode}</h3>
                         <label className="flex flex-col gap-1 text-sm">
                             <span>Khu vực</span>
@@ -568,7 +578,11 @@ export default function DispatchBoard({ props }: CustomPageProps<DispatchBoardPr
                         </label>
                         <label className="flex flex-col gap-1 text-sm">
                             <span>Tên hàng</span>
-                            <input className={inputClass} name="cargoName" defaultValue={editingOrder.cargoName ?? ''} />
+                            <input
+                                className={inputClass}
+                                name="cargoName"
+                                defaultValue={editingOrder.cargoName ?? ''}
+                            />
                         </label>
                         <label className="flex flex-col gap-1 text-sm">
                             <span>Số kiện</span>
@@ -858,9 +872,7 @@ export default function DispatchBoard({ props }: CustomPageProps<DispatchBoardPr
                         </h3>
                         {props.actionRequired.pendingKmReports.map((report) => (
                             <div key={report.id} className="rounded-md border p-2 text-sm">
-                                <div className="font-semibold">
-                                    {report.tripCode ?? `Chuyến #${report.tripId}`}
-                                </div>
+                                <div className="font-semibold">{report.tripCode ?? `Chuyến #${report.tripId}`}</div>
                                 <div>
                                     Báo {String(report.reportedKm)} km · Hệ thống{' '}
                                     {report.systemKm == null ? '—' : String(report.systemKm)} km

@@ -1,3 +1,3 @@
-import { registerHalogenPage as e } from "@halogenhq/core/registry";
+import { registerHalogenPage as e } from '@halogenhq/core/registry';
 // resources/js/halogen-extensions.ts
-e("DispatchBoard", () => import("./DispatchBoard-BR6-h-Et.js"));
+e('DispatchBoard', () => import('./DispatchBoard-BCP6e8pG.js'));

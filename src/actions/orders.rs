@@ -111,7 +111,8 @@ pub enum DispatchError {
 
     #[error("Chuyến đã hoàn thành hoặc đã hủy, không thể sửa đơn.")]
     #[status(409)]
-    TripClosed,}
+    TripClosed,
+}
 
 /// Lưu đơn nháp cùng lộ trình.
 pub async fn create(order: NewOrder, creator: &User) -> laravel::Result<Order> {
@@ -436,10 +437,7 @@ pub async fn replicate(order_id: u64, creator: &User) -> laravel::Result<Order> 
     validate_order_id(order_id)?;
 
     db::transaction(async |_| {
-        let source = Order::query()
-            .with(Order::stops)
-            .find_or_fail(order_id)
-            .await?;
+        let source = Order::query().with(Order::stops).find_or_fail(order_id).await?;
 
         let created = create!(Order {
             order_type: source.order_type,

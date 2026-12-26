@@ -156,7 +156,6 @@ impl Order {
     }
 
     /// Lọc SQL khớp tuyệt đối với `Order::status()`; `delivered_at` được ưu tiên trước trạng thái chuyến.
-    #[must_use]
     pub fn apply_status_filter(query: Builder<Order>, status: OrderStatus) -> Builder<Order> {
         let condition: Condition = match status {
             OrderStatus::Draft => {

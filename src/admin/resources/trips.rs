@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use laravel::auth::{Access, Ability};
+use laravel::auth::{Ability, Access};
 use laravel::db::Builder;
 use laravel::http::Download;
 use laravel::model::ModelNotFound;
@@ -10,12 +10,12 @@ use serde::{Deserialize, Serialize};
 
 use halogen::action::{ActionDefinition, ActionResult, Actions, EditAction, InputField};
 use halogen::entries::{Infolist, TextEntry};
-use halogen::form::{DateTimePicker, Form, Textarea, TextInput};
+use halogen::form::{DateTimePicker, Form, TextInput, Textarea};
 use halogen::table::{Table, TextColumn};
 use halogen::{Color, Icon, Notification, Status, Width};
 
 use crate::actions::checkpoint_edits::{CheckpointEdit, CheckpointEdits, apply_checkpoint_edits};
-use crate::actions::km_reports::{ResolveKmReport, resolve as resolve_km_report, reject as reject_km_report};
+use crate::actions::km_reports::{ResolveKmReport, reject as reject_km_report, resolve as resolve_km_report};
 use crate::actions::trips;
 use crate::actions::{checkpoints, handovers};
 use crate::admin::AdminNavGroup;
@@ -57,9 +57,7 @@ pub struct HandoverTrip;
 impl halogen::Action<TripResource> for HandoverTrip {
     type Input = HandoverTripInput;
 
-    fn definition(
-        definition: ActionDefinition<Trip, HandoverTripInput>,
-    ) -> ActionDefinition<Trip, HandoverTripInput> {
+    fn definition(definition: ActionDefinition<Trip, HandoverTripInput>) -> ActionDefinition<Trip, HandoverTripInput> {
         definition
             .label("Bàn giao chuyến")
             .icon(Icon::Truck)
@@ -92,7 +90,7 @@ impl halogen::Action<TripResource> for HandoverTrip {
             Some("other") => crate::models::HandoverReason::Other,
             _ => crate::models::HandoverReason::ShiftHandover,
         };
-        handovers::hand_over(handovers::HandOver {
+        Box::pin(handovers::hand_over(handovers::HandOver {
             trip_id: trip.id,
             km: input.km,
             reason,
@@ -100,7 +98,7 @@ impl halogen::Action<TripResource> for HandoverTrip {
             receiver_id: input.receiver_id,
             occurred_at: None,
             photo_paths: Vec::new(),
-        })
+        }))
         .await?;
         Ok(ActionResult::success("Đã bàn giao chuyến."))
     }
@@ -168,28 +166,21 @@ impl halogen::Action<TripResource> for EditTripCheckpoint {
     fn definition(
         definition: ActionDefinition<Trip, EditTripCheckpointInput>,
     ) -> ActionDefinition<Trip, EditTripCheckpointInput> {
-        definition
-            .label("Sửa mốc lịch sử")
-            .icon(Icon::Pencil)
-            .schema((
-                TextInput::new(EditTripCheckpointInput::CHECKPOINT_ID)
-                    .label("Mã mốc")
-                    .integer()
-                    .required(),
-                TextInput::new(EditTripCheckpointInput::KM_READING).label("Số km"),
-                DateTimePicker::new(EditTripCheckpointInput::ADJUSTED_AT).label("Giờ điều chỉnh"),
-            ))
+        definition.label("Sửa mốc lịch sử").icon(Icon::Pencil).schema((
+            TextInput::new(EditTripCheckpointInput::CHECKPOINT_ID)
+                .label("Mã mốc")
+                .integer()
+                .required(),
+            TextInput::new(EditTripCheckpointInput::KM_READING).label("Số km"),
+            DateTimePicker::new(EditTripCheckpointInput::ADJUSTED_AT).label("Giờ điều chỉnh"),
+        ))
     }
 
     async fn authorize(user: &User, trip: &Trip) -> laravel::Result<Access> {
         Ability::check(TripPolicy::update, Some(user), trip).await
     }
 
-    async fn handle(
-        trip: &mut Trip,
-        user: &User,
-        input: EditTripCheckpointInput,
-    ) -> laravel::Result<ActionResult> {
+    async fn handle(trip: &mut Trip, user: &User, input: EditTripCheckpointInput) -> laravel::Result<ActionResult> {
         apply_checkpoint_edits(
             trip.id,
             CheckpointEdits {
@@ -240,11 +231,7 @@ impl halogen::Action<TripResource> for DeleteTripCheckpoint {
         Ability::check(TripPolicy::update, Some(user), trip).await
     }
 
-    async fn handle(
-        trip: &mut Trip,
-        user: &User,
-        input: DeleteTripCheckpointInput,
-    ) -> laravel::Result<ActionResult> {
+    async fn handle(trip: &mut Trip, user: &User, input: DeleteTripCheckpointInput) -> laravel::Result<ActionResult> {
         apply_checkpoint_edits(
             trip.id,
             CheckpointEdits {
@@ -291,7 +278,9 @@ impl halogen::Action<TripResource> for CancelRunningTrip {
             })
             .schema((
                 TextInput::new(CancelRunningTripInput::KM).label("Km hủy").required(),
-                Textarea::new(CancelRunningTripInput::REASON).label("Lý do hủy").required(),
+                Textarea::new(CancelRunningTripInput::REASON)
+                    .label("Lý do hủy")
+                    .required(),
             ))
     }
 
@@ -299,12 +288,8 @@ impl halogen::Action<TripResource> for CancelRunningTrip {
         Ability::check(TripPolicy::update, Some(user), trip).await
     }
 
-    async fn handle(
-        trip: &mut Trip,
-        user: &User,
-        input: CancelRunningTripInput,
-    ) -> laravel::Result<ActionResult> {
-        checkpoints::cancel_running(trip.id, input.km, input.reason, user).await?;
+    async fn handle(trip: &mut Trip, user: &User, input: CancelRunningTripInput) -> laravel::Result<ActionResult> {
+        Box::pin(checkpoints::cancel_running(trip.id, input.km, input.reason, user)).await?;
         Ok(ActionResult::success("Đã hủy chuyến đang chạy."))
     }
 }
@@ -371,37 +356,33 @@ impl halogen::Action<TripResource> for ResolveTripKmReport {
         Ability::check(TripPolicy::update, Some(user), trip).await
     }
 
-    async fn handle(
-        trip: &mut Trip,
-        user: &User,
-        input: ResolveKmReportActionInput,
-    ) -> laravel::Result<ActionResult> {
+    async fn handle(trip: &mut Trip, user: &User, input: ResolveKmReportActionInput) -> laravel::Result<ActionResult> {
         let report_id = match input.report_id {
             Some(report_id) => report_id,
-            None => TripKmReport::query()
-                .filter(TripKmReport::trip_id.eq(trip.id))
-                .filter(TripKmReport::status.eq(KmReportStatus::Pending))
-                .first()
-                .await?
-                .ok_or_else(|| ModelNotFound {
-                    model: "TripKmReport",
-                    key: None,
-                })?
-                .id,
+            None => {
+                TripKmReport::query()
+                    .filter(TripKmReport::trip_id.eq(trip.id))
+                    .filter(TripKmReport::status.eq(KmReportStatus::Pending))
+                    .first()
+                    .await?
+                    .ok_or(ModelNotFound {
+                        model: "TripKmReport",
+                        key: None,
+                    })?
+                    .id
+            }
         };
 
         let corrections = match (input.checkpoint_id, input.new_km) {
-            (Some(checkpoint_id), Some(new_km)) => vec![crate::actions::km_reports::CheckpointCorrection {
-                checkpoint_id,
-                new_km,
-            }],
+            (Some(checkpoint_id), Some(new_km)) => {
+                vec![crate::actions::km_reports::CheckpointCorrection { checkpoint_id, new_km }]
+            }
             _ => Vec::new(),
         };
         let previous_trip_correction = match (input.previous_checkpoint_id, input.previous_new_km) {
-            (Some(checkpoint_id), Some(new_km)) => Some(crate::actions::km_reports::CheckpointCorrection {
-                checkpoint_id,
-                new_km,
-            }),
+            (Some(checkpoint_id), Some(new_km)) => {
+                Some(crate::actions::km_reports::CheckpointCorrection { checkpoint_id, new_km })
+            }
             _ => None,
         };
 
@@ -460,23 +441,21 @@ impl halogen::Action<TripResource> for RejectTripKmReport {
         Ability::check(TripPolicy::update, Some(user), trip).await
     }
 
-    async fn handle(
-        trip: &mut Trip,
-        user: &User,
-        input: RejectKmReportActionInput,
-    ) -> laravel::Result<ActionResult> {
+    async fn handle(trip: &mut Trip, user: &User, input: RejectKmReportActionInput) -> laravel::Result<ActionResult> {
         let report_id = match input.report_id {
             Some(report_id) => report_id,
-            None => TripKmReport::query()
-                .filter(TripKmReport::trip_id.eq(trip.id))
-                .filter(TripKmReport::status.eq(KmReportStatus::Pending))
-                .first()
-                .await?
-                .ok_or_else(|| ModelNotFound {
-                    model: "TripKmReport",
-                    key: None,
-                })?
-                .id,
+            None => {
+                TripKmReport::query()
+                    .filter(TripKmReport::trip_id.eq(trip.id))
+                    .filter(TripKmReport::status.eq(KmReportStatus::Pending))
+                    .first()
+                    .await?
+                    .ok_or(ModelNotFound {
+                        model: "TripKmReport",
+                        key: None,
+                    })?
+                    .id
+            }
         };
 
         reject_km_report(report_id, input.admin_note, user).await?;
@@ -522,22 +501,26 @@ impl halogen::Action<TripResource> for ViewTripPhotos {
             .icon(Icon::Camera)
             .modal_width(Width::TwoExtraLarge)
             .modal_submit_action_label("Đóng")
-            .content(Infolist::new().components((
-                TextEntry::loaded("photos", |trip: &Trip| trip.id, |trip_ids: Vec<u64>| async move {
-                    let mut values = HashMap::new();
-                    for trip_id in trip_ids {
-                        let photos = trips::trip_photos(trip_id).await?;
-                        let lines = photos
-                            .iter()
-                            .map(|photo| photo.photo_path.clone())
-                            .collect::<Vec<_>>()
-                            .join("\n");
-                        values.insert(trip_id, lines);
-                    }
-                    Ok(values)
-                })
-                .label("Danh sách ảnh"),
-            )))
+            .content(
+                Infolist::new().components((TextEntry::loaded(
+                    "photos",
+                    |trip: &Trip| trip.id,
+                    |trip_ids: Vec<u64>| async move {
+                        let mut values = HashMap::new();
+                        for trip_id in trip_ids {
+                            let photos = trips::trip_photos(trip_id).await?;
+                            let lines = photos
+                                .iter()
+                                .map(|photo| photo.photo_path.clone())
+                                .collect::<Vec<_>>()
+                                .join("\n");
+                            values.insert(trip_id, lines);
+                        }
+                        Ok(values)
+                    },
+                )
+                .label("Danh sách ảnh"),)),
+            )
     }
 
     async fn authorize(user: &User, trip: &Trip) -> laravel::Result<Access> {
@@ -590,7 +573,9 @@ impl halogen::ResourceHooks for TripResource {
 
     fn form(form: Form<Trip>) -> Form<Trip> {
         form.components((
-            TextInput::new(Trip::external_driver_name).label("Lái xe thuê ngoài").max_length(255),
+            TextInput::new(Trip::external_driver_name)
+                .label("Lái xe thuê ngoài")
+                .max_length(255),
             TextInput::new(Trip::vehicle_id).label("Xe").integer().required(),
             TextInput::new(Trip::driver_id).label("Lái xe").integer(),
             DateTimePicker::new(Trip::planned_at).label("Giờ dự kiến"),
@@ -600,15 +585,23 @@ impl halogen::ResourceHooks for TripResource {
 
     fn table(table: Table<Trip>) -> Table<Trip> {
         table.columns((
-            TextColumn::new(Trip::trip_code).label("Mã chuyến").searchable().sortable(),
-            TextColumn::computed("status", |trip: &Trip| trip_status_label(trip.status))
-                .label("Trạng thái"),
+            TextColumn::new(Trip::trip_code)
+                .label("Mã chuyến")
+                .searchable()
+                .sortable(),
+            TextColumn::computed("status", |trip: &Trip| trip_status_label(trip.status)).label("Trạng thái"),
             TextColumn::new(Trip::vehicle_id).label("Xe").sortable(),
             TextColumn::new(Trip::driver_id).label("Lái xe"),
-            TextColumn::new(Trip::planned_at).label("Dự kiến").date_time().sortable(),
+            TextColumn::new(Trip::planned_at)
+                .label("Dự kiến")
+                .date_time()
+                .sortable(),
             TextColumn::new(Trip::started_at).label("Bắt đầu").date_time(),
             TextColumn::new(Trip::completed_at).label("Hoàn thành").date_time(),
-            TextColumn::new(Trip::created_at).label("Ngày tạo").date_time().sortable(),
+            TextColumn::new(Trip::created_at)
+                .label("Ngày tạo")
+                .date_time()
+                .sortable(),
         ))
     }
 
@@ -623,7 +616,9 @@ impl halogen::ResourceHooks for TripResource {
                         format!(
                             "#{} {} → {} km (có hàng {}, rỗng {})",
                             leg.sequence,
-                            leg.start_km.as_ref().map_or_else(|| "-".to_owned(), ToString::to_string),
+                            leg.start_km
+                                .as_ref()
+                                .map_or_else(|| "-".to_owned(), ToString::to_string),
                             leg.end_km.as_ref().map_or_else(|| "-".to_owned(), ToString::to_string),
                             leg.loaded_km,
                             leg.empty_km
@@ -651,19 +646,23 @@ impl halogen::ResourceHooks for TripResource {
                     .join("\n")
             })
             .label("Mốc hành trình"),
-            TextEntry::loaded("photos", |trip: &Trip| trip.id, |trip_ids: Vec<u64>| async move {
-                let mut values = HashMap::new();
-                for trip_id in trip_ids {
-                    let photos = trips::trip_photos(trip_id).await?;
-                    let text = photos
-                        .iter()
-                        .map(|photo| photo.photo_path.clone())
-                        .collect::<Vec<_>>()
-                        .join("\n");
-                    values.insert(trip_id, text);
-                }
-                Ok(values)
-            })
+            TextEntry::loaded(
+                "photos",
+                |trip: &Trip| trip.id,
+                |trip_ids: Vec<u64>| async move {
+                    let mut values = HashMap::new();
+                    for trip_id in trip_ids {
+                        let photos = trips::trip_photos(trip_id).await?;
+                        let text = photos
+                            .iter()
+                            .map(|photo| photo.photo_path.clone())
+                            .collect::<Vec<_>>()
+                            .join("\n");
+                        values.insert(trip_id, text);
+                    }
+                    Ok(values)
+                },
+            )
             .label("Ảnh chuyến đi"),
         ))
     }

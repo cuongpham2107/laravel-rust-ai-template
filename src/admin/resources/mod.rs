@@ -1,8 +1,8 @@
 mod areas;
 mod customers;
 mod documents;
-mod drivers;
 mod driver_shifts;
+mod drivers;
 mod fee_rates;
 mod fee_types;
 mod freight_rates;
@@ -27,19 +27,29 @@ pub use crate::actions::pricing_admin::{FeeRatePlaceRow, WaitingFeeTierRow};
 pub use areas::AreaResource;
 pub use customers::{CustomerInput, CustomerResource};
 pub use documents::{DocumentResource, ImportDocumentsAction, ImportDocumentsInput};
-pub use driver_shifts::DriverShiftResource;
+pub use driver_shifts::{
+    BulkCreateShifts, BulkCreateShiftsInput, DriverShiftResource, EndShiftOnBehalf, EndShiftOnBehalfInput,
+};
 pub use drivers::{DriverInput, DriverResource};
 pub use fee_rates::{FeeRateInput, FeeRateResource};
 pub use fee_types::FeeTypeResource;
 pub use freight_rates::{FreightRateInput, FreightRateResource, ImportFreightRatesAction, ImportFreightRatesInput};
 pub use locations::LocationResource;
-pub use orders::OrderResource;
-pub use overtime_registrations::OvertimeRegistrationResource;
+pub use orders::{
+    DeleteDraftOrder, ImportOrderPackagesAction, ImportOrderPackagesInput, OrderResource, ReplicateOrder,
+};
+pub use overtime_registrations::{ConfirmOvertime, OvertimeRegistrationResource, RejectOvertime};
 pub use roles::RoleResource;
 pub use route_travel_times::{ImportRouteTravelTimesAction, ImportRouteTravelTimesInput, RouteTravelTimeResource};
 pub use staff_accounts::StaffAccountResource;
-pub use trips::TripResource;
-pub use vehicle_maintenance_jobs::VehicleMaintenanceJobResource;
+pub use trips::{
+    CancelRunningTrip, CancelRunningTripInput, CreateTrackingLink, EditTripCheckpoint, EditTripCheckpointInput,
+    HandoverTrip, HandoverTripInput, ResolveKmReportActionInput, ResolveTripKmReport, TripResource,
+};
+pub use vehicle_maintenance_jobs::{
+    CompleteMaintenanceJobAction, CompleteMaintenanceJobInput, CreateMaintenanceJobInput, CreateMaintenanceJobWithTrip,
+    VehicleMaintenanceJobResource,
+};
 pub use vehicles::{CreateVehicleOwner, VehicleResource};
 pub use waiting_fee_rates::{WaitingFeeRateInput, WaitingFeeRateResource};
 pub use zones::ZoneResource;

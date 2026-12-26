@@ -1,4 +1,4 @@
-use laravel::auth::{Access, Ability};
+use laravel::auth::{Ability, Access};
 use laravel::db::Builder;
 use serde::{Deserialize, Serialize};
 
@@ -62,7 +62,10 @@ impl halogen::Action<OrderResource> for ReplicateOrder {
 
     async fn handle(order: &mut Order, user: &User, _input: ()) -> laravel::Result<ActionResult> {
         let copy = orders::replicate(order.id, user).await?;
-        Ok(ActionResult::success(format!("Đã sao chép đơn thành {}", copy.order_code)))
+        Ok(ActionResult::success(format!(
+            "Đã sao chép đơn thành {}",
+            copy.order_code
+        )))
     }
 }
 
@@ -136,7 +139,10 @@ impl halogen::ResourceHooks for OrderResource {
                 .options([(OrderType::Hhhk, "HHHK"), (OrderType::External, "Hàng ngoài")])
                 .required(),
             TextInput::new(Order::area_id).label("Khu vực").integer().required(),
-            TextInput::new(Order::customer_id).label("Khách hàng").integer().required(),
+            TextInput::new(Order::customer_id)
+                .label("Khách hàng")
+                .integer()
+                .required(),
             DateTimePicker::new(Order::planned_loading_at)
                 .label("Giờ đóng hàng dự kiến")
                 .required(),
@@ -157,7 +163,10 @@ impl halogen::ResourceHooks for OrderResource {
     fn table(table: Table<Order>) -> Table<Order> {
         table
             .columns((
-                TextColumn::new(Order::order_code).label("Mã đơn").searchable().sortable(),
+                TextColumn::new(Order::order_code)
+                    .label("Mã đơn")
+                    .searchable()
+                    .sortable(),
                 TextColumn::computed("status", |order: &Order| order.status().label_vi()).label("Trạng thái"),
                 TextColumn::relationship(Order::customer, Customer::name)
                     .label("Khách hàng")
@@ -168,20 +177,21 @@ impl halogen::ResourceHooks for OrderResource {
                     .sortable(),
                 TextColumn::new(Order::total_packages).label("PCS").sortable(),
                 TextColumn::new(Order::total_weight).label("GW").sortable(),
-                TextColumn::new(Order::created_at).label("Ngày tạo").date_time().sortable(),
+                TextColumn::new(Order::created_at)
+                    .label("Ngày tạo")
+                    .date_time()
+                    .sortable(),
             ))
-            .filters((
-                SelectFilter::query("status")
-                    .label("Trạng thái")
-                    .placeholder("Tất cả")
-                    .options(status_options())
-                    .query_with(|query: Builder<Order>, _user: &User, values: &[String]| {
-                        match values.first().and_then(|value| OrderStatus::parse_key(value)) {
-                            Some(status) => Order::apply_status_filter(query, status),
-                            None => query,
-                        }
-                    }),
-            ))
+            .filters((SelectFilter::query("status")
+                .label("Trạng thái")
+                .placeholder("Tất cả")
+                .options(status_options())
+                .query_with(|query: Builder<Order>, _user: &User, values: &[String]| {
+                    match values.first().and_then(|value| OrderStatus::parse_key(value)) {
+                        Some(status) => Order::apply_status_filter(query, status),
+                        None => query,
+                    }
+                }),))
             .default_sort(Order::created_at, halogen::table::SortDirection::Desc)
     }
 
