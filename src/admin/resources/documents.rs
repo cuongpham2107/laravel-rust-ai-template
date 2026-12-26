@@ -54,12 +54,18 @@ fn validate_document_owner(data: &FormData<Document>, existing: Option<&Document
         }
         (true, false) if !is_driver_doc_type(doc_type) => {
             return Err(InvalidInput::new()
-                .with("doc_type", "Loại giấy tờ này chỉ áp dụng cho xe, không áp dụng cho lái xe.")
+                .with(
+                    "doc_type",
+                    "Loại giấy tờ này chỉ áp dụng cho xe, không áp dụng cho lái xe.",
+                )
                 .into());
         }
         (false, true) if is_driver_doc_type(doc_type) => {
             return Err(InvalidInput::new()
-                .with("doc_type", "Loại giấy tờ này chỉ áp dụng cho lái xe, không áp dụng cho xe.")
+                .with(
+                    "doc_type",
+                    "Loại giấy tờ này chỉ áp dụng cho lái xe, không áp dụng cho xe.",
+                )
                 .into());
         }
         _ => {}
@@ -70,7 +76,11 @@ fn validate_document_owner(data: &FormData<Document>, existing: Option<&Document
 
 async fn search_drivers(search: String) -> laravel::Result<Vec<(u64, String)>> {
     let trimmed = search.trim();
-    let drivers = Driver::query().with(Driver::user).order_by(Driver::id.asc()).get().await?;
+    let drivers = Driver::query()
+        .with(Driver::user)
+        .order_by(Driver::id.asc())
+        .get()
+        .await?;
 
     let mut results = Vec::new();
     for driver in drivers {
@@ -130,12 +140,16 @@ impl ResourceAction<DocumentResource> for ImportDocumentsAction {
         Ok(DocumentPolicy::create(user).await?.into())
     }
 
-    async fn handle(_user: &User, _input: ImportDocumentsInput) -> laravel::Result<ActionResult> {
-        // TODO(tms-bao-cao-excel): đọc tệp tải lên và gọi `crate::services::imports::documents::import_vehicle_documents(...)`.
-        Ok(ActionResult::notify(
-            Notification::new("Chức năng Import Excel giấy tờ xe đang chờ hoàn tất tích hợp `tms-bao-cao-excel`.")
-                .status(Status::Warning),
-        ))
+    async fn handle(user: &User, input: ImportDocumentsInput) -> laravel::Result<ActionResult> {
+        let path = input
+            .file
+            .ok_or_else(|| InvalidInput::new().with("file", "Vui lòng chọn tệp Excel cần nhập."))?;
+        let bytes = laravel::storage::get(&path).await?;
+        let report = crate::services::imports::documents::import_vehicle_documents(&bytes, user).await?;
+        Ok(ActionResult::notify(super::import_notification(
+            "Nhập giấy tờ xe",
+            report,
+        )))
     }
 }
 
@@ -211,7 +225,10 @@ impl halogen::ResourceHooks for DocumentResource {
                     }
                 })
                 .label("Đối tượng"),
-                TextColumn::new(Document::expires_on).label("Ngày hết hạn").date().sortable(),
+                TextColumn::new(Document::expires_on)
+                    .label("Ngày hết hạn")
+                    .date()
+                    .sortable(),
                 TextColumn::computed("days_remaining", |document: &Document| {
                     let Some(expires_on) = document.expires_on else {
                         return String::new();
@@ -228,7 +245,9 @@ impl halogen::ResourceHooks for DocumentResource {
                 .label("Còn lại"),
             ))
             .filters((
-                SelectFilter::new(Document::doc_type).label("Loại giấy tờ").enum_options(),
+                SelectFilter::new(Document::doc_type)
+                    .label("Loại giấy tờ")
+                    .enum_options(),
                 SelectFilter::query("expiring_days")
                     .label("Sắp hết hạn")
                     .options([
@@ -243,7 +262,9 @@ impl halogen::ResourceHooks for DocumentResource {
                         };
                         let today = vn_today();
                         match choice {
-                            "expired" => query.filter(Document::expires_on.is_not_null() & Document::expires_on.lt(today)),
+                            "expired" => {
+                                query.filter(Document::expires_on.is_not_null() & Document::expires_on.lt(today))
+                            }
                             days_str => {
                                 let Ok(days) = days_str.parse::<i64>() else {
                                     return query;

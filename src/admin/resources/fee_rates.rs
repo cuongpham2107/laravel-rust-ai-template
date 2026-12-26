@@ -60,7 +60,9 @@ async fn search_zones(search: String) -> laravel::Result<Vec<(u64, String)>> {
 }
 
 async fn label_zone(id: u64) -> laravel::Result<Option<String>> {
-    Ok(Zone::find(id).await?.map(|zone| format!("{} - {}", zone.code, zone.name)))
+    Ok(Zone::find(id)
+        .await?
+        .map(|zone| format!("{} - {}", zone.code, zone.name)))
 }
 
 #[halogen::resource(
@@ -97,53 +99,47 @@ impl halogen::ResourceHooks for FeeRateResource {
 
     fn form(form: Form<FeeRate>) -> Form<FeeRate> {
         form.components((
-            Section::new("Thông tin đơn giá phí khác")
-                .columns(2)
-                .schema((
-                    Select::relationship(FeeRate::fee_type_id, FeeType::name)
-                        .label("Loại phí")
-                        .required()
-                        .searchable()
-                        .preload(),
-                    Select::relationship(FeeRate::customer_id, Customer::name)
-                        .label("Khách hàng")
-                        .searchable()
-                        .preload(),
-                    TextInput::new(FeeRate::label).label("Nhãn áp dụng").max_length(255),
-                    Select::new(FeeRate::calc_method)
-                        .label("Cách tính phí")
-                        .enum_options()
-                        .default(FeeCalcMethod::Fixed)
-                        .required(),
-                    TextInput::new(FeeRate::amount)
-                        .label("Số tiền (VNĐ)")
-                        .numeric()
-                        .min_value(0.0),
-                    Toggle::new(FeeRate::auto_apply)
-                        .label("Tự động áp dụng")
-                        .default(false),
-                    Select::relationship(FeeRate::pickup_location_id, Location::name)
-                        .label("Địa điểm lấy hàng")
-                        .searchable()
-                        .preload(),
-                    Select::relationship(FeeRate::destination_zone_id, Zone::name)
-                        .label("Vùng giao hàng")
-                        .searchable()
-                        .preload(),
-                    Select::new(FeeRate::location_match_mode)
-                        .label("Kiểu khớp địa điểm")
-                        .enum_options()
-                        .default(LocationMatchMode::Any)
-                        .required(),
-                    TextInput::new(FeeRate::sort_order)
-                        .label("Thứ tự ưu tiên")
-                        .numeric()
-                        .default(0),
-                    Toggle::new(FeeRate::is_active)
-                        .label("Đang hoạt động")
-                        .default(true),
-                    Textarea::new(FeeRate::description).label("Mô tả"),
-                )),
+            Section::new("Thông tin đơn giá phí khác").columns(2).schema((
+                Select::relationship(FeeRate::fee_type_id, FeeType::name)
+                    .label("Loại phí")
+                    .required()
+                    .searchable()
+                    .preload(),
+                Select::relationship(FeeRate::customer_id, Customer::name)
+                    .label("Khách hàng")
+                    .searchable()
+                    .preload(),
+                TextInput::new(FeeRate::label).label("Nhãn áp dụng").max_length(255),
+                Select::new(FeeRate::calc_method)
+                    .label("Cách tính phí")
+                    .enum_options()
+                    .default(FeeCalcMethod::Fixed)
+                    .required(),
+                TextInput::new(FeeRate::amount)
+                    .label("Số tiền (VNĐ)")
+                    .numeric()
+                    .min_value(0.0),
+                Toggle::new(FeeRate::auto_apply).label("Tự động áp dụng").default(false),
+                Select::relationship(FeeRate::pickup_location_id, Location::name)
+                    .label("Địa điểm lấy hàng")
+                    .searchable()
+                    .preload(),
+                Select::relationship(FeeRate::destination_zone_id, Zone::name)
+                    .label("Vùng giao hàng")
+                    .searchable()
+                    .preload(),
+                Select::new(FeeRate::location_match_mode)
+                    .label("Kiểu khớp địa điểm")
+                    .enum_options()
+                    .default(LocationMatchMode::Any)
+                    .required(),
+                TextInput::new(FeeRate::sort_order)
+                    .label("Thứ tự ưu tiên")
+                    .numeric()
+                    .default(0),
+                Toggle::new(FeeRate::is_active).label("Đang hoạt động").default(true),
+                Textarea::new(FeeRate::description).label("Mô tả"),
+            )),
             Section::new("Phạm vi địa điểm / vùng áp dụng").schema((Repeater::new(FeeRateInput::places)
                 .label("Nơi áp dụng")
                 .add_action_label("Thêm nơi áp dụng")
@@ -185,8 +181,7 @@ impl halogen::ResourceHooks for FeeRateResource {
                     .labels(FeeCalcMethod::options()),
                 TextColumn::new(FeeRate::amount).label("Số tiền").sortable(),
                 IconColumn::new(FeeRate::auto_apply).label("Tự động").boolean(),
-                TextColumn::computed("places_count", |rate: &FeeRate| rate.places.len().to_string())
-                    .label("Phạm vi"),
+                TextColumn::computed("places_count", |rate: &FeeRate| rate.places.len().to_string()).label("Phạm vi"),
                 IconColumn::new(FeeRate::is_active).label("Hoạt động").boolean(),
             ))
             .filters((
@@ -198,23 +193,21 @@ impl halogen::ResourceHooks for FeeRateResource {
 
     fn infolist(infolist: Infolist<FeeRate>) -> Infolist<FeeRate> {
         infolist.components((
-            Section::new("Thông tin đơn giá")
-                .columns(2)
-                .schema((
-                    TextEntry::computed("fee_type_name", |rate: &FeeRate| {
-                        rate.fee_type
-                            .try_loaded()
-                            .map_or_else(String::new, |item| item.name.clone())
-                    })
-                    .label("Loại phí"),
-                    TextEntry::new(FeeRate::calc_method)
-                        .label("Cách tính")
-                        .labels(FeeCalcMethod::options()),
-                    TextEntry::new(FeeRate::amount).label("Số tiền"),
-                    TextEntry::new(FeeRate::location_match_mode)
-                        .label("Kiểu khớp địa điểm")
-                        .labels(LocationMatchMode::options()),
-                )),
+            Section::new("Thông tin đơn giá").columns(2).schema((
+                TextEntry::computed("fee_type_name", |rate: &FeeRate| {
+                    rate.fee_type
+                        .try_loaded()
+                        .map_or_else(String::new, |item| item.name.clone())
+                })
+                .label("Loại phí"),
+                TextEntry::new(FeeRate::calc_method)
+                    .label("Cách tính")
+                    .labels(FeeCalcMethod::options()),
+                TextEntry::new(FeeRate::amount).label("Số tiền"),
+                TextEntry::new(FeeRate::location_match_mode)
+                    .label("Kiểu khớp địa điểm")
+                    .labels(LocationMatchMode::options()),
+            )),
             Section::new("Phạm vi áp dụng").schema((RepeatableEntry::relationship(FeeRate::places)
                 .label("Nơi áp dụng")
                 .schema((
@@ -238,11 +231,7 @@ impl halogen::ResourceHooks for FeeRateResource {
         ))
     }
 
-    async fn mutate_before_fill(
-        data: &mut FormData<FeeRate>,
-        rate: &FeeRate,
-        _user: &User,
-    ) -> laravel::Result<()> {
+    async fn mutate_before_fill(data: &mut FormData<FeeRate>, rate: &FeeRate, _user: &User) -> laravel::Result<()> {
         let places = FeeRatePlace::query()
             .filter(FeeRatePlace::fee_rate_id.eq(rate.id))
             .order_by(FeeRatePlace::id.asc())
@@ -291,9 +280,7 @@ impl halogen::ResourceHooks for FeeRateResource {
             auto_apply: data.get(FeeRate::auto_apply).unwrap_or(false),
             pickup_location_id: data.get(FeeRate::pickup_location_id).flatten(),
             destination_zone_id: data.get(FeeRate::destination_zone_id).flatten(),
-            location_match_mode: data
-                .get(FeeRate::location_match_mode)
-                .unwrap_or(LocationMatchMode::Any),
+            location_match_mode: data.get(FeeRate::location_match_mode).unwrap_or(LocationMatchMode::Any),
             sort_order: data.get(FeeRate::sort_order).unwrap_or(0),
             is_active: data.get(FeeRate::is_active).unwrap_or(true),
             description: data.get(FeeRate::description).flatten(),

@@ -85,7 +85,9 @@ impl halogen::ResourceHooks for DriverResource {
                     .revealable()
                     .label("Mật khẩu")
                     .required_on(Operation::Create),
-                Toggle::new(DriverInput::is_active).label("Đang hoạt động").default(true),
+                Toggle::new(DriverInput::is_active)
+                    .label("Đang hoạt động")
+                    .default(true),
             )),
             Section::new("Hồ sơ & Phân công xe").columns(2).schema((
                 DatePicker::new(Driver::date_of_birth).label("Ngày sinh"),
@@ -150,11 +152,7 @@ impl halogen::ResourceHooks for DriverResource {
             ))
     }
 
-    async fn mutate_before_fill(
-        data: &mut FormData<Driver>,
-        driver: &Driver,
-        _user: &User,
-    ) -> laravel::Result<()> {
+    async fn mutate_before_fill(data: &mut FormData<Driver>, driver: &Driver, _user: &User) -> laravel::Result<()> {
         if let Some(user) = User::find(driver.user_id).await? {
             data.insert(DriverInput::name, user.name);
             data.insert(DriverInput::email, user.email);

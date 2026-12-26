@@ -153,9 +153,7 @@ async fn master_data_hierarchy_creates_area_zone_location_and_default_customer_l
 }
 
 #[laravel::test]
-async fn location_requires_zone_unless_bdsc_and_unique_constraints_return_422(
-    app: Application,
-) -> laravel::Result<()> {
+async fn location_requires_zone_unless_bdsc_and_unique_constraints_return_422(app: Application) -> laravel::Result<()> {
     seeders::roles().await?;
 
     let admin = create!(User::factory() { is_active: true }).await?;
@@ -231,9 +229,10 @@ async fn deleting_zone_referenced_by_freight_rate_shows_friendly_error_never_500
         .await;
 
     assert_ne!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
-    response
-        .assert_halogen()
-        .assert_notified(Status::Danger, "Không thể xóa vùng vì đang được sử dụng trong bảng giá cước.");
+    response.assert_halogen().assert_notified(
+        Status::Danger,
+        "Không thể xóa vùng vì đang được sử dụng trong bảng giá cước.",
+    );
 
     assert!(Zone::find(zone.id).await?.is_some());
 
@@ -372,9 +371,7 @@ async fn vehicle_and_drivers_manage_even_odd_shifts_and_hide_drivers_from_staff_
 }
 
 #[laravel::test]
-async fn expiring_documents_filter_uses_vietnam_date_at_01_00_first_of_month(
-    app: Application,
-) -> laravel::Result<()> {
+async fn expiring_documents_filter_uses_vietnam_date_at_01_00_first_of_month(app: Application) -> laravel::Result<()> {
     seeders::roles().await?;
 
     let vn_morning: Timestamp = "2026-12-01T01:00:00+07:00".parse()?;
@@ -411,15 +408,15 @@ async fn expiring_documents_filter_uses_vietnam_date_at_01_00_first_of_month(
         .assert_can_see_table_records([soon_doc.id])
         .assert_can_not_see_table_records([later_doc.id]);
 
-    let rows = page.prop("records.data").and_then(|v| v.as_array()).expect("table rows");
+    let rows = page
+        .prop("records.data")
+        .and_then(|v| v.as_array())
+        .expect("table rows");
     let matched = rows
         .iter()
         .find(|row| row.get("id").and_then(|id| id.as_u64()) == Some(soon_doc.id))
         .expect("soon_doc row present");
-    assert_eq!(
-        matched.get("days_remaining").and_then(|v| v.as_str()),
-        Some("14 ngày")
-    );
+    assert_eq!(matched.get("days_remaining").and_then(|v| v.as_str()), Some("14 ngày"));
 
     app.halogen()
         .store::<DocumentResource>(
@@ -452,7 +449,49 @@ async fn document_import_action_enforces_authorization(app: Application) -> lara
 }
 
 #[laravel::test]
-#[ignore = "TODO(tms-bao-cao-excel): enable once tms-bao-cao-excel merges"]
-async fn document_import_excel_action_imports_valid_rows(_app: Application) -> laravel::Result<()> {
+async fn document_import_excel_action_imports_valid_rows(app: Application) -> laravel::Result<()> {
+    seeders::roles().await?;
+
+    let admin = create!(User::factory() { is_active: true }).await?;
+    assign_role(&admin, "Phó TP Vận Tải").await?;
+
+    let vehicle = create!(Vehicle::factory() { plate_number: "29C-12345" }).await?;
+    let bytes = app::testing::xlsx(
+        "Giấy tờ xe",
+        &[
+            &["Biển số xe", "Loại giấy tờ", "Số giấy tờ", "Ngày hết hạn", "Ghi chú"],
+            &["29C-12345", "Đăng kiểm", "DK-12345", "15/12/2026", "Nhập từ Excel"],
+        ],
+    );
+
+    let upload = app
+        .post(format!(
+            "/admin/uploads?resource=documents&action={}&field=file",
+            <ImportDocumentsAction as halogen::action::ActionName>::NAME
+        ))
+        .acting_as(&admin)
+        .attach(
+            "file",
+            laravel::http::client::Attachment::from_data(bytes, "documents.xlsx"),
+        )
+        .await;
+    let token = upload.assert_upload_token();
+
+    app.halogen()
+        .call_resource_action::<DocumentResource, ImportDocumentsAction>(ImportDocumentsInput { file: Some(token) })
+        .acting_as(&admin)
+        .with_cookies_from(&upload)
+        .follow_redirects()
+        .await
+        .assert_halogen()
+        .assert_notified(Status::Success, "Nhập giấy tờ xe: 1 dòng thành công");
+
+    let document = Document::query()
+        .filter(Document::vehicle_id.eq(vehicle.id) & Document::doc_type.eq(DocumentType::Inspection))
+        .first_or_fail()
+        .await?;
+    assert_eq!(document.number.as_deref(), Some("DK-12345"));
+    assert_eq!(document.expires_on, Some(date(2026, 12, 15)));
+
     Ok(())
 }

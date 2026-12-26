@@ -1,19 +1,14 @@
-use app::actions::pricing_admin::{
-    FreightRateTierRow, SaveFreightRate, save_freight_rate,
-};
+use app::actions::pricing_admin::{FreightRateTierRow, SaveFreightRate, save_freight_rate};
 use app::actions::roles;
 use app::admin::resources::{
-    FeeRateInput, FeeRatePlaceRow, FeeRateResource, FeeTypeResource, FreightRateResource,
-    ImportFreightRatesAction, ImportFreightRatesInput, ImportRouteTravelTimesAction, ImportRouteTravelTimesInput,
-    RouteTravelTimeResource, WaitingFeeRateInput, WaitingFeeRateResource, WaitingFeeTierRow,
+    FeeRateInput, FeeRatePlaceRow, FeeRateResource, FeeTypeResource, FreightRateResource, ImportFreightRatesAction,
+    ImportFreightRatesInput, ImportRouteTravelTimesAction, ImportRouteTravelTimesInput, RouteTravelTimeResource,
+    WaitingFeeRateInput, WaitingFeeRateResource, WaitingFeeTierRow,
 };
-use app::jobs::charges::{
-    RecalculateCustomerCharges, RecalculateScope, RecalculateWaitingAfterBenchmarkChange,
-};
+use app::jobs::charges::{RecalculateCustomerCharges, RecalculateScope, RecalculateWaitingAfterBenchmarkChange};
 use app::models::{
-    CargoType, Customer, FeeCalcMethod, FeeRate, FeeType, FreightRate, FreightRateTier, Location,
-    LocationMatchMode, PricingMethod, Role, RouteTravelTime, User, VehicleType, WaitingFeeRate,
-    WaitingMode, WaitingStops, Zone,
+    CargoType, Customer, FeeCalcMethod, FeeRate, FeeType, FreightRate, FreightRateTier, Location, LocationMatchMode,
+    PricingMethod, Role, RouteTravelTime, User, VehicleType, WaitingFeeRate, WaitingMode, WaitingStops, Zone,
 };
 use app::seeders;
 use app::testing::{on_own_database, overlap};
@@ -187,9 +182,7 @@ async fn concurrent_overlapping_freight_rate_saves_return_422_instead_of_500(_ap
 }
 
 #[laravel::test]
-async fn dispatch_manager_can_view_pricing_but_gets_403_on_create_and_update(
-    app: Application,
-) -> laravel::Result<()> {
+async fn dispatch_manager_can_view_pricing_but_gets_403_on_create_and_update(app: Application) -> laravel::Result<()> {
     seeders::roles().await?;
 
     let manager = create!(User::factory() { is_active: true }).await?;
@@ -343,9 +336,7 @@ async fn waiting_fee_rate_saves_tiers_and_queues_waiting_recalc(app: Application
 }
 
 #[laravel::test]
-async fn fee_type_and_zero_vnd_fee_rate_scoped_to_nba_zone_save_atomically(
-    app: Application,
-) -> laravel::Result<()> {
+async fn fee_type_and_zero_vnd_fee_rate_scoped_to_nba_zone_save_atomically(app: Application) -> laravel::Result<()> {
     seeders::roles().await?;
 
     let lead = create!(User::factory() { is_active: true }).await?;
@@ -468,9 +459,9 @@ async fn route_travel_time_saves_and_queues_benchmark_recalc_and_enforces_import
         .assert_forbidden();
 
     app.halogen()
-        .call_resource_action::<RouteTravelTimeResource, ImportRouteTravelTimesAction>(
-            ImportRouteTravelTimesInput { file: None },
-        )
+        .call_resource_action::<RouteTravelTimeResource, ImportRouteTravelTimesAction>(ImportRouteTravelTimesInput {
+            file: None,
+        })
         .acting_as(&manager)
         .await
         .assert_forbidden();
@@ -479,7 +470,122 @@ async fn route_travel_time_saves_and_queues_benchmark_recalc_and_enforces_import
 }
 
 #[laravel::test]
-#[ignore = "TODO(tms-bao-cao-excel): enable once tms-bao-cao-excel merges"]
-async fn pricing_import_excel_actions_import_valid_rows(_app: Application) -> laravel::Result<()> {
+async fn pricing_import_excel_actions_import_valid_rows(app: Application) -> laravel::Result<()> {
+    seeders::roles().await?;
+    let queue = queue::fake();
+
+    let accountant = create!(User::factory() { is_active: true }).await?;
+    assign_role(&accountant, "Nhân viên thanh toán").await?;
+
+    let customer = create!(Customer::factory() { code: "ASG", name: "Công ty ASG" }).await?;
+    let origin = create!(Zone::factory() { code: "NB", name: "NỘI BÀI" }).await?;
+    let destination = create!(Zone::factory() { code: "NP", name: "Núi Pháo" }).await?;
+    let from_location = create!(Location::factory() { code: "DBG", name: "Kho DBG" }).await?;
+    let to_location = create!(Location::factory() { code: "NP1", name: "Núi Pháo" }).await?;
+
+    let freight_bytes = app::testing::xlsx(
+        "3.1 Đơn giá 1 điểm trả",
+        &[
+            &[
+                "Khách hàng",
+                "Vùng đi",
+                "Vùng đến",
+                "Loại hình",
+                "Từ ngày",
+                "Đến ngày",
+                "Loại xe",
+                "Trọng tải",
+                "Đơn giá",
+            ],
+            &[
+                "ASG",
+                "NB",
+                "NP",
+                "Chuẩn",
+                "01/07/2026",
+                "31/12/2026",
+                "Cánh dơi",
+                "10",
+                "2645000",
+            ],
+        ],
+    );
+
+    let upload = app
+        .post(format!(
+            "/admin/uploads?resource=freight-rates&action={}&field=file",
+            <ImportFreightRatesAction as halogen::action::ActionName>::NAME
+        ))
+        .acting_as(&accountant)
+        .attach(
+            "file",
+            laravel::http::client::Attachment::from_data(freight_bytes, "freight.xlsx"),
+        )
+        .await;
+    let token = upload.assert_upload_token();
+
+    app.halogen()
+        .call_resource_action::<FreightRateResource, ImportFreightRatesAction>(ImportFreightRatesInput {
+            file: Some(token),
+        })
+        .acting_as(&accountant)
+        .with_cookies_from(&upload)
+        .follow_redirects()
+        .await
+        .assert_halogen()
+        .assert_notified(Status::Success, "Nhập bảng giá cước: 1 dòng thành công");
+
+    let rate = FreightRate::query()
+        .with(FreightRate::tiers)
+        .filter(FreightRate::customer_id.eq(customer.id))
+        .first_or_fail()
+        .await?;
+    assert_eq!(rate.origin_zone_id, origin.id);
+    assert_eq!(rate.destination_zone_id, destination.id);
+    assert_eq!(rate.rate_type, "");
+    assert_eq!(rate.tiers.len(), 1);
+    assert_eq!(rate.tiers[0].vehicle_type, Some(VehicleType::BatWing));
+    assert_eq!(rate.tiers[0].price, Decimal::from(2_645_000));
+    queue.assert_pushed_where::<RecalculateCustomerCharges>(|job| {
+        job.customer_id == customer.id && job.scope == RecalculateScope::Freight
+    });
+
+    let route_bytes = app::testing::xlsx(
+        "Thời gian di chuyển TB",
+        &[&["Điểm đi", "Điểm đến", "Số phút"], &["DBG", "NP1", "90"]],
+    );
+    let upload = app
+        .post(format!(
+            "/admin/uploads?resource=route-travel-times&action={}&field=file",
+            <ImportRouteTravelTimesAction as halogen::action::ActionName>::NAME
+        ))
+        .acting_as(&accountant)
+        .attach(
+            "file",
+            laravel::http::client::Attachment::from_data(route_bytes, "routes.xlsx"),
+        )
+        .await;
+    let token = upload.assert_upload_token();
+
+    app.halogen()
+        .call_resource_action::<RouteTravelTimeResource, ImportRouteTravelTimesAction>(ImportRouteTravelTimesInput {
+            file: Some(token),
+        })
+        .acting_as(&accountant)
+        .with_cookies_from(&upload)
+        .follow_redirects()
+        .await
+        .assert_halogen()
+        .assert_notified(Status::Success, "Nhập định mức tuyến: 1 dòng thành công");
+
+    let route = RouteTravelTime::query()
+        .filter(
+            RouteTravelTime::from_location_id.eq(from_location.id) & RouteTravelTime::to_location_id.eq(to_location.id),
+        )
+        .first_or_fail()
+        .await?;
+    assert_eq!(route.standard_minutes, 90);
+    queue.assert_pushed::<RecalculateWaitingAfterBenchmarkChange>();
+
     Ok(())
 }

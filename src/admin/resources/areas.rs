@@ -23,7 +23,10 @@ impl halogen::ResourceHooks for AreaResource {
                 .required()
                 .max_length(255)
                 .unique(),
-            TextInput::new(Area::name).label("Tên khu vực").required().max_length(255),
+            TextInput::new(Area::name)
+                .label("Tên khu vực")
+                .required()
+                .max_length(255),
             Select::new(Area::order_type).label("Loại đơn").enum_options(),
             TextInput::new(Area::color).label("Màu hiển thị").max_length(255),
             TextInput::new(Area::sort_order).label("Thứ tự").integer().default(0),

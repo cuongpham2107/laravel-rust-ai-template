@@ -51,49 +51,47 @@ impl halogen::ResourceHooks for WaitingFeeRateResource {
 
     fn form(form: Form<WaitingFeeRate>) -> Form<WaitingFeeRate> {
         form.components((
-            Section::new("Điều kiện áp dụng phí chờ")
-                .columns(2)
-                .schema((
-                    Select::relationship(WaitingFeeRate::customer_id, Customer::name)
-                        .label("Khách hàng")
-                        .searchable()
-                        .preload(),
-                    TextInput::new(WaitingFeeRate::surcharge_type)
-                        .label("Loại phụ phí")
-                        .max_length(255),
-                    Select::new(WaitingFeeRate::stop_kind)
-                        .label("Điểm dừng áp dụng")
-                        .enum_options()
-                        .default(WaitingStops::Both)
-                        .required(),
-                    Select::new(WaitingFeeRate::waiting_mode)
-                        .label("Hình thức chờ")
-                        .enum_options()
-                        .default(WaitingMode::Normal)
-                        .required(),
-                    Select::relationship(WaitingFeeRate::location_id, Location::name)
-                        .label("Địa điểm áp dụng")
-                        .searchable()
-                        .preload(),
-                    Select::relationship(WaitingFeeRate::zone_id, Zone::name)
-                        .label("Vùng áp dụng")
-                        .searchable()
-                        .preload(),
-                    TextInput::new(WaitingFeeRate::block_minutes)
-                        .label("Khối tính phí (phút)")
-                        .numeric()
-                        .min_value(1)
-                        .default(60)
-                        .required(),
-                    TextInput::new(WaitingFeeRate::grace_minutes)
-                        .label("Gia hạn miễn phí (phút)")
-                        .numeric()
-                        .min_value(0)
-                        .default(0)
-                        .required(),
-                    DatePicker::new(WaitingFeeRate::effective_from).label("Hiệu lực từ ngày"),
-                    DatePicker::new(WaitingFeeRate::effective_to).label("Hiệu lực đến ngày"),
-                )),
+            Section::new("Điều kiện áp dụng phí chờ").columns(2).schema((
+                Select::relationship(WaitingFeeRate::customer_id, Customer::name)
+                    .label("Khách hàng")
+                    .searchable()
+                    .preload(),
+                TextInput::new(WaitingFeeRate::surcharge_type)
+                    .label("Loại phụ phí")
+                    .max_length(255),
+                Select::new(WaitingFeeRate::stop_kind)
+                    .label("Điểm dừng áp dụng")
+                    .enum_options()
+                    .default(WaitingStops::Both)
+                    .required(),
+                Select::new(WaitingFeeRate::waiting_mode)
+                    .label("Hình thức chờ")
+                    .enum_options()
+                    .default(WaitingMode::Normal)
+                    .required(),
+                Select::relationship(WaitingFeeRate::location_id, Location::name)
+                    .label("Địa điểm áp dụng")
+                    .searchable()
+                    .preload(),
+                Select::relationship(WaitingFeeRate::zone_id, Zone::name)
+                    .label("Vùng áp dụng")
+                    .searchable()
+                    .preload(),
+                TextInput::new(WaitingFeeRate::block_minutes)
+                    .label("Khối tính phí (phút)")
+                    .numeric()
+                    .min_value(1)
+                    .default(60)
+                    .required(),
+                TextInput::new(WaitingFeeRate::grace_minutes)
+                    .label("Gia hạn miễn phí (phút)")
+                    .numeric()
+                    .min_value(0)
+                    .default(0)
+                    .required(),
+                DatePicker::new(WaitingFeeRate::effective_from).label("Hiệu lực từ ngày"),
+                DatePicker::new(WaitingFeeRate::effective_to).label("Hiệu lực đến ngày"),
+            )),
             Section::new("Các bậc phí chờ").schema((Repeater::new(WaitingFeeRateInput::tiers)
                 .label("Danh sách bậc phí chờ")
                 .add_action_label("Thêm bậc phí")
@@ -164,24 +162,22 @@ impl halogen::ResourceHooks for WaitingFeeRateResource {
 
     fn infolist(infolist: Infolist<WaitingFeeRate>) -> Infolist<WaitingFeeRate> {
         infolist.components((
-            Section::new("Thông tin bảng phí chờ")
-                .columns(2)
-                .schema((
-                    TextEntry::new(WaitingFeeRate::stop_kind)
-                        .label("Điểm dừng")
-                        .labels(WaitingStops::options()),
-                    TextEntry::new(WaitingFeeRate::waiting_mode)
-                        .label("Hình thức chờ")
-                        .labels(WaitingMode::options()),
-                    TextEntry::new(WaitingFeeRate::block_minutes).label("Khối tính phí (phút)"),
-                    TextEntry::new(WaitingFeeRate::grace_minutes).label("Gia hạn miễn phí (phút)"),
-                    TextEntry::new(WaitingFeeRate::effective_from)
-                        .label("Hiệu lực từ ngày")
-                        .date(),
-                    TextEntry::new(WaitingFeeRate::effective_to)
-                        .label("Hiệu lực đến ngày")
-                        .date(),
-                )),
+            Section::new("Thông tin bảng phí chờ").columns(2).schema((
+                TextEntry::new(WaitingFeeRate::stop_kind)
+                    .label("Điểm dừng")
+                    .labels(WaitingStops::options()),
+                TextEntry::new(WaitingFeeRate::waiting_mode)
+                    .label("Hình thức chờ")
+                    .labels(WaitingMode::options()),
+                TextEntry::new(WaitingFeeRate::block_minutes).label("Khối tính phí (phút)"),
+                TextEntry::new(WaitingFeeRate::grace_minutes).label("Gia hạn miễn phí (phút)"),
+                TextEntry::new(WaitingFeeRate::effective_from)
+                    .label("Hiệu lực từ ngày")
+                    .date(),
+                TextEntry::new(WaitingFeeRate::effective_to)
+                    .label("Hiệu lực đến ngày")
+                    .date(),
+            )),
             Section::new("Các bậc phí chờ").schema((RepeatableEntry::relationship(WaitingFeeRate::tiers)
                 .label("Bậc phí")
                 .schema((
@@ -252,7 +248,10 @@ impl halogen::ResourceHooks for WaitingFeeRateResource {
             grace_minutes: data.get(WaitingFeeRate::grace_minutes).unwrap_or(0),
             effective_from: data.get(WaitingFeeRate::effective_from).flatten(),
             effective_to: data.get(WaitingFeeRate::effective_to).flatten(),
-            tiers: data.get(WaitingFeeRateInput::tiers).map(|json| json.0).unwrap_or_default(),
+            tiers: data
+                .get(WaitingFeeRateInput::tiers)
+                .map(|json| json.0)
+                .unwrap_or_default(),
         };
 
         pricing_admin::save_waiting_fee_rate(save_input).await
@@ -275,9 +274,14 @@ impl halogen::ResourceHooks for WaitingFeeRateResource {
             zone_id: data.get(WaitingFeeRate::zone_id).unwrap_or(record.zone_id),
             block_minutes: data.get(WaitingFeeRate::block_minutes).unwrap_or(record.block_minutes),
             grace_minutes: data.get(WaitingFeeRate::grace_minutes).unwrap_or(record.grace_minutes),
-            effective_from: data.get(WaitingFeeRate::effective_from).unwrap_or(record.effective_from),
+            effective_from: data
+                .get(WaitingFeeRate::effective_from)
+                .unwrap_or(record.effective_from),
             effective_to: data.get(WaitingFeeRate::effective_to).unwrap_or(record.effective_to),
-            tiers: data.get(WaitingFeeRateInput::tiers).map(|json| json.0).unwrap_or_default(),
+            tiers: data
+                .get(WaitingFeeRateInput::tiers)
+                .map(|json| json.0)
+                .unwrap_or_default(),
         };
 
         pricing_admin::save_waiting_fee_rate(save_input).await

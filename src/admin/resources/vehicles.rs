@@ -30,18 +30,15 @@ impl ResourceAction<VehicleResource> for CreateVehicleOwner {
     fn definition(
         definition: ActionDefinition<(), CreateVehicleOwnerInput>,
     ) -> ActionDefinition<(), CreateVehicleOwnerInput> {
-        definition
-            .label("Thêm chủ xe")
-            .icon(Icon::UserPlus)
-            .schema((
-                TextInput::new(CreateVehicleOwnerInput::name)
-                    .label("Tên chủ xe")
-                    .required()
-                    .max_length(255),
-                Toggle::new(CreateVehicleOwnerInput::tracks_km_over)
-                    .label("Theo dõi vượt định mức km")
-                    .default(false),
-            ))
+        definition.label("Thêm chủ xe").icon(Icon::UserPlus).schema((
+            TextInput::new(CreateVehicleOwnerInput::name)
+                .label("Tên chủ xe")
+                .required()
+                .max_length(255),
+            Toggle::new(CreateVehicleOwnerInput::tracks_km_over)
+                .label("Theo dõi vượt định mức km")
+                .default(false),
+        ))
     }
 
     async fn authorize(user: &User) -> laravel::Result<Access> {
@@ -108,9 +105,11 @@ fn format_shift_drivers(vehicle: &Vehicle) -> String {
 )]
 impl halogen::ResourceHooks for VehicleResource {
     fn query(query: Builder<Vehicle>, _user: Option<&User>, _config: &()) -> Builder<Vehicle> {
-        query
-            .filter(Vehicle::is_not_deleted())
-            .with((Vehicle::owner, Vehicle::drivers.with(Driver::user), Vehicle::documents))
+        query.filter(Vehicle::is_not_deleted()).with((
+            Vehicle::owner,
+            Vehicle::drivers.with(Driver::user),
+            Vehicle::documents,
+        ))
     }
 
     fn form(form: Form<Vehicle>) -> Form<Vehicle> {
@@ -145,10 +144,16 @@ impl halogen::ResourceHooks for VehicleResource {
                 .required(),
             TextInput::new(Vehicle::make).label("Hãng xe").max_length(255),
             TextInput::new(Vehicle::model_year).label("Năm sản xuất").integer(),
-            TextInput::new(Vehicle::load_capacity).label("Tải trọng (tấn)").numeric(),
+            TextInput::new(Vehicle::load_capacity)
+                .label("Tải trọng (tấn)")
+                .numeric(),
             TextInput::new(Vehicle::door_count).label("Số cửa").integer(),
-            TextInput::new(Vehicle::cargo_volume).label("Thể tích thùng (m³)").numeric(),
-            TextInput::new(Vehicle::odometer_km).label("Số công tơ mét (km)").numeric(),
+            TextInput::new(Vehicle::cargo_volume)
+                .label("Thể tích thùng (m³)")
+                .numeric(),
+            TextInput::new(Vehicle::odometer_km)
+                .label("Số công tơ mét (km)")
+                .numeric(),
             TextInput::new(Vehicle::km_limit)
                 .label("Định mức km")
                 .integer()

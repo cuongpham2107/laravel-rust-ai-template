@@ -119,7 +119,9 @@ impl halogen::ResourceHooks for LocationResource {
                     .label("Vùng")
                     .searchable()
                     .preload(),
-                SelectFilter::new(Location::loc_type).label("Loại địa điểm").enum_options(),
+                SelectFilter::new(Location::loc_type)
+                    .label("Loại địa điểm")
+                    .enum_options(),
                 TernaryFilter::new(Location::is_active).label("Hoạt động"),
             ))
     }

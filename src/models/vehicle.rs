@@ -10,7 +10,9 @@ use crate::models::{
     Document, Driver, Trip, User, VehicleKmCycle, VehicleMaintenanceJob, VehicleOwner, VehiclePosition,
 };
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Enum, halogen::HasLabel, halogen::HasOptions)]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Enum, halogen::HasLabel, halogen::HasOptions,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum VehicleType {
     #[label("Xe thường")]

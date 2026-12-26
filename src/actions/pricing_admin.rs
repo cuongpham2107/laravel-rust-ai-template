@@ -9,9 +9,7 @@ use laravel::validation::InvalidInput;
 use serde::{Deserialize, Serialize};
 
 use crate::admin::db_errors;
-use crate::jobs::charges::{
-    RecalculateCustomerCharges, RecalculateScope, RecalculateWaitingAfterBenchmarkChange,
-};
+use crate::jobs::charges::{RecalculateCustomerCharges, RecalculateScope, RecalculateWaitingAfterBenchmarkChange};
 use crate::models::{
     CargoType, FeeCalcMethod, FeeRate, FeeRatePlace, FreightRate, FreightRateTier, LocationMatchMode, PricingMethod,
     RouteTravelTime, VehicleType, WaitingFeeRate, WaitingFeeTier, WaitingMode, WaitingStops,
@@ -133,7 +131,10 @@ fn validate_date_range(effective_from: Option<Date>, effective_to: Option<Date>)
         && to < from
     {
         return Err(InvalidInput::new()
-            .with("effective_to", "Ngày kết thúc hiệu lực phải lớn hơn hoặc bằng ngày bắt đầu.")
+            .with(
+                "effective_to",
+                "Ngày kết thúc hiệu lực phải lớn hơn hoặc bằng ngày bắt đầu.",
+            )
             .into());
     }
     Ok(())
@@ -173,7 +174,10 @@ fn validate_freight_tiers(tiers: &[FreightRateTierRow]) -> laravel::Result<()> {
             }
             _ => {
                 return Err(InvalidInput::new()
-                    .with("tiers", "Mỗi bậc giá chỉ được nhập số tấn cố định hoặc khoảng từ–đến tấn.")
+                    .with(
+                        "tiers",
+                        "Mỗi bậc giá chỉ được nhập số tấn cố định hoặc khoảng từ–đến tấn.",
+                    )
                     .into());
             }
         }
@@ -346,7 +350,10 @@ fn validate_waiting_tiers(tiers: &[WaitingFeeTierRow]) -> laravel::Result<()> {
 pub async fn save_waiting_fee_rate(input: SaveWaitingFeeRate) -> laravel::Result<WaitingFeeRate> {
     if input.location_id.is_some() && input.zone_id.is_some() {
         return Err(InvalidInput::new()
-            .with("zone_id", "Chỉ được chọn địa điểm hoặc vùng áp dụng, không chọn cả hai.")
+            .with(
+                "zone_id",
+                "Chỉ được chọn địa điểm hoặc vùng áp dụng, không chọn cả hai.",
+            )
             .into());
     }
     if input.customer_id.is_none() && input.location_id.is_none() && input.zone_id.is_none() {
@@ -468,9 +475,7 @@ pub async fn save_fee_rate(input: SaveFeeRate) -> laravel::Result<FeeRate> {
     if let Some(amount) = &input.amount
         && *amount < Decimal::from(0)
     {
-        return Err(InvalidInput::new()
-            .with("amount", "Số tiền phí không được âm.")
-            .into());
+        return Err(InvalidInput::new().with("amount", "Số tiền phí không được âm.").into());
     }
 
     for place in &input.places {

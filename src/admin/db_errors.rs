@@ -14,9 +14,7 @@ pub fn describe_constraint(constraint: &str) -> Option<&'static str> {
         "locations_zone_id_foreign" => Some("Không thể xóa vùng vì đang có địa điểm sử dụng."),
         "customers_code_unique" => Some("Mã khách hàng này đã tồn tại."),
         "customer_location_customer_id_location_id_unique" => Some("Địa điểm này đã được gắn cho khách hàng."),
-        "customer_location_one_default_unique" => {
-            Some("Mỗi khách hàng chỉ được chọn tối đa một địa điểm mặc định.")
-        }
+        "customer_location_one_default_unique" => Some("Mỗi khách hàng chỉ được chọn tối đa một địa điểm mặc định."),
         "customer_location_customer_id_foreign" => Some("Không thể xóa khách hàng vì đang có địa điểm gắn kèm."),
         "customer_location_location_id_foreign" => {
             Some("Không thể xóa địa điểm vì đang được gắn làm địa điểm của khách hàng.")
@@ -53,9 +51,7 @@ pub fn describe_constraint(constraint: &str) -> Option<&'static str> {
         "freight_rates_origin_zone_id_foreign" | "freight_rates_destination_zone_id_foreign" => {
             Some("Không thể xóa vùng vì đang được sử dụng trong bảng giá cước.")
         }
-        "freight_rate_tiers_size_check" => {
-            Some("Mỗi bậc giá chỉ được nhập số tấn cố định hoặc khoảng từ–đến tấn.")
-        }
+        "freight_rate_tiers_size_check" => Some("Mỗi bậc giá chỉ được nhập số tấn cố định hoặc khoảng từ–đến tấn."),
         "freight_rate_tiers_tonnage_check" => Some("Số tấn cố định phải lớn hơn 0."),
         "freight_rate_tiers_from_ton_check" => Some("Mức tấn bắt đầu phải lớn hơn hoặc bằng 0."),
         "freight_rate_tiers_range_check" => Some("Mức tấn kết thúc phải lớn hơn mức tấn bắt đầu."),
@@ -92,9 +88,7 @@ pub fn describe_constraint(constraint: &str) -> Option<&'static str> {
         "fee_rates_pickup_location_id_foreign" => {
             Some("Không thể xóa địa điểm vì đang được dùng trong đơn giá phí khác.")
         }
-        "fee_rates_destination_zone_id_foreign" => {
-            Some("Không thể xóa vùng vì đang được dùng trong đơn giá phí khác.")
-        }
+        "fee_rates_destination_zone_id_foreign" => Some("Không thể xóa vùng vì đang được dùng trong đơn giá phí khác."),
         "fee_rates_amount_check" => Some("Số tiền phí không được âm."),
         "fee_rate_places_place_check" => Some("Mỗi nơi áp dụng phải chọn đúng một địa điểm hoặc một vùng."),
         "fee_rate_places_location_id_foreign" => {
@@ -114,9 +108,7 @@ pub fn describe_constraint(constraint: &str) -> Option<&'static str> {
         }
         "vehicle_km_cycles_vehicle_id_foreign" => Some("Không thể xóa xe vì đang có kỳ km xe."),
         "vehicle_maintenance_jobs_vehicle_id_foreign" => Some("Không thể xóa xe vì đang có phiếu bảo dưỡng."),
-        "vehicle_maintenance_jobs_workshop_id_foreign" => {
-            Some("Không thể xóa địa điểm vì đang có phiếu bảo dưỡng.")
-        }
+        "vehicle_maintenance_jobs_workshop_id_foreign" => Some("Không thể xóa địa điểm vì đang có phiếu bảo dưỡng."),
         _ => None,
     }
 }
@@ -135,7 +127,10 @@ pub fn violated_constraint(error: &laravel::Error) -> Option<&str> {
 #[must_use]
 pub fn constraint_field(constraint: &str, default_field: &'static str) -> &'static str {
     match constraint {
-        "areas_code_unique" | "zones_code_unique" | "locations_code_unique" | "customers_code_unique"
+        "areas_code_unique"
+        | "zones_code_unique"
+        | "locations_code_unique"
+        | "customers_code_unique"
         | "fee_types_code_unique" => "code",
         "zones_name_unique" => "name",
         "locations_zone_id_check" => "zone_id",
@@ -165,7 +160,6 @@ pub fn constraint_field(constraint: &str, default_field: &'static str) -> &'stat
 }
 
 /// Chuyển lỗi DB khi lưu sang lỗi validation 422 thân thiện, tránh rò lỗi 500 ra form.
-#[must_use]
 pub fn to_validation_error(error: laravel::Error, default_field: &'static str) -> laravel::Error {
     if error.status().is_client_error() {
         return error;
@@ -205,16 +199,15 @@ pub fn to_validation_error(error: laravel::Error, default_field: &'static str) -
 }
 
 /// Chuyển lỗi ràng buộc khóa ngoại khi xóa sang lỗi `409` kèm thông báo tiếng Việt để Halogen hiện flash lỗi.
-#[must_use]
 pub fn to_delete_error(error: laravel::Error) -> laravel::Error {
     if error.status().is_client_error() {
         return error;
     }
 
-    if let Some(constraint) = violated_constraint(&error) {
-        if let Some(message) = describe_constraint(constraint) {
-            return laravel::abort_with(409, message);
-        }
+    if let Some(constraint) = violated_constraint(&error)
+        && let Some(message) = describe_constraint(constraint)
+    {
+        return laravel::abort_with(409, message);
     }
 
     if db::is_foreign_key_violation(&error) {

@@ -13,9 +13,10 @@ mod vehicles;
 mod waiting_fee_rates;
 mod zones;
 
-use halogen::Panel;
+use halogen::{Notification, Panel, Status};
 
 use crate::models::User;
+use crate::services::imports::ImportReport;
 
 pub use crate::actions::pricing_admin::{FeeRatePlaceRow, WaitingFeeTierRow};
 pub use areas::AreaResource;
@@ -24,18 +25,37 @@ pub use documents::{DocumentResource, ImportDocumentsAction, ImportDocumentsInpu
 pub use drivers::{DriverInput, DriverResource};
 pub use fee_rates::{FeeRateInput, FeeRateResource};
 pub use fee_types::FeeTypeResource;
-pub use freight_rates::{
-    FreightRateInput, FreightRateResource, ImportFreightRatesAction, ImportFreightRatesInput,
-};
+pub use freight_rates::{FreightRateInput, FreightRateResource, ImportFreightRatesAction, ImportFreightRatesInput};
 pub use locations::LocationResource;
 pub use roles::RoleResource;
-pub use route_travel_times::{
-    ImportRouteTravelTimesAction, ImportRouteTravelTimesInput, RouteTravelTimeResource,
-};
+pub use route_travel_times::{ImportRouteTravelTimesAction, ImportRouteTravelTimesInput, RouteTravelTimeResource};
 pub use staff_accounts::StaffAccountResource;
 pub use vehicles::{CreateVehicleOwner, VehicleResource};
 pub use waiting_fee_rates::{WaitingFeeRateInput, WaitingFeeRateResource};
 pub use zones::ZoneResource;
+
+/// Tạo thông báo flash tóm tắt kết quả nhập Excel kèm danh sách lỗi theo dòng.
+pub(crate) fn import_notification(subject: &str, report: ImportReport) -> Notification {
+    let status = if report.errors.is_empty() {
+        Status::Success
+    } else {
+        Status::Warning
+    };
+    let mut notification = Notification::new(format!("{subject}: {} dòng thành công", report.succeeded)).status(status);
+    if !report.errors.is_empty() {
+        let mut lines: Vec<String> = report
+            .errors
+            .iter()
+            .take(10)
+            .map(|error| format!("Dòng {}: {}", error.row_number, error.message))
+            .collect();
+        if report.errors.len() > 10 {
+            lines.push(format!("… và {} lỗi khác", report.errors.len() - 10));
+        }
+        notification = notification.body(lines.join("\n"));
+    }
+    notification
+}
 
 /// Đăng ký 7 resource danh mục nền tảng và 5 resource bảng giá/định mức vào Halogen panel.
 pub fn register_master_and_pricing(panel: Panel<User, halogen::Admin>) -> Panel<User, halogen::Admin> {

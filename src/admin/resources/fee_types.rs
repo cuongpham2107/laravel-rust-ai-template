@@ -39,8 +39,14 @@ impl halogen::ResourceHooks for FeeTypeResource {
     fn table(table: Table<FeeType>) -> Table<FeeType> {
         table
             .columns((
-                TextColumn::new(FeeType::code).label("Mã loại phí").searchable().sortable(),
-                TextColumn::new(FeeType::name).label("Tên loại phí").searchable().sortable(),
+                TextColumn::new(FeeType::code)
+                    .label("Mã loại phí")
+                    .searchable()
+                    .sortable(),
+                TextColumn::new(FeeType::name)
+                    .label("Tên loại phí")
+                    .searchable()
+                    .sortable(),
                 TextColumn::new(FeeType::sort_order).label("Thứ tự").sortable(),
                 IconColumn::new(FeeType::is_active).label("Hoạt động").boolean(),
             ))
@@ -65,7 +71,9 @@ impl halogen::ResourceHooks for FeeTypeResource {
             name: data.get(FeeType::name).unwrap_or_else(|| record.name.clone()),
             sort_order: data.get(FeeType::sort_order).unwrap_or(record.sort_order),
             is_active: data.get(FeeType::is_active).unwrap_or(record.is_active),
-            description: data.get(FeeType::description).unwrap_or_else(|| record.description.clone()),
+            description: data
+                .get(FeeType::description)
+                .unwrap_or_else(|| record.description.clone()),
         })
         .await
         .map_err(|error| db_errors::to_validation_error(error, "code"))?;

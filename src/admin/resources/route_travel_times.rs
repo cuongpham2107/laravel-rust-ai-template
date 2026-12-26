@@ -4,6 +4,7 @@ use halogen::table::{IconColumn, Table, TernaryFilter, TextColumn};
 use halogen::{Action, ActionResult, Icon, Input, Notification, Status};
 use laravel::auth::Access;
 use laravel::db::Builder;
+use laravel::validation::InvalidInput;
 use serde::{Deserialize, Serialize};
 
 use crate::actions::pricing_admin::{self, SaveRouteTravelTime};
@@ -40,12 +41,16 @@ impl ResourceAction<RouteTravelTimeResource> for ImportRouteTravelTimesAction {
         Ok(RouteTravelTimePolicy::create(user).await?.into())
     }
 
-    async fn handle(_user: &User, _input: ImportRouteTravelTimesInput) -> laravel::Result<ActionResult> {
-        // TODO(tms-bao-cao-excel): đọc tệp tải lên và gọi `crate::services::imports::route_travel_times::import_route_travel_times(...)`.
-        Ok(ActionResult::notify(
-            Notification::new("Chức năng Import Excel định mức tuyến đang chờ hoàn tất tích hợp `tms-bao-cao-excel`.")
-                .status(Status::Warning),
-        ))
+    async fn handle(_user: &User, input: ImportRouteTravelTimesInput) -> laravel::Result<ActionResult> {
+        let path = input
+            .file
+            .ok_or_else(|| InvalidInput::new().with("file", "Vui lòng chọn tệp Excel cần nhập."))?;
+        let bytes = laravel::storage::get(&path).await?;
+        let report = crate::services::imports::route_travel_times::import_route_travel_times(&bytes).await?;
+        Ok(ActionResult::notify(super::import_notification(
+            "Nhập định mức tuyến",
+            report,
+        )))
     }
 }
 

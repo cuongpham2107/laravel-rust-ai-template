@@ -5,6 +5,7 @@ use halogen::table::{SelectFilter, Table, TextColumn};
 use halogen::{Action, ActionResult, HasOptions, Icon, Input, Notification, Status};
 use laravel::auth::Access;
 use laravel::db::{Builder, Json};
+use laravel::validation::InvalidInput;
 use serde::{Deserialize, Serialize};
 
 use crate::actions::pricing_admin::{self, FreightRateTierRow, SaveFreightRate};
@@ -51,12 +52,16 @@ impl ResourceAction<FreightRateResource> for ImportFreightRatesAction {
         Ok(FreightRatePolicy::create(user).await?.into())
     }
 
-    async fn handle(_user: &User, _input: ImportFreightRatesInput) -> laravel::Result<ActionResult> {
-        // TODO(tms-bao-cao-excel): đọc tệp tải lên và gọi `crate::services::imports::freight_rates::import_freight_rates(...)`.
-        Ok(ActionResult::notify(
-            Notification::new("Chức năng Import Excel bảng giá cước đang chờ hoàn tất tích hợp `tms-bao-cao-excel`.")
-                .status(Status::Warning),
-        ))
+    async fn handle(_user: &User, input: ImportFreightRatesInput) -> laravel::Result<ActionResult> {
+        let path = input
+            .file
+            .ok_or_else(|| InvalidInput::new().with("file", "Vui lòng chọn tệp Excel cần nhập."))?;
+        let bytes = laravel::storage::get(&path).await?;
+        let report = crate::services::imports::freight_rates::import_freight_rates(&bytes).await?;
+        Ok(ActionResult::notify(super::import_notification(
+            "Nhập bảng giá cước",
+            report,
+        )))
     }
 }
 
@@ -98,42 +103,40 @@ impl halogen::ResourceHooks for FreightRateResource {
 
     fn form(form: Form<FreightRate>) -> Form<FreightRate> {
         form.components((
-            Section::new("Thông tin bảng giá")
-                .columns(2)
-                .schema((
-                    Select::relationship(FreightRate::customer_id, Customer::name)
-                        .label("Khách hàng")
-                        .required()
-                        .searchable()
-                        .preload(),
-                    Select::new(FreightRate::cargo_type)
-                        .label("Loại hàng")
-                        .enum_options()
-                        .default(CargoType::Gcr)
-                        .required(),
-                    Select::relationship(FreightRate::origin_zone_id, Zone::name)
-                        .label("Vùng đi")
-                        .required()
-                        .searchable()
-                        .preload(),
-                    Select::relationship(FreightRate::destination_zone_id, Zone::name)
-                        .label("Vùng đến")
-                        .required()
-                        .searchable()
-                        .preload(),
-                    TextInput::new(FreightRateInput::rate_type)
-                        .label("Loại giá")
-                        .default("Chuẩn")
-                        .max_length(255),
-                    Select::new(FreightRate::pricing_method)
-                        .label("Cách tính giá")
-                        .enum_options()
-                        .default(PricingMethod::ByVehicle)
-                        .required(),
-                    DatePicker::new(FreightRate::effective_from).label("Hiệu lực từ ngày"),
-                    DatePicker::new(FreightRate::effective_to).label("Hiệu lực đến ngày"),
-                    Textarea::new(FreightRate::notes).label("Ghi chú"),
-                )),
+            Section::new("Thông tin bảng giá").columns(2).schema((
+                Select::relationship(FreightRate::customer_id, Customer::name)
+                    .label("Khách hàng")
+                    .required()
+                    .searchable()
+                    .preload(),
+                Select::new(FreightRate::cargo_type)
+                    .label("Loại hàng")
+                    .enum_options()
+                    .default(CargoType::Gcr)
+                    .required(),
+                Select::relationship(FreightRate::origin_zone_id, Zone::name)
+                    .label("Vùng đi")
+                    .required()
+                    .searchable()
+                    .preload(),
+                Select::relationship(FreightRate::destination_zone_id, Zone::name)
+                    .label("Vùng đến")
+                    .required()
+                    .searchable()
+                    .preload(),
+                TextInput::new(FreightRateInput::rate_type)
+                    .label("Loại giá")
+                    .default("Chuẩn")
+                    .max_length(255),
+                Select::new(FreightRate::pricing_method)
+                    .label("Cách tính giá")
+                    .enum_options()
+                    .default(PricingMethod::ByVehicle)
+                    .required(),
+                DatePicker::new(FreightRate::effective_from).label("Hiệu lực từ ngày"),
+                DatePicker::new(FreightRate::effective_to).label("Hiệu lực đến ngày"),
+                Textarea::new(FreightRate::notes).label("Ghi chú"),
+            )),
             Section::new("Các bậc giá").schema((Repeater::new(FreightRateInput::tiers)
                 .label("Danh sách bậc giá")
                 .add_action_label("Thêm bậc giá")
@@ -205,8 +208,7 @@ impl halogen::ResourceHooks for FreightRateResource {
                     .label("Đến ngày")
                     .date()
                     .sortable(),
-                TextColumn::computed("tiers_count", |rate: &FreightRate| rate.tiers.len().to_string())
-                    .label("Số bậc"),
+                TextColumn::computed("tiers_count", |rate: &FreightRate| rate.tiers.len().to_string()).label("Số bậc"),
             ))
             .filters((
                 SelectFilter::relationship(FreightRate::customer, Customer::name).label("Khách hàng"),
@@ -221,36 +223,38 @@ impl halogen::ResourceHooks for FreightRateResource {
 
     fn infolist(infolist: Infolist<FreightRate>) -> Infolist<FreightRate> {
         infolist.components((
-            Section::new("Thông tin bảng giá")
-                .columns(2)
-                .schema((
-                    TextEntry::computed("customer_name", |rate: &FreightRate| {
-                        rate.customer
-                            .try_loaded()
-                            .map_or_else(String::new, |item| item.name.clone())
-                    })
-                    .label("Khách hàng"),
-                    TextEntry::new(FreightRate::cargo_type)
-                        .label("Loại hàng")
-                        .labels(CargoType::options()),
-                    TextEntry::computed("origin_zone_name", |rate: &FreightRate| {
-                        rate.origin_zone
-                            .try_loaded()
-                            .map_or_else(String::new, |item| item.name.clone())
-                    })
-                    .label("Vùng đi"),
-                    TextEntry::computed("destination_zone_name", |rate: &FreightRate| {
-                        rate.destination_zone
-                            .try_loaded()
-                            .map_or_else(String::new, |item| item.name.clone())
-                    })
-                    .label("Vùng đến"),
-                    TextEntry::new(FreightRate::pricing_method)
-                        .label("Cách tính")
-                        .labels(PricingMethod::options()),
-                    TextEntry::new(FreightRate::effective_from).label("Hiệu lực từ ngày").date(),
-                    TextEntry::new(FreightRate::effective_to).label("Hiệu lực đến ngày").date(),
-                )),
+            Section::new("Thông tin bảng giá").columns(2).schema((
+                TextEntry::computed("customer_name", |rate: &FreightRate| {
+                    rate.customer
+                        .try_loaded()
+                        .map_or_else(String::new, |item| item.name.clone())
+                })
+                .label("Khách hàng"),
+                TextEntry::new(FreightRate::cargo_type)
+                    .label("Loại hàng")
+                    .labels(CargoType::options()),
+                TextEntry::computed("origin_zone_name", |rate: &FreightRate| {
+                    rate.origin_zone
+                        .try_loaded()
+                        .map_or_else(String::new, |item| item.name.clone())
+                })
+                .label("Vùng đi"),
+                TextEntry::computed("destination_zone_name", |rate: &FreightRate| {
+                    rate.destination_zone
+                        .try_loaded()
+                        .map_or_else(String::new, |item| item.name.clone())
+                })
+                .label("Vùng đến"),
+                TextEntry::new(FreightRate::pricing_method)
+                    .label("Cách tính")
+                    .labels(PricingMethod::options()),
+                TextEntry::new(FreightRate::effective_from)
+                    .label("Hiệu lực từ ngày")
+                    .date(),
+                TextEntry::new(FreightRate::effective_to)
+                    .label("Hiệu lực đến ngày")
+                    .date(),
+            )),
             Section::new("Chi tiết các bậc giá").schema((RepeatableEntry::relationship(FreightRate::tiers)
                 .label("Bậc giá")
                 .schema((
