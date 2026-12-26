@@ -40,6 +40,8 @@ pub fn routes(route: &mut Router) {
             route.post("/shifts/switch_vehicle", api::shifts::switch_vehicle);
             route.post("/shifts/end-vehicle", api::shifts::end_vehicle);
             route.post("/shifts/end_vehicle", api::shifts::end_vehicle);
+            route.post("/shifts/{shift}/end-vehicle", api::shifts::end_vehicle_for_shift);
+            route.post("/shifts/{shift}/end_vehicle", api::shifts::end_vehicle_for_shift);
 
             route.get("/vehicles/search", api::vehicles::search);
             route.get("/vehicles/available", api::vehicles::available);
@@ -62,6 +64,7 @@ pub fn routes(route: &mut Router) {
             route.post("/trips/{trip}/complete", api::trips::complete);
             route.post("/trips/{trip}/swap", api::trips::swap);
             route.post("/trips/{trip}/km-reports", api::km_reports::store_for_trip);
+            route.post("/trips/{trip}/report-km-issue", api::km_reports::store_for_trip);
             route.post("/km-reports", api::km_reports::store);
 
             route.get("/locations", api::locations::index);

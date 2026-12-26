@@ -92,7 +92,10 @@ pub async fn history(
 
     let mut trips = trips_for_driver(driver.id).await?;
     trips.retain(|trip| {
-        matches!(trip.status, TripStatus::Completed | TripStatus::Handover | TripStatus::Cancelled)
+        matches!(
+            trip.status,
+            TripStatus::Completed | TripStatus::Handover | TripStatus::Cancelled
+        )
     });
     if let Some(status) = status_filter {
         trips.retain(|trip| trip.status == status);
@@ -108,10 +111,11 @@ pub async fn history(
     }
     trips.sort_by_key(|trip| {
         (
-            trip.started_at
-                .or(Some(trip.created_at))
-                .map(|ts| ts.as_second())
-                .unwrap_or(0),
+            trip.completed_at
+                .or(trip.cancelled_at)
+                .or(trip.started_at)
+                .unwrap_or(trip.created_at)
+                .as_second(),
             trip.id,
         )
     });
@@ -158,12 +162,10 @@ pub async fn stats(
     };
     let trip_by_id: HashMap<u64, &Trip> = all_trips.iter().map(|trip| (trip.id, trip)).collect();
     let _ = &trip_by_id;
-    let legs_by_trip: HashMap<u64, Vec<&TripLeg>> = legs
-        .iter()
-        .fold(HashMap::new(), |mut acc, leg| {
-            acc.entry(leg.trip_id).or_insert_with(Vec::new).push(leg);
-            acc
-        });
+    let legs_by_trip: HashMap<u64, Vec<&TripLeg>> = legs.iter().fold(HashMap::new(), |mut acc, leg| {
+        acc.entry(leg.trip_id).or_insert_with(Vec::new).push(leg);
+        acc
+    });
 
     let today = vietnam_date(laravel::now().timestamp());
     let today_key = today.to_string();
@@ -185,8 +187,8 @@ pub async fn stats(
         let mut loaded = 0.0;
         let mut empty = 0.0;
         for leg in legs {
-            let belongs_to_driver = leg.driver_id == Some(driver.id)
-                || (leg.driver_id.is_none() && trip.driver_id == Some(driver.id));
+            let belongs_to_driver =
+                leg.driver_id == Some(driver.id) || (leg.driver_id.is_none() && trip.driver_id == Some(driver.id));
             if belongs_to_driver {
                 km += decimal_f64(&leg.total_km);
                 loaded += decimal_f64(&leg.loaded_km);
@@ -270,9 +272,7 @@ pub async fn show(
     Params(trip_id): Params<u64>,
 ) -> laravel::Result<Json<Value>> {
     let driver = driver_profile(&user).await?;
-    let trip = Trip::find(trip_id)
-        .await?
-        .ok_or_else(|| laravel::abort(404))?;
+    let trip = Trip::find(trip_id).await?.ok_or_else(|| laravel::abort(404))?;
     if !driver_owns_trip(&trip, driver.id).await? {
         return Err(laravel::abort_with(403, "This trip is not assigned to you"));
     }
@@ -286,9 +286,7 @@ pub async fn complete(
     Valid(input): Valid<CompleteTripInput>,
 ) -> laravel::Result<Json<Value>> {
     let driver = driver_profile(&user).await?;
-    let trip = Trip::find(trip_id)
-        .await?
-        .ok_or_else(|| laravel::abort(404))?;
+    let trip = Trip::find(trip_id).await?.ok_or_else(|| laravel::abort(404))?;
     if trip.driver_id != Some(driver.id) {
         return Err(laravel::abort_with(403, "Bạn không phải lái xe của chuyến này."));
     }
@@ -314,22 +312,13 @@ pub async fn complete(
 
     let photo_paths = store_photos(&input.photos, "trips").await?;
     let occurred_at = input.completed_at.or(input.occurred_at);
-    let result = checkpoint_actions::complete(
-        trip.id,
-        driver.id,
-        end_km,
-        occurred_at,
-        photo_paths.clone(),
-    )
-    .await;
+    let result = checkpoint_actions::complete(trip.id, driver.id, end_km, occurred_at, photo_paths.clone()).await;
     if let Err(error) = result {
         delete_paths(&photo_paths).await;
         return Err(error);
     }
 
-    let updated = Trip::find(trip.id)
-        .await?
-        .ok_or_else(|| laravel::abort(404))?;
+    let updated = Trip::find(trip.id).await?.ok_or_else(|| laravel::abort(404))?;
     Ok(Json(json!({ "data": trip_json(&updated).await? })))
 }
 
@@ -347,9 +336,7 @@ pub async fn swap(
     Valid(input): Valid<SwapTripInput>,
 ) -> laravel::Result<Json<Value>> {
     let driver = driver_profile(&user).await?;
-    let trip = Trip::find(trip_id)
-        .await?
-        .ok_or_else(|| laravel::abort(404))?;
+    let trip = Trip::find(trip_id).await?.ok_or_else(|| laravel::abort(404))?;
     if trip.driver_id != Some(driver.id) {
         return Err(laravel::abort_with(403, "Bạn không phải lái xe của chuyến này."));
     }
@@ -394,20 +381,19 @@ async fn active_trips_for(driver_id: &u64) -> laravel::Result<Vec<Trip>> {
         .get()
         .await?;
     trips.retain(|trip| {
-        trip.status != TripStatus::Pending
-            || trip.sent_at.is_some()
-            || trip.kind == crate::models::TripKind::Empty
+        trip.status != TripStatus::Pending || trip.sent_at.is_some() || trip.kind == crate::models::TripKind::Empty
     });
     trips.sort_by_key(|trip| {
+        let status_group = match trip.status {
+            TripStatus::Started | TripStatus::Delivering | TripStatus::Delivered => 0_u8,
+            TripStatus::Pending => 1_u8,
+            _ => 2_u8,
+        };
         (
             i8::from(trip.kind == crate::models::TripKind::Empty),
-            match trip.status {
-                TripStatus::Started | TripStatus::Delivering | TripStatus::Delivered => 0_u8,
-                TripStatus::Pending => 1_u8,
-                _ => 2_u8,
-            },
-            -trip.created_at.as_second(),
-            std::cmp::Reverse(trip.id),
+            status_group,
+            trip.sent_at.unwrap_or(trip.created_at).as_second(),
+            trip.id,
         )
     });
     Ok(trips)

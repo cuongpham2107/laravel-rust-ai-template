@@ -22,14 +22,11 @@ pub(crate) async fn driver_profile(user: &User) -> laravel::Result<Driver> {
         .filter(Driver::user_id.eq(user.id))
         .first()
         .await?
-        .ok_or_else(|| laravel::abort_with(403, "Tài khoản chưa có hồ sơ lái xe.").into())
+        .ok_or_else(|| laravel::abort_with(403, "Tài khoản chưa có hồ sơ lái xe."))
 }
 
 pub(crate) async fn driver_profile_optional(user: &User) -> laravel::Result<Option<Driver>> {
-    Driver::query()
-        .filter(Driver::user_id.eq(user.id))
-        .first()
-        .await
+    Driver::query().filter(Driver::user_id.eq(user.id)).first().await
 }
 
 /// Chuyến thuộc lái xe theo người đang chạy chuyến, chặng hoặc mốc đã ghi (gồm cả chuyến đã bàn giao).
@@ -57,10 +54,7 @@ pub(crate) async fn driver_owns_trip(trip: &Trip, driver_id: u64) -> laravel::Re
     Ok(false)
 }
 
-pub(crate) async fn store_photos(
-    files: &[UploadedFile],
-    directory: &str,
-) -> laravel::Result<Vec<String>> {
+pub(crate) async fn store_photos(files: &[UploadedFile], directory: &str) -> laravel::Result<Vec<String>> {
     let mut paths = Vec::with_capacity(files.len());
     for file in files {
         match file.store(directory).await {
@@ -81,10 +75,7 @@ pub(crate) async fn delete_paths(paths: &[String]) {
 }
 
 pub(crate) async fn trips_for_driver(driver_id: u64) -> laravel::Result<Vec<Trip>> {
-    let mut trips = Trip::query()
-        .filter(Trip::driver_id.eq(driver_id))
-        .get()
-        .await?;
+    let mut trips = Trip::query().filter(Trip::driver_id.eq(driver_id)).get().await?;
     let leg_trip_ids: Vec<u64> = TripLeg::query()
         .filter(TripLeg::driver_id.eq(driver_id))
         .get()

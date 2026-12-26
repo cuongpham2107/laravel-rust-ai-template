@@ -33,19 +33,20 @@ pub async fn index(
         return Ok(Json(json!({ "data": [] })));
     }
 
-    let mut orders: Vec<Order> = Order::query()
-        .filter(Order::id.is_in(&order_ids))
-        .get()
-        .await?;
+    let mut orders: Vec<Order> = Order::query().filter(Order::id.is_in(&order_ids)).get().await?;
     orders.retain(|order| {
         let trip = by_order.get(&order.id);
         matches!(order_status_value(order, trip), "sent" | "in_transit" | "driver_swap")
     });
     orders.sort_by_key(|order| {
-        (
-            order.planned_loading_at.as_ref().map(|at| at.as_second()),
-            order.id,
-        )
+        let trip = by_order.get(&order.id);
+        let priority = u8::from(order_status_value(order, trip) != "in_transit");
+        let sent_at = trip
+            .and_then(|trip| trip.sent_at)
+            .unwrap_or(order.created_at)
+            .as_second();
+        let planned = order.planned_loading_at.as_ref().map_or(i64::MAX, |at| at.as_second());
+        (priority, sent_at, planned, order.id)
     });
 
     let mut data = Vec::with_capacity(orders.len());
@@ -55,9 +56,7 @@ pub async fn index(
             Some(trip) => crate::http::resources::driver_api::checkpoint_values_for_trip(trip).await?,
             None => (Vec::new(), Vec::new()),
         };
-        data.push(
-            order_json_with_trip(order, trip, &marks, Some(&values), None).await?,
-        );
+        data.push(order_json_with_trip(order, trip, &marks, Some(&values), None).await?);
     }
 
     Ok(Json(json!({ "data": data })))
@@ -158,7 +157,12 @@ pub async fn history(
         .collect();
     let order_ids: Vec<u64> = by_order.keys().copied().collect();
     if order_ids.is_empty() {
-        return Ok(Json(page_response(Vec::new(), query.page.unwrap_or(1), query.per_page.unwrap_or(15), 0)));
+        return Ok(Json(page_response(
+            Vec::new(),
+            query.page.unwrap_or(1),
+            query.per_page.unwrap_or(15),
+            0,
+        )));
     }
 
     let mut orders: Vec<Order> = Order::query()
@@ -202,9 +206,7 @@ pub async fn history(
     Ok(Json(page_response(data, page, per_page, total)))
 }
 
-pub async fn stats(
-    Authenticated(user): Authenticated<User>,
-) -> laravel::Result<Json<Value>> {
+pub async fn stats(Authenticated(user): Authenticated<User>) -> laravel::Result<Json<Value>> {
     let driver = driver_profile(&user).await?;
     let trips = driver_trips(&driver.id).await?;
     let by_order: HashMap<u64, Trip> = trips
@@ -281,10 +283,7 @@ pub async fn stats(
 }
 
 async fn driver_trips(driver_id: &u64) -> laravel::Result<Vec<Trip>> {
-    let mut trips = Trip::query()
-        .filter(Trip::driver_id.eq(*driver_id))
-        .get()
-        .await?;
+    let mut trips = Trip::query().filter(Trip::driver_id.eq(*driver_id)).get().await?;
     let leg_trip_ids: Vec<u64> = crate::models::TripLeg::query()
         .filter(crate::models::TripLeg::driver_id.eq(*driver_id))
         .get()

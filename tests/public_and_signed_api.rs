@@ -8,7 +8,7 @@ use laravel::time::ToSpan;
 
 fn public_api_app() -> Application {
     app::testing::configure()
-        .with_env("APP_KEY", "test-tracking-key")
+        .with_env("APP_KEY", "base64:12Jl/NEsq+hiMD0UhRc2XMAgMb5Cqw2UwEugbuv8HDM=")
         .with_env("TMS_PUBLIC_API_KEY", "test-public-api-key")
         .create()
 }
@@ -22,9 +22,7 @@ async fn assign_role(app: &Application, user: &User, role_name: &str) -> laravel
 
 #[laravel::test(app = public_api_app)]
 async fn public_vehicle_search_requires_the_configured_api_key(app: Application) {
-    app.get("/api/public/vehicles/search?q=29H")
-        .await
-        .assert_unauthorized();
+    app.get("/api/public/vehicles/search?q=29H").await.assert_unauthorized();
 
     app.get("/api/public/vehicles/search?q=29H")
         .header("x-api-key", "wrong-key")
@@ -62,6 +60,35 @@ async fn signed_tracking_link_ignores_social_tracking_parameters(app: Applicatio
         .await
         .assert_ok()
         .assert_json_path("trip_id", trip.id);
+
+    Ok(())
+}
+
+#[laravel::test(app = public_api_app)]
+async fn signed_tracking_links_are_limited_to_120_requests_per_minute(app: Application) -> laravel::Result<()> {
+    let trip = Trip::factory().create().await?;
+    let signed_url = sign_tracking_url(&format!("/theo-doi/{}/vi-tri", trip.id), laravel::now().plus(1.hours()));
+    for _ in 0..120 {
+        app.get(&signed_url).await.assert_ok();
+    }
+
+    app.get(&signed_url).await.assert_status(429);
+
+    Ok(())
+}
+
+#[laravel::test(app = public_api_app)]
+async fn signed_vehicle_tracking_link_returns_the_vehicle_position(app: Application) -> laravel::Result<()> {
+    let vehicle = app::models::Vehicle::factory().create().await?;
+    let signed_url = sign_tracking_url(
+        &format!("/vi-tri-xe/{}/vi-tri", vehicle.id),
+        laravel::now().plus(1.hours()),
+    );
+
+    app.get(format!("{signed_url}&zarsrc=30&utm_medium=zalo&fbclid=abc"))
+        .await
+        .assert_ok()
+        .assert_json_path("vehicle_id", vehicle.id);
 
     Ok(())
 }
@@ -128,10 +155,7 @@ async fn signed_trip_excel_download_is_private_to_the_requesting_user(app: Appli
         .assert_ok()
         .assert_download(&download_name);
 
-    app.get(&signed_url)
-        .acting_as(&other_user)
-        .await
-        .assert_forbidden();
+    app.get(&signed_url).acting_as(&other_user).await.assert_forbidden();
 
     disk.assert_exists(&export_path).await;
 

@@ -12,11 +12,7 @@ pub async fn authenticate_api_token(request: Request, next: Next) -> laravel::Re
 
 /// Chỉ cho phép tài khoản đang hoạt động và mang vai trò `driver` gọi API lái xe.
 #[middleware]
-pub async fn ensure_driver_role(
-    auth: Auth<User>,
-    request: Request,
-    next: Next,
-) -> laravel::Result<Response> {
+pub async fn ensure_driver_role(auth: Auth<User>, request: Request, next: Next) -> laravel::Result<Response> {
     let Some(user) = auth.user().await? else {
         return Err(laravel::abort_with(401, "Unauthenticated."));
     };

@@ -42,7 +42,10 @@ pub struct TmsConfig {
     #[env("TMS_IOS_STORE_URL", default = "https://apps.apple.com/app/tms-asgt")]
     pub ios_store_url: String,
 
-    #[env("TMS_ANDROID_STORE_URL", default = "https://play.google.com/store/apps/details?id=vn.asgl.tms")]
+    #[env(
+        "TMS_ANDROID_STORE_URL",
+        default = "https://play.google.com/store/apps/details?id=vn.asgl.tms"
+    )]
     pub android_store_url: String,
 
     #[env("TMS_OSRM_URL", default = "https://router.project-osrm.org/route/v1/driving/")]

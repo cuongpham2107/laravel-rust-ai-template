@@ -104,21 +104,20 @@ fn reason_value(reason: &HandoverReason) -> &'static str {
 /// Hồ sơ người dùng trả về cho app lái xe; giữ tên trường cũ và bổ sung thông tin hồ sơ lái xe.
 pub async fn user_json(user: &User, driver: Option<&Driver>) -> laravel::Result<Value> {
     let current_vehicle = match driver.and_then(|driver| driver.vehicle_id) {
-        Some(vehicle_id) => match Vehicle::find(vehicle_id).await? {
-            Some(vehicle) => Some(json!({
+        Some(vehicle_id) => Vehicle::find(vehicle_id).await?.map(|vehicle| {
+            json!({
                 "id": vehicle.id,
                 "plate_number": vehicle.plate_number,
                 "vehicle_type": vehicle.vehicle_type,
                 "owner": vehicle.ownership,
                 "status": legacy_vehicle_status(&vehicle.availability),
-            })),
-            None => None,
-        },
+            })
+        }),
         None => None,
     };
 
-    let driver_value = match driver {
-        Some(driver) => Some(json!({
+    let driver_value = driver.map(|driver| {
+        json!({
             "id": driver.id,
             "user_id": driver.user_id,
             "date_of_birth": driver.date_of_birth.as_ref().map(ToString::to_string),
@@ -127,9 +126,8 @@ pub async fn user_json(user: &User, driver: Option<&Driver>) -> laravel::Result<
             "station": driver.station,
             "vehicle_id": driver.vehicle_id,
             "work_shift": driver.work_shift,
-        })),
-        None => None,
-    };
+        })
+    });
 
     Ok(json!({
         "id": user.id,
@@ -176,10 +174,7 @@ pub async fn shift_json(shift: &DriverShift) -> laravel::Result<Value> {
         None => None,
     };
 
-    let legs = TripLeg::query()
-        .filter(TripLeg::shift_id.eq(shift.id))
-        .get()
-        .await?;
+    let legs = TripLeg::query().filter(TripLeg::shift_id.eq(shift.id)).get().await?;
     let total_km: f64 = legs.iter().map(|leg| decimal_f64(&leg.total_km)).sum();
     let total_loaded: f64 = legs.iter().map(|leg| decimal_f64(&leg.loaded_km)).sum();
     let total_empty: f64 = legs.iter().map(|leg| decimal_f64(&leg.empty_km)).sum();
@@ -399,10 +394,7 @@ pub async fn checkpoint_values_for_trip(trip: &Trip) -> laravel::Result<(Vec<Tri
             checkpoint_json(
                 checkpoint,
                 trip.order_id,
-                &photos_by_checkpoint
-                    .get(&checkpoint.id)
-                    .cloned()
-                    .unwrap_or_default(),
+                &photos_by_checkpoint.get(&checkpoint.id).cloned().unwrap_or_default(),
                 driver_user_id,
                 driver_name.as_deref(),
             )
@@ -530,16 +522,14 @@ pub async fn trip_json(trip: &Trip) -> laravel::Result<Value> {
     let orders = match trip.order_id {
         Some(order_id) => match Order::find(order_id).await? {
             Some(order) => {
-                vec![
-                    order_json_with_trip(&order, Some(trip), &marks, Some(&checkpoints), Some(&legs)).await?,
-                ]
+                vec![order_json_with_trip(&order, Some(trip), &marks, Some(&checkpoints), Some(&legs)).await?]
             }
             None => Vec::new(),
         },
         None => Vec::new(),
     };
 
-    let actions = legacy_available_actions(trip, &status, &legs, &checkpoints);
+    let actions = legacy_available_actions(trip, status, &checkpoints);
 
     Ok(json!({
         "id": trip.id,
@@ -584,25 +574,14 @@ pub async fn trip_json(trip: &Trip) -> laravel::Result<Value> {
     }))
 }
 
-fn legacy_available_actions(
-    trip: &Trip,
-    _status: &str,
-    legs: &[TripLeg],
-    _checkpoints: &[Value],
-) -> Vec<&'static str> {
+fn legacy_available_actions(trip: &Trip, _status: &str, _checkpoints: &[Value]) -> Vec<&'static str> {
     if trip.driver_id.is_none() {
         return Vec::new();
     }
 
     match trip.status {
         TripStatus::Pending => vec!["started", "arrived_pickup"],
-        TripStatus::Started => {
-            if legs.is_empty() {
-                vec!["arrived_pickup", "request_swap"]
-            } else {
-                vec!["arrived_pickup", "request_swap"]
-            }
-        }
+        TripStatus::Started => vec!["arrived_pickup", "request_swap"],
         TripStatus::Delivering => vec!["arrived_delivery", "completed", "request_swap"],
         TripStatus::Delivered => vec!["end"],
         TripStatus::Handover | TripStatus::Completed | TripStatus::Cancelled => Vec::new(),
@@ -610,10 +589,7 @@ fn legacy_available_actions(
 }
 
 pub async fn order_json(order: &Order) -> laravel::Result<Value> {
-    let trip = Trip::query()
-        .filter(Trip::order_id.eq(order.id))
-        .first()
-        .await?;
+    let trip = Trip::query().filter(Trip::order_id.eq(order.id)).first().await?;
     order_json_with_trip(order, trip.as_ref(), &[], None, None).await
 }
 
@@ -651,7 +627,9 @@ pub async fn order_json_with_trip(
     };
 
     let pickup = stops.iter().find(|stop| stop.kind == StopKind::Pickup);
-    let pickup_location = pickup.and_then(|stop| stop.location_id).and_then(|id| locations.get(&id));
+    let pickup_location = pickup
+        .and_then(|stop| stop.location_id)
+        .and_then(|id| locations.get(&id));
     let pickup_address = pickup.and_then(|stop| {
         stop.address
             .clone()
@@ -829,7 +807,11 @@ fn location_brief(location: &Location) -> Value {
     })
 }
 
-pub fn location_json(location: &Location, zone: Option<&crate::models::Zone>, area: Option<&crate::models::Area>) -> Value {
+pub fn location_json(
+    location: &Location,
+    zone: Option<&crate::models::Zone>,
+    area: Option<&crate::models::Area>,
+) -> Value {
     json!({
         "id": location.id,
         "zone_id": location.zone_id,
@@ -989,4 +971,3 @@ pub fn public_vehicle_json(vehicle: &Vehicle, position: Option<&VehiclePosition>
         "is_stale": is_stale,
     })
 }
-

@@ -40,12 +40,7 @@ pub fn sign_tracking_url(path: &str, expires_at: impl Into<ExpiresAt>) -> String
 
 /// Xác thực chữ ký đường dẫn theo dõi công khai; bỏ qua mọi tham số query khác ngoài `expires`.
 #[must_use]
-pub fn verify_tracking_signature(
-    path: &str,
-    expires: i64,
-    signature: &str,
-    now: impl Into<ExpiresAt>,
-) -> bool {
+pub fn verify_tracking_signature(path: &str, expires: i64, signature: &str, now: impl Into<ExpiresAt>) -> bool {
     if now.into().unix_seconds() > expires {
         return false;
     }
@@ -146,9 +141,5 @@ fn constant_time_eq(left: &[u8], right: &[u8]) -> bool {
         return false;
     }
 
-    left.iter()
-        .zip(right)
-        .fold(0_u8, |diff, (a, b)| diff | (a ^ b))
-        == 0
+    left.iter().zip(right).fold(0_u8, |diff, (a, b)| diff | (a ^ b)) == 0
 }
-

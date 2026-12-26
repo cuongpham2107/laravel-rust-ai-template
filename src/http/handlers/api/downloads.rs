@@ -18,9 +18,7 @@ pub async fn trip_photos_zip(
     Authenticated(user): Authenticated<User>,
     Params(trip_id): Params<u64>,
 ) -> laravel::Result<Download> {
-    let trip = Trip::find(trip_id)
-        .await?
-        .ok_or_else(|| laravel::abort(404))?;
+    let trip = Trip::find(trip_id).await?.ok_or_else(|| laravel::abort(404))?;
     user.authorize(TripPolicy::view, &trip).await?;
 
     let checkpoint_ids: Vec<u64> = TripCheckpoint::query()
@@ -63,11 +61,7 @@ pub async fn trip_photos_zip(
             .map_err(|error| laravel::Error::msg(error.to_string()))?;
     }
 
-    Ok(Download::new(
-        format!("trip-{}-photos.zip", trip.id),
-        cursor.into_inner(),
-    )
-    .content_type("application/zip"))
+    Ok(Download::new(format!("trip-{}-photos.zip", trip.id), cursor.into_inner()).content_type("application/zip"))
 }
 
 pub async fn trip_excel_export(
@@ -77,10 +71,7 @@ pub async fn trip_excel_export(
 ) -> laravel::Result<FileResponse> {
     let signed_user = query.user_id.or(query.user);
     if signed_user != Some(user.id) {
-        return Err(laravel::abort_with(
-            403,
-            "Bạn không có quyền tải file xuất này.",
-        ));
+        return Err(laravel::abort_with(403, "Bạn không có quyền tải file xuất này."));
     }
 
     let path = format!("exports/trip-excel/{export_id}.xlsx");

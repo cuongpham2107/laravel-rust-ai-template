@@ -1,9 +1,9 @@
 use app::actions::{auth, roles};
 use app::models::{Driver, DriverShift, Role, User};
 use app::seeders;
+use laravel::hash;
 use laravel::model::create;
 use laravel::testing::prelude::*;
-use laravel::hash;
 
 async fn assign_role(app: &Application, user: &User, role_name: &str) -> laravel::Result<()> {
     app.seed(seeders::roles).await;
@@ -22,6 +22,34 @@ async fn driver_with_token(app: &Application) -> laravel::Result<(User, String)>
 
     let token = auth::issue_api_token(&user, "driver-app").await?;
     Ok((user, token))
+}
+
+#[laravel::test]
+async fn driver_login_returns_app_version_and_revokes_previous_tokens(app: Application) -> laravel::Result<()> {
+    let (user, old_token) = driver_with_token(&app).await?;
+
+    app.post("/api/driver/login")
+        .json(json!({
+            "login": user.email,
+            "password": "password",
+        }))
+        .await
+        .assert_ok()
+        .assert_json_path_where("app_version.latest_version", |value: String| !value.is_empty())
+        .assert_json_path_where("token", |value: String| !value.is_empty());
+
+    app.post("/api/driver/fcm-token")
+        .token(&old_token)
+        .json(json!({ "fcm_token": "device-token" }))
+        .await
+        .assert_unauthorized();
+
+    app.get("/api/driver/shifts/active")
+        .token(&old_token)
+        .await
+        .assert_unauthorized();
+
+    Ok(())
 }
 
 #[laravel::test]
@@ -56,7 +84,7 @@ async fn driver_can_log_in_with_a_phone_starting_with_84(app: Application) -> la
         .assert_ok()
         .assert_json_structure(json!({
             "user": ["id", "name", "phone"],
-            "token": "",
+            "token": null,
             "shift": ["id"],
         }))
         .assert_json_path("user.id", user.id)

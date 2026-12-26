@@ -10,11 +10,7 @@ pub async fn validate_public_api_key(
     request: Request,
     next: Next,
 ) -> laravel::Result<Response> {
-    let Some(expected) = config
-        .public_api_key
-        .as_deref()
-        .filter(|key| !key.trim().is_empty())
-    else {
+    let Some(expected) = config.public_api_key.as_deref().filter(|key| !key.trim().is_empty()) else {
         return Err(laravel::abort_with(401, "Unauthorized."));
     };
 
@@ -35,8 +31,5 @@ fn constant_time_eq(left: &[u8], right: &[u8]) -> bool {
         return false;
     }
 
-    left.iter()
-        .zip(right)
-        .fold(0_u8, |diff, (a, b)| diff | (a ^ b))
-        == 0
+    left.iter().zip(right).fold(0_u8, |diff, (a, b)| diff | (a ^ b)) == 0
 }

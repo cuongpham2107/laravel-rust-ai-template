@@ -12,15 +12,8 @@ pub struct VehicleSearchQuery {
     search: Option<String>,
 }
 
-pub async fn search(
-    Query(query): Query<VehicleSearchQuery>,
-) -> laravel::Result<Json<Value>> {
-    let needle = query
-        .q
-        .or(query.search)
-        .unwrap_or_default()
-        .trim()
-        .to_lowercase();
+pub async fn search(Query(query): Query<VehicleSearchQuery>) -> laravel::Result<Json<Value>> {
+    let needle = normalized_plate(query.q.or(query.search).as_deref().unwrap_or_default());
     let mut vehicles: Vec<Vehicle> = Vehicle::query()
         .filter(Vehicle::is_active.eq(true))
         .filter(Vehicle::deleted_at.is_null())
@@ -28,7 +21,7 @@ pub async fn search(
         .get()
         .await?;
     if !needle.is_empty() {
-        vehicles.retain(|vehicle| vehicle.plate_number.to_lowercase().contains(&needle));
+        vehicles.retain(|vehicle| normalized_plate(&vehicle.plate_number).contains(&needle));
     }
     vehicles.truncate(10);
 
@@ -58,8 +51,10 @@ pub async fn available() -> laravel::Result<Json<Value>> {
 
 pub async fn shift_options(
     Authenticated(user): Authenticated<User>,
+    Query(query): Query<VehicleSearchQuery>,
 ) -> laravel::Result<Json<Value>> {
     let driver = driver_profile(&user).await?;
+    let needle = normalized_plate(query.q.or(query.search).as_deref().unwrap_or_default());
     let vehicles = active_available_vehicles().await?;
     let now = laravel::now().timestamp();
     let open_trip_ids: Vec<u64> = Trip::query()
@@ -71,6 +66,9 @@ pub async fn shift_options(
         .collect();
     let mut data = Vec::with_capacity(vehicles.len());
     for vehicle in &vehicles {
+        if !needle.is_empty() && !normalized_plate(&vehicle.plate_number).contains(&needle) {
+            continue;
+        }
         let mut value = vehicle_json(vehicle).await?;
         let vehicle_id = i64::try_from(vehicle.id)?;
         let held = db::query!(
@@ -95,12 +93,24 @@ pub async fn shift_options(
         data.push(value);
     }
 
-    Ok(Json(json!({ "data": data, "as_of": now })))
+    Ok(Json(json!({
+        "data": data,
+        "as_of": now,
+        "suggested_vehicle_id": driver.vehicle_id,
+    })))
 }
 
 pub async fn show(Params(vehicle_id): Params<u64>) -> laravel::Result<Json<Value>> {
     let vehicle = Vehicle::find(vehicle_id).await?.ok_or_else(|| laravel::abort(404))?;
     Ok(Json(json!({ "data": vehicle_json(&vehicle).await? })))
+}
+
+fn normalized_plate(value: &str) -> String {
+    value
+        .chars()
+        .filter(|ch| !matches!(ch, ' ' | '-' | '.' | '_'))
+        .flat_map(char::to_lowercase)
+        .collect()
 }
 
 async fn active_available_vehicles() -> laravel::Result<Vec<Vehicle>> {

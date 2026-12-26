@@ -16,10 +16,7 @@ pub struct LocationQuery {
     page: Option<u64>,
 }
 
-pub async fn index(
-    _user: Authenticated<User>,
-    Query(query): Query<LocationQuery>,
-) -> laravel::Result<Json<Value>> {
+pub async fn index(_user: Authenticated<User>, Query(query): Query<LocationQuery>) -> laravel::Result<Json<Value>> {
     let search = query.search.unwrap_or_default().trim().to_lowercase();
     let zones: HashMap<u64, Zone> = Zone::query()
         .get()
@@ -66,11 +63,7 @@ pub async fn index(
         });
     }
 
-    let per_page = query
-        .limit
-        .or(query.per_page)
-        .unwrap_or(15)
-        .clamp(1, 100);
+    let per_page = query.limit.or(query.per_page).unwrap_or(15).clamp(1, 100);
     let page = query.page.unwrap_or(1).max(1);
     let total = locations.len() as u64;
     let last_page = total.div_ceil(per_page).max(1);

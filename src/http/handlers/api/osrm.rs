@@ -16,10 +16,7 @@ pub struct RouteInput {
     waypoints: Vec<serde_json::Value>,
 }
 
-pub async fn route(
-    config: Section<TmsConfig>,
-    Valid(input): Valid<RouteInput>,
-) -> laravel::Result<Response> {
+pub async fn route(config: Section<TmsConfig>, Valid(input): Valid<RouteInput>) -> laravel::Result<Response> {
     let mut coords = vec![format!("{},{}", input.origin_lng, input.origin_lat)];
     for waypoint in &input.waypoints {
         let lat = waypoint.get("lat").and_then(Value::as_f64).unwrap_or(0.0);

@@ -39,10 +39,7 @@ pub async fn index(
         rows.retain(|row| row.overtime_date.to_string().starts_with(month));
     }
 
-    let data: Vec<Value> = rows
-        .iter()
-        .map(|row| overtime_json(row, user.id))
-        .collect();
+    let data: Vec<Value> = rows.iter().map(|row| overtime_json(row, user.id)).collect();
     Ok(Json(json!({ "data": data })))
 }
 

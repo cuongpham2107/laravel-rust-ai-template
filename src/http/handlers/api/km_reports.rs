@@ -21,36 +21,64 @@ pub struct ReportKmInput {
     photo: Vec<laravel::http::UploadedFile>,
 }
 
+#[laravel::input]
+#[validate(authenticated)]
+pub struct SinglePhotoReportKmInput {
+    trip_id: Option<u64>,
+    checkpoint_id: Option<u64>,
+    #[validate(min_value(0))]
+    reported_km: Decimal,
+    #[validate(max_length(500))]
+    note: Option<String>,
+    photo_path: Option<String>,
+    photo: Option<laravel::http::UploadedFile>,
+}
+
+impl From<SinglePhotoReportKmInput> for ReportKmInput {
+    fn from(input: SinglePhotoReportKmInput) -> Self {
+        Self {
+            trip_id: input.trip_id,
+            checkpoint_id: input.checkpoint_id,
+            reported_km: input.reported_km,
+            note: input.note,
+            photo_path: input.photo_path,
+            photo: input.photo.into_iter().collect(),
+        }
+    }
+}
+
+async fn parse_report(request: &Request) -> laravel::Result<ReportKmInput> {
+    match request.validate::<ReportKmInput>().await {
+        Ok(input) => Ok(input),
+        Err(error) => match request.validate::<SinglePhotoReportKmInput>().await {
+            Ok(input) => Ok(ReportKmInput::from(input)),
+            Err(_) => Err(error.into()),
+        },
+    }
+}
+
 pub async fn store_for_trip(
     Authenticated(user): Authenticated<User>,
     Params(trip_id): Params<u64>,
-    Valid(input): Valid<ReportKmInput>,
+    request: Request,
 ) -> laravel::Result<Response> {
+    let input = parse_report(&request).await?;
     store_report(user, Some(trip_id), input).await
 }
 
-pub async fn store(
-    Authenticated(user): Authenticated<User>,
-    Valid(input): Valid<ReportKmInput>,
-) -> laravel::Result<Response> {
+pub async fn store(Authenticated(user): Authenticated<User>, request: Request) -> laravel::Result<Response> {
+    let input = parse_report(&request).await?;
     store_report(user, None, input).await
 }
 
-async fn store_report(
-    user: User,
-    trip_id: Option<u64>,
-    input: ReportKmInput,
-) -> laravel::Result<Response> {
+async fn store_report(user: User, trip_id: Option<u64>, input: ReportKmInput) -> laravel::Result<Response> {
     let driver = driver_profile(&user).await?;
     let trip_id = trip_id
         .or(input.trip_id)
         .ok_or_else(|| laravel::abort_with(422, "Thiếu mã chuyến."))?;
 
     let stored_photos = store_photos(&input.photo, "km-reports").await?;
-    let photo_path = stored_photos
-        .first()
-        .cloned()
-        .or(input.photo_path);
+    let photo_path = stored_photos.first().cloned().or(input.photo_path);
     let report = match km_reports::report(NewKmReport {
         trip_id,
         driver_id: driver.id,

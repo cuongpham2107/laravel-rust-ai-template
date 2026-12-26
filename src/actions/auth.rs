@@ -36,6 +36,37 @@ pub async fn resolve_active_user(identifier: &str) -> laravel::Result<Option<Use
     Ok(resolve_user(identifier).await?.filter(|user| user.is_active))
 }
 
+/// Tìm tài khoản theo email, số điện thoại hoặc mã nhân viên, ưu tiên tài khoản có vai trò `driver`.
+pub async fn resolve_login_candidates(identifier: &str) -> laravel::Result<Vec<User>> {
+    let trimmed = identifier.trim();
+    if trimmed.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let phone = normalize_phone(trimmed);
+    let found: Vec<(i64,)> = db::query!(
+        "SELECT id
+         FROM users
+         WHERE lower(email) = lower({trimmed})
+            OR phone = {phone}
+            OR (employee_code IS NOT NULL AND lower(employee_code) = lower({trimmed}))
+         ORDER BY is_active DESC, id ASC"
+    )
+    .select_as()
+    .await?;
+
+    let mut candidates = Vec::with_capacity(found.len());
+    for (id,) in found {
+        if let Some(user) = User::find(u64::try_from(id)?).await? {
+            let is_driver = user.has_role("driver").await?;
+            candidates.push((is_driver, user));
+        }
+    }
+    candidates.sort_by_key(|(is_driver, _)| !*is_driver);
+
+    Ok(candidates.into_iter().map(|(_, user)| user).collect())
+}
+
 /// Tìm tài khoản (kể cả đang khóa) theo email, số điện thoại hoặc mã nhân viên; dùng cho đăng nhập
 /// để phân biệt sai thông tin (401) với tài khoản bị khóa/không phải lái xe (403).
 pub async fn resolve_user(identifier: &str) -> laravel::Result<Option<User>> {
