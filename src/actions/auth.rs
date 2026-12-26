@@ -1,5 +1,5 @@
 use laravel::db;
-use laravel::model::create;
+use laravel::model::{create, update};
 use laravel::str;
 
 use crate::models::{PersonalAccessToken, User};
@@ -33,6 +33,43 @@ pub fn normalize_phone(raw: &str) -> String {
 /// Tìm tài khoản đang hoạt động (`is_active = true`) theo email, số điện thoại (`84...` → `0...`)
 /// hoặc mã nhân viên không phân biệt hoa/thường.
 pub async fn resolve_active_user(identifier: &str) -> laravel::Result<Option<User>> {
+    Ok(resolve_user(identifier).await?.filter(|user| user.is_active))
+}
+
+/// Tìm tài khoản theo email, số điện thoại hoặc mã nhân viên, ưu tiên tài khoản có vai trò `driver`.
+pub async fn resolve_login_candidates(identifier: &str) -> laravel::Result<Vec<User>> {
+    let trimmed = identifier.trim();
+    if trimmed.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let phone = normalize_phone(trimmed);
+    let found: Vec<(i64,)> = db::query!(
+        "SELECT id
+         FROM users
+         WHERE lower(email) = lower({trimmed})
+            OR phone = {phone}
+            OR (employee_code IS NOT NULL AND lower(employee_code) = lower({trimmed}))
+         ORDER BY is_active DESC, id ASC"
+    )
+    .select_as()
+    .await?;
+
+    let mut candidates = Vec::with_capacity(found.len());
+    for (id,) in found {
+        if let Some(user) = User::find(u64::try_from(id)?).await? {
+            let is_driver = user.has_role("driver").await?;
+            candidates.push((is_driver, user));
+        }
+    }
+    candidates.sort_by_key(|(is_driver, _)| !*is_driver);
+
+    Ok(candidates.into_iter().map(|(_, user)| user).collect())
+}
+
+/// Tìm tài khoản (kể cả đang khóa) theo email, số điện thoại hoặc mã nhân viên; dùng cho đăng nhập
+/// để phân biệt sai thông tin (401) với tài khoản bị khóa/không phải lái xe (403).
+pub async fn resolve_user(identifier: &str) -> laravel::Result<Option<User>> {
     let trimmed = identifier.trim();
     if trimmed.is_empty() {
         return Ok(None);
@@ -42,12 +79,10 @@ pub async fn resolve_active_user(identifier: &str) -> laravel::Result<Option<Use
     let found: Vec<(i64,)> = db::query!(
         "SELECT id
          FROM users
-         WHERE is_active = true
-           AND (
-               lower(email) = lower({trimmed})
-               OR phone = {phone}
-               OR (employee_code IS NOT NULL AND lower(employee_code) = lower({trimmed}))
-           )
+         WHERE lower(email) = lower({trimmed})
+            OR phone = {phone}
+            OR (employee_code IS NOT NULL AND lower(employee_code) = lower({trimmed}))
+         ORDER BY is_active DESC, id ASC
          LIMIT 1"
     )
     .select_as()
@@ -78,7 +113,7 @@ pub async fn issue_api_token(user: &User, name: &str) -> laravel::Result<String>
 /// Xác thực token Bearer theo mã băm SHA-256 và kiểm tra hạn/trạng thái kích hoạt.
 pub async fn authenticate_api_token(raw_token: &str) -> laravel::Result<Option<User>> {
     let token_hash = PersonalAccessToken::hash_token(raw_token);
-    let Some(token) = PersonalAccessToken::query()
+    let Some(mut token) = PersonalAccessToken::query()
         .filter(PersonalAccessToken::token_hash.eq(&token_hash))
         .first()
         .await?
@@ -97,6 +132,11 @@ pub async fn authenticate_api_token(raw_token: &str) -> laravel::Result<Option<U
     if !user.is_active {
         return Ok(None);
     }
+
+    update!(token {
+        last_used_at: laravel::now(),
+    })
+    .await?;
 
     Ok(Some(user))
 }
