@@ -9,10 +9,10 @@ use app::actions::trips::{self, DriverSwapInput as ActionDriverSwapInput, Reassi
 use app::admin::resources::{
     CancelRunningTrip, CancelRunningTripInput, CopyTrackingLink, CopyTransportInfoAction, CreateBdscTripAction,
     CreateBdscTripInput, CreateEmptyRunAction, CreateEmptyRunInput, DownloadTripPhotos, DriverSwapAction,
-    DriverSwapInput, EditTripAction, EditTripInput, ExportTripsExcelAction, ExportTripsInput, ReassignDriverAction,
-    ReassignDriverActionInput, ReassignTransportAction, ReassignTransportActionInput, RejectKmReportActionInput,
-    RejectTripKmReport, ResolveKmReportActionInput, ResolveTripKmReport, TripResource, TripStatsOverviewWidget,
-    ViewTripPhotos,
+    DriverSwapInput, EditTripAction, EditTripInput, ExportTripsExcelAction, ExportTripsInput, HandoverTrip,
+    ReassignDriverAction, ReassignDriverActionInput, ReassignTransportAction, ReassignTransportActionInput,
+    RejectKmReportActionInput, RejectTripKmReport, ResolveKmReportActionInput, ResolveTripKmReport, TripResource,
+    TripStatsOverviewWidget, ViewTripPhotos,
 };
 use app::models::{
     Area, CargoType, CheckpointType, Customer, Driver, KmReportStatus, Location, Order, OrderType, Permission, Role,
@@ -131,6 +131,25 @@ async fn started_trip(creator: &User, order: &Order, vehicle: &Vehicle, driver: 
         driver: driver,
         status: TripStatus::Started,
         started_at: Some(at("2026-12-26T08:00:00+07:00")),
+        created_by: Some(creator.id),
+    })
+    .await
+}
+
+async fn trip_with_status(
+    creator: &User,
+    order: &Order,
+    vehicle: &Vehicle,
+    driver: &Driver,
+    status: TripStatus,
+    delivered_at: Option<Timestamp>,
+) -> laravel::Result<Trip> {
+    create!(Trip::factory() {
+        order: order,
+        vehicle: vehicle,
+        driver: driver,
+        status: status,
+        delivered_at: delivered_at,
         created_by: Some(creator.id),
     })
     .await
@@ -396,7 +415,15 @@ async fn reassign_driver_can_create_return_empty_trip(app: Application) -> larav
     let vehicle = active_vehicle("29H-30006").await?;
     let driver_a = active_driver("Lái xe cũ").await?;
     let driver_b = active_driver("Lái xe mới").await?;
-    let trip = started_trip(&admin, &order, &vehicle, &driver_a).await?;
+    let trip = create!(Trip::factory() {
+        order: &order,
+        vehicle: &vehicle,
+        driver: &driver_a,
+        status: TripStatus::Handover,
+        started_at: Some(at("2026-12-26T08:00:00+07:00")),
+        created_by: Some(admin.id),
+    })
+    .await?;
 
     app.halogen()
         .call_action::<TripResource, ReassignDriverAction>(
@@ -1124,11 +1151,18 @@ async fn viewer_role_gets_403_on_trip_operations(app: Application) -> laravel::R
     let trip = started_trip(&owner, &order, &vehicle, &driver).await?;
     let workshop = location("Xưởng", "BDSC").await?;
 
-    app.halogen()
+    let page = app
+        .halogen()
         .index::<TripResource>()
         .acting_as(&viewer)
         .await
-        .assert_ok();
+        .assert_halogen();
+    page.assert_record_action_hidden::<DriverSwapAction>(trip.id)
+        .assert_record_action_hidden::<EditTripAction>(trip.id)
+        .assert_record_action_hidden::<CancelRunningTrip>(trip.id)
+        .assert_record_action_hidden::<ReassignDriverAction>(trip.id)
+        .assert_record_action_hidden::<ReassignTransportAction>(trip.id)
+        .assert_record_action_hidden::<HandoverTrip>(trip.id);
 
     app.halogen()
         .call_resource_action::<TripResource, CreateEmptyRunAction>(CreateEmptyRunInput {
@@ -1296,4 +1330,180 @@ async fn two_dispatchers_swapping_driver_simultaneously_only_one_wins(_app: Appl
         Ok(())
     })
     .await
+}
+
+#[laravel::test]
+async fn trip_resource_uses_modal_simple_with_vietnamese_labels(app: Application) -> laravel::Result<()> {
+    let admin = admin().await?;
+    let page = app
+        .halogen()
+        .index::<TripResource>()
+        .acting_as(&admin)
+        .await
+        .assert_halogen();
+    let props = page.page().props.clone();
+    assert_eq!(props["simple"], json!(true));
+    assert_eq!(props["resource"]["modelLabel"], json!("Chuyến đi"));
+    assert_eq!(props["resource"]["pluralModelLabel"], json!("Chuyến đi"));
+    assert_eq!(props["canCreate"], json!(false));
+    Ok(())
+}
+
+#[laravel::test]
+async fn trip_record_actions_follow_status_visibility_matrix(app: Application) -> laravel::Result<()> {
+    let admin = admin().await?;
+    let area = Area::factory().create().await?;
+    let customer = Customer::factory().create().await?;
+    let pickup = location("Kho NCTS", "NCTS").await?;
+    let delivery = location("Kho A", "KHA").await?;
+    let mut trips = Vec::new();
+    for (index, status) in [
+        TripStatus::Pending,
+        TripStatus::Started,
+        TripStatus::Delivering,
+        TripStatus::Delivered,
+        TripStatus::Handover,
+        TripStatus::Completed,
+        TripStatus::Cancelled,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let vehicle = active_vehicle(&format!("29H-31{index:03}")).await?;
+        let driver = active_driver(&format!("Lái xe ma trận {index}")).await?;
+        let order = create_order(&admin, &area, &customer, &pickup, &delivery).await?;
+        let delivered_at =
+            matches!(status, TripStatus::Delivered | TripStatus::Completed).then_some(at("2026-12-26T10:00:00+07:00"));
+        trips.push(trip_with_status(&admin, &order, &vehicle, &driver, status, delivered_at).await?);
+    }
+    let [pending, started, delivering, delivered, handover, completed, cancelled] =
+        <[Trip; 7]>::try_from(trips).expect("seven status trips");
+
+    let report_vehicle = active_vehicle("29H-32001").await?;
+    let report_driver = active_driver("Lái xe báo cáo ma trận").await?;
+    let report_order = create_order(&admin, &area, &customer, &pickup, &delivery).await?;
+    let pending_report_trip = trip_with_status(
+        &admin,
+        &report_order,
+        &report_vehicle,
+        &report_driver,
+        TripStatus::Completed,
+        Some(at("2026-12-26T10:00:00+07:00")),
+    )
+    .await?;
+    create!(TripKmReport::factory() {
+        trip: &pending_report_trip,
+        driver: &report_driver,
+        reported_km: dec("1010"),
+        status: KmReportStatus::Pending,
+    })
+    .await?;
+
+    let resolved_vehicle = active_vehicle("29H-32002").await?;
+    let resolved_driver = active_driver("Lái xe đã xử lý ma trận").await?;
+    let resolved_order = create_order(&admin, &area, &customer, &pickup, &delivery).await?;
+    let resolved_report_trip = trip_with_status(
+        &admin,
+        &resolved_order,
+        &resolved_vehicle,
+        &resolved_driver,
+        TripStatus::Started,
+        None,
+    )
+    .await?;
+    create!(TripKmReport::factory() {
+        trip: &resolved_report_trip,
+        driver: &resolved_driver,
+        reported_km: dec("1010"),
+        status: KmReportStatus::Resolved,
+    })
+    .await?;
+
+    let photo_vehicle = active_vehicle("29H-32003").await?;
+    let photo_driver = active_driver("Lái xe ảnh ma trận").await?;
+    let photo_order = create_order(&admin, &area, &customer, &pickup, &delivery).await?;
+    let photo_trip = trip_with_status(
+        &admin,
+        &photo_order,
+        &photo_vehicle,
+        &photo_driver,
+        TripStatus::Started,
+        None,
+    )
+    .await?;
+    let checkpoint = create!(TripCheckpoint::factory() {
+        trip: &photo_trip,
+        checkpoint_type: CheckpointType::Started,
+        occurred_at: at("2026-12-26T08:00:00+07:00"),
+        km_reading: Some(dec("1000")),
+    })
+    .await?;
+    create!(TripPhoto::factory() {
+        trip_checkpoint: &checkpoint,
+        photo_path: "trips/matrix-photo.jpg".to_owned(),
+    })
+    .await?;
+
+    let page = app
+        .halogen()
+        .index::<TripResource>()
+        .acting_as(&admin)
+        .await
+        .assert_halogen();
+
+    page.assert_record_action_visible::<ReassignTransportAction>(pending.id)
+        .assert_record_action_visible::<CancelRunningTrip>(pending.id)
+        .assert_record_action_visible::<CopyTransportInfoAction>(pending.id)
+        .assert_record_action_hidden::<DriverSwapAction>(pending.id)
+        .assert_record_action_hidden::<ReassignDriverAction>(pending.id)
+        .assert_record_action_hidden::<HandoverTrip>(pending.id)
+        .assert_record_action_hidden::<ResolveTripKmReport>(pending.id)
+        .assert_record_action_hidden::<DownloadTripPhotos>(pending.id);
+
+    for trip_id in [started.id, delivering.id] {
+        page.assert_record_action_visible::<DriverSwapAction>(trip_id)
+            .assert_record_action_visible::<HandoverTrip>(trip_id)
+            .assert_record_action_visible::<CancelRunningTrip>(trip_id)
+            .assert_record_action_visible::<CopyTransportInfoAction>(trip_id)
+            .assert_record_action_hidden::<ReassignTransportAction>(trip_id)
+            .assert_record_action_hidden::<ReassignDriverAction>(trip_id)
+            .assert_record_action_hidden::<ResolveTripKmReport>(trip_id)
+            .assert_record_action_hidden::<DownloadTripPhotos>(trip_id);
+    }
+
+    page.assert_record_action_visible::<CancelRunningTrip>(delivered.id)
+        .assert_record_action_visible::<CopyTransportInfoAction>(delivered.id)
+        .assert_record_action_hidden::<DriverSwapAction>(delivered.id)
+        .assert_record_action_hidden::<HandoverTrip>(delivered.id)
+        .assert_record_action_hidden::<ReassignTransportAction>(delivered.id)
+        .assert_record_action_hidden::<ReassignDriverAction>(delivered.id)
+        .assert_record_action_hidden::<ResolveTripKmReport>(delivered.id)
+        .assert_record_action_hidden::<DownloadTripPhotos>(delivered.id);
+
+    page.assert_record_action_visible::<ReassignDriverAction>(handover.id)
+        .assert_record_action_visible::<CancelRunningTrip>(handover.id)
+        .assert_record_action_visible::<CopyTransportInfoAction>(handover.id)
+        .assert_record_action_hidden::<DriverSwapAction>(handover.id)
+        .assert_record_action_hidden::<HandoverTrip>(handover.id)
+        .assert_record_action_hidden::<ReassignTransportAction>(handover.id)
+        .assert_record_action_hidden::<ResolveTripKmReport>(handover.id)
+        .assert_record_action_hidden::<DownloadTripPhotos>(handover.id);
+
+    for trip_id in [completed.id, cancelled.id] {
+        page.assert_record_action_hidden::<CancelRunningTrip>(trip_id)
+            .assert_record_action_hidden::<DriverSwapAction>(trip_id)
+            .assert_record_action_hidden::<HandoverTrip>(trip_id)
+            .assert_record_action_hidden::<ReassignTransportAction>(trip_id)
+            .assert_record_action_hidden::<ReassignDriverAction>(trip_id)
+            .assert_record_action_hidden::<ResolveTripKmReport>(trip_id)
+            .assert_record_action_hidden::<DownloadTripPhotos>(trip_id)
+            .assert_record_action_visible::<CopyTransportInfoAction>(trip_id);
+    }
+
+    page.assert_record_action_visible::<ResolveTripKmReport>(pending_report_trip.id)
+        .assert_record_action_hidden::<DownloadTripPhotos>(pending_report_trip.id);
+    page.assert_record_action_hidden::<ResolveTripKmReport>(resolved_report_trip.id);
+    page.assert_record_action_visible::<DownloadTripPhotos>(photo_trip.id);
+
+    Ok(())
 }

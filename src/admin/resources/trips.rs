@@ -626,12 +626,7 @@ impl halogen::Action<TripResource> for CancelRunningTrip {
             .requires_confirmation()
             .modal_heading("Huỷ chuyến")
             .modal_description("Nhập số km và lý do huỷ chuyến")
-            .visible_with(|trip| {
-                matches!(
-                    trip.status,
-                    TripStatus::Started | TripStatus::Delivering | TripStatus::Delivered | TripStatus::Handover
-                )
-            })
+            .visible_with(|trip| !matches!(trip.status, TripStatus::Completed | TripStatus::Cancelled))
             .schema((
                 TextInput::new(CancelRunningTripInput::KM).label("Km hủy").required(),
                 Textarea::new(CancelRunningTripInput::REASON)
@@ -691,6 +686,11 @@ impl halogen::Action<TripResource> for ResolveTripKmReport {
             .label("Xử lý báo sai km")
             .icon(Icon::Gauge)
             .color(Color::Warning)
+            .visible_with(|trip| {
+                trip.km_reports
+                    .iter()
+                    .any(|report| report.status == KmReportStatus::Pending)
+            })
             .schema((
                 TextInput::new(ResolveKmReportActionInput::REPORT_ID)
                     .label("Mã báo cáo")
@@ -921,6 +921,7 @@ impl halogen::Action<TripResource> for DownloadTripPhotos {
             .icon(Icon::Download)
             .color(Color::Primary)
             .downloads()
+            .visible_with(|trip| trip.checkpoints.iter().any(|checkpoint| !checkpoint.photos.is_empty()))
     }
 
     async fn authorize(user: &User, trip: &Trip) -> laravel::Result<Access> {
@@ -953,6 +954,14 @@ impl halogen::Action<TripResource> for CopyTransportInfoAction {
             .label("Copy thông tin xe+lái")
             .icon(Icon::Copy)
             .color(Color::Gray)
+            .visible_with(|trip| {
+                trip.driver_id.is_some()
+                    || trip
+                        .external_driver_name
+                        .as_deref()
+                        .is_some_and(|name| !name.is_empty())
+                    || trip.vehicle_id > 0
+            })
     }
 
     async fn authorize(user: &User, trip: &Trip) -> laravel::Result<Access> {
@@ -1247,12 +1256,12 @@ impl halogen::Action<TripResource> for EditTripAction {
             .label("Sửa chuyến")
             .icon(Icon::Pencil)
             .color(Color::Primary)
-            .modal_width(Width::FourExtraLarge)
+            .modal_width(Width::FiveExtraLarge)
             .modal_heading("Sửa chuyến")
             .modal_submit_action_label("Lưu thay đổi")
             .schema((Tabs::new()
                 .tab(
-                    Tab::new("Thông tin chuyến").columns(2).schema((
+                    Tab::new("Thông tin chuyến").icon(Icon::FileText).columns(4).schema((
                         Select::new(EditTripInput::VEHICLE_ID)
                             .label("Phương tiện")
                             .search_results_with(search_vehicles)
@@ -1379,7 +1388,7 @@ impl halogen::Action<TripResource> for DriverSwapAction {
             .color(Color::Warning)
             .modal_heading("Đảo lái")
             .modal_description("Chuyển chuyến cho tài xế mới kèm số km bàn giao")
-            .visible_with(|trip| trip.driver_id.is_some() && trip.status != TripStatus::Cancelled)
+            .visible_with(|trip| matches!(trip.status, TripStatus::Started | TripStatus::Delivering))
             .schema((
                 Hidden::new(DriverSwapInput::FROM_DRIVER_ID),
                 Select::new(DriverSwapInput::TO_DRIVER_ID)
@@ -1460,6 +1469,7 @@ impl halogen::Action<TripResource> for ReassignDriverAction {
             .color(Color::Warning)
             .modal_heading("Gán lại tài xế")
             .modal_description("Chọn tài xế mới, km bàn giao và tùy chọn tạo chuyến không hàng quay đầu")
+            .visible_with(|trip| trip.status == TripStatus::Handover)
             .schema((
                 Select::new(ReassignDriverActionInput::NEW_DRIVER_ID)
                     .label("Tài xế mới")
@@ -1546,6 +1556,7 @@ impl halogen::Action<TripResource> for ReassignTransportAction {
             .color(Color::Primary)
             .modal_heading("Gán lại xe & lái")
             .modal_description("Đổi phương tiện và lái xe cho chuyến chưa kết thúc")
+            .visible_with(|trip| trip.status == TripStatus::Pending)
             .schema((
                 Select::new(ReassignTransportActionInput::VEHICLE_ID)
                     .label("Phương tiện")
@@ -1882,6 +1893,10 @@ impl Widget for TripStatsOverviewWidget {
 #[halogen::resource(
     model = Trip,
     policy = TripPolicy,
+    simple,
+    without_create_page,
+    model_label = "Chuyến đi",
+    plural_model_label = "Chuyến đi",
     navigation_group = AdminNavGroup::Operations,
     navigation_icon = Icon::Map,
     navigation_label = "Chuyến đi",

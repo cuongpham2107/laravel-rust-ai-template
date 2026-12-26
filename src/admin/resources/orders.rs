@@ -248,7 +248,7 @@ impl halogen::Action<OrderResource> for DeleteDraftOrder {
             .icon(Icon::Delete)
             .color(Color::Danger)
             .requires_confirmation()
-            .visible_with(|order| order.trip.is_none() && order.cancelled_at.is_none())
+            .visible_with(|order| order.status() == OrderStatus::Draft)
     }
 
     async fn authorize(user: &User, order: &Order) -> laravel::Result<Access> {
@@ -374,84 +374,6 @@ impl CreateOrderInput {
 pub type CreateOrderHhhkInput = CreateOrderInput;
 pub type CreateOrderHnInput = CreateOrderInput;
 
-fn create_order_definition(
-    definition: ActionDefinition<(), CreateOrderInput>,
-) -> ActionDefinition<(), CreateOrderInput> {
-    definition
-        .modal_width(Width::FiveExtraLarge)
-        .modal_submit_action_label("Tạo và Gửi")
-        .schema((Tabs::new()
-            .tab(
-                Tab::new("Thông tin đơn hàng").icon(Icon::FileText).columns(2).schema((
-                    Select::new(CreateOrderInput::AREA_ID)
-                        .label("Khu vực")
-                        .search_results_with(search_areas)
-                        .option_label_with(label_area)
-                        .required(),
-                    Select::new(CreateOrderInput::CUSTOMER_ID)
-                        .label("Khách hàng")
-                        .search_results_with(search_customers)
-                        .option_label_with(label_customer)
-                        .required(),
-                    Select::new(CreateOrderInput::PICKUP_LOCATION_ID)
-                        .label("Điểm nhận hàng")
-                        .search_results_with(search_locations)
-                        .option_label_with(label_location)
-                        .required(),
-                    DateTimePicker::new(CreateOrderInput::PLANNED_LOADING_AT)
-                        .label("Thời gian dự kiến đóng hàng")
-                        .required(),
-                    Select::new(CreateOrderInput::DELIVERY_LOCATION_IDS)
-                        .label("Điểm giao hàng")
-                        .multiple()
-                        .search_results_with(search_locations)
-                        .option_label_with(label_location)
-                        .column_span_full()
-                        .required(),
-                    Select::new(CreateOrderInput::CARGO_TYPE)
-                        .label("Loại hàng")
-                        .options([("GCR", "Hàng thường (GCR)"), ("DGR", "Hàng nguy hiểm (DGR)")])
-                        .default("GCR"),
-                    TextInput::new(CreateOrderInput::CARGO_NAME)
-                        .label("Tên hàng hoá")
-                        .max_length(255),
-                    TextInput::new(CreateOrderInput::TOTAL_PACKAGES)
-                        .label("Số kiện")
-                        .integer(),
-                    TextInput::new(CreateOrderInput::TOTAL_WEIGHT)
-                        .label("Trọng lượng (tấn)")
-                        .numeric(),
-                    TextInput::new(CreateOrderInput::CHARGEABLE_WEIGHT)
-                        .label("Tải trọng tính cước")
-                        .numeric(),
-                    TextInput::new(CreateOrderInput::RATE_TYPE)
-                        .label("Loại hình tính cước")
-                        .max_length(255),
-                    TextInput::new(CreateOrderInput::PALLET_COUNT)
-                        .label("Số pallet")
-                        .integer(),
-                    Toggle::new(CreateOrderInput::IS_RETURN_LOAD)
-                        .label("Chuyến quay đầu")
-                        .default(false),
-                    Textarea::new(CreateOrderInput::NOTES)
-                        .label("Ghi chú")
-                        .column_span_full(),
-                )),
-            )
-            .tab(
-                Tab::new("Phân xe và lái xe").icon(Icon::Truck).columns(2).schema((
-                    Select::new(CreateOrderInput::VEHICLE_ID)
-                        .label("Phương tiện")
-                        .search_results_with(search_vehicles)
-                        .option_label_with(label_vehicle),
-                    Select::new(CreateOrderInput::DRIVER_ID)
-                        .label("Lái xe")
-                        .search_results_with(search_drivers)
-                        .option_label_with(label_driver),
-                )),
-            ),))
-}
-
 fn new_order_from_input(order_type: OrderType, input: &CreateOrderInput) -> NewOrder {
     NewOrder {
         order_type,
@@ -511,12 +433,70 @@ impl ResourceAction<OrderResource> for CreateOrderHhhkAction {
     type Input = CreateOrderHhhkInput;
 
     fn definition(definition: ActionDefinition<(), CreateOrderInput>) -> ActionDefinition<(), CreateOrderInput> {
-        create_order_definition(definition)
+        definition
             .label("Tạo đơn hàng không")
             .icon(Icon::Truck)
             .color(Color::Primary)
+            .modal_width(Width::FourExtraLarge)
             .modal_heading("Tạo đơn hàng không")
             .modal_description("Tạo đơn hàng không cho khách hàng HHHK")
+            .modal_submit_action_label("Tạo và Gửi")
+            .schema((Tabs::new()
+                .tab(
+                    Tab::new("Thông tin đơn hàng").icon(Icon::FileText).columns(3).schema((
+                        Select::new(CreateOrderInput::AREA_ID)
+                            .label("Khu vực")
+                            .search_results_with(search_areas)
+                            .option_label_with(label_area)
+                            .column_span_full()
+                            .required(),
+                        Select::new(CreateOrderInput::CUSTOMER_ID)
+                            .label("Khách hàng")
+                            .search_results_with(search_customers)
+                            .option_label_with(label_customer)
+                            .column_span_full()
+                            .required(),
+                        Select::new(CreateOrderInput::PICKUP_LOCATION_ID)
+                            .label("Điểm nhận hàng")
+                            .search_results_with(search_locations)
+                            .option_label_with(label_location)
+                            .required(),
+                        DateTimePicker::new(CreateOrderInput::PLANNED_LOADING_AT)
+                            .label("Thời gian dự kiến đóng hàng")
+                            .required(),
+                        Toggle::new(CreateOrderInput::IS_RETURN_LOAD)
+                            .label("Chuyến quay đầu")
+                            .default(false),
+                        Select::new(CreateOrderInput::DELIVERY_LOCATION_IDS)
+                            .label("Điểm giao hàng")
+                            .multiple()
+                            .search_results_with(search_locations)
+                            .option_label_with(label_location)
+                            .column_span_full()
+                            .required(),
+                        TextInput::new(CreateOrderInput::TOTAL_PACKAGES)
+                            .label("Số kiện")
+                            .integer(),
+                        TextInput::new(CreateOrderInput::TOTAL_WEIGHT)
+                            .label("Trọng lượng (tấn)")
+                            .numeric(),
+                        Textarea::new(CreateOrderInput::NOTES)
+                            .label("Ghi chú")
+                            .column_span_full(),
+                    )),
+                )
+                .tab(
+                    Tab::new("Phân xe và lái xe").icon(Icon::Truck).columns(2).schema((
+                        Select::new(CreateOrderInput::VEHICLE_ID)
+                            .label("Phương tiện")
+                            .search_results_with(search_vehicles)
+                            .option_label_with(label_vehicle),
+                        Select::new(CreateOrderInput::DRIVER_ID)
+                            .label("Lái xe")
+                            .search_results_with(search_drivers)
+                            .option_label_with(label_driver),
+                    )),
+                ),))
     }
 
     async fn authorize(user: &User) -> laravel::Result<Access> {
@@ -539,12 +519,98 @@ impl ResourceAction<OrderResource> for CreateOrderHnAction {
     type Input = CreateOrderHnInput;
 
     fn definition(definition: ActionDefinition<(), CreateOrderInput>) -> ActionDefinition<(), CreateOrderInput> {
-        create_order_definition(definition)
+        definition
             .label("Tạo đơn hàng ngoài")
             .icon(Icon::Upload)
             .color(Color::Success)
+            .modal_width(Width::FiveExtraLarge)
             .modal_heading("Tạo đơn hàng ngoài")
             .modal_description("Tạo đơn hàng ngoài cho khách hàng")
+            .modal_submit_action_label("Tạo và Gửi")
+            .schema((Tabs::new()
+                .tab(
+                    Tab::new("Thông tin đơn hàng").icon(Icon::FileText).columns(4).schema((
+                        Select::new(CreateOrderInput::AREA_ID)
+                            .label("Khu vực")
+                            .search_results_with(search_areas)
+                            .option_label_with(label_area)
+                            .column_span_full()
+                            .required(),
+                        Select::new(CreateOrderInput::CUSTOMER_ID)
+                            .label("Khách hàng")
+                            .search_results_with(search_customers)
+                            .option_label_with(label_customer)
+                            .column_span_full()
+                            .required(),
+                        Select::new(CreateOrderInput::CARGO_TYPE)
+                            .label("Loại hàng")
+                            .options([("GCR", "Hàng thường (GCR)"), ("DGR", "Hàng nguy hiểm (DGR)")])
+                            .default("GCR")
+                            .column_span_full(),
+                        Select::new(CreateOrderInput::PICKUP_LOCATION_ID)
+                            .label("Điểm nhận hàng")
+                            .search_results_with(search_locations)
+                            .option_label_with(label_location)
+                            .column_span(2)
+                            .required(),
+                        DateTimePicker::new(CreateOrderInput::PLANNED_LOADING_AT)
+                            .label("Thời gian dự kiến đóng hàng")
+                            .required(),
+                        Toggle::new(CreateOrderInput::IS_RETURN_LOAD)
+                            .label("Chuyến quay đầu")
+                            .default(false),
+                        Select::new(CreateOrderInput::DELIVERY_LOCATION_IDS)
+                            .label("Điểm giao hàng")
+                            .multiple()
+                            .search_results_with(search_locations)
+                            .option_label_with(label_location)
+                            .column_span_full()
+                            .required(),
+                        TextInput::new(CreateOrderInput::CARGO_NAME)
+                            .label("Tên hàng hoá")
+                            .max_length(255),
+                        TextInput::new(CreateOrderInput::TOTAL_PACKAGES)
+                            .label("Số kiện")
+                            .integer(),
+                        TextInput::new(CreateOrderInput::TOTAL_WEIGHT)
+                            .label("Trọng lượng (tấn)")
+                            .numeric(),
+                        Select::new(CreateOrderInput::CHARGEABLE_WEIGHT)
+                            .label("Tải trọng tính cước")
+                            .options([
+                                ("1.25", "1.25"),
+                                ("1.5", "1.5"),
+                                ("2.5", "2.5"),
+                                ("3.5", "3.5"),
+                                ("5", "5"),
+                                ("7", "7"),
+                                ("8", "8"),
+                                ("10", "10"),
+                                ("14", "14"),
+                            ]),
+                        TextInput::new(CreateOrderInput::RATE_TYPE)
+                            .label("Loại hình tính cước")
+                            .max_length(255),
+                        TextInput::new(CreateOrderInput::PALLET_COUNT)
+                            .label("Số pallet")
+                            .integer(),
+                        Textarea::new(CreateOrderInput::NOTES)
+                            .label("Ghi chú")
+                            .column_span_full(),
+                    )),
+                )
+                .tab(
+                    Tab::new("Phân xe và lái xe").icon(Icon::Truck).columns(2).schema((
+                        Select::new(CreateOrderInput::VEHICLE_ID)
+                            .label("Phương tiện")
+                            .search_results_with(search_vehicles)
+                            .option_label_with(label_vehicle),
+                        Select::new(CreateOrderInput::DRIVER_ID)
+                            .label("Lái xe")
+                            .search_results_with(search_drivers)
+                            .option_label_with(label_driver),
+                    )),
+                ),))
     }
 
     async fn authorize(user: &User) -> laravel::Result<Access> {
@@ -746,7 +812,7 @@ impl halogen::Action<OrderResource> for AssignTransportAction {
             .modal_heading("Gán lái, xe")
             .modal_description("Gán phương tiện và lái xe cho đơn hàng")
             .modal_submit_action_label("Gán và Gửi")
-            .visible_with(|order| order.cancelled_at.is_none() && order.trip.is_none())
+            .visible_with(|order| order.status() == OrderStatus::Draft)
             .schema((
                 Select::new(AssignTransportInput::VEHICLE_ID)
                     .label("Phương tiện")
@@ -875,7 +941,7 @@ impl halogen::Action<OrderResource> for CancelOrderAction {
             .modal_heading("Huỷ đơn hàng")
             .modal_description("Nhập lý do trước khi huỷ đơn hàng")
             .modal_submit_action_label("Huỷ chuyến")
-            .visible_with(|order| order.cancelled_at.is_none() && order.status() != OrderStatus::Completed)
+            .visible_with(|order| !matches!(order.status(), OrderStatus::Completed | OrderStatus::Cancelled))
             .schema((Textarea::new(CancelOrderInput::REASON).label("Lý do huỷ").required(),))
     }
 
@@ -903,7 +969,7 @@ impl halogen::Action<OrderResource> for CreateReturnTripAction {
             .requires_confirmation()
             .modal_heading("Xác nhận tạo chuyến quay đầu")
             .modal_description("Tạo đơn mới với điểm đi/đến đảo ngược, đánh dấu là chuyến quay đầu.")
-            .visible_with(|order| order.cancelled_at.is_none() && !order.is_return_load)
+            .visible_with(|order| order.status() == OrderStatus::Completed && !order.is_return_load)
     }
 
     async fn authorize(user: &User, _order: &Order) -> laravel::Result<Access> {
@@ -1427,6 +1493,10 @@ impl Widget for OrderStatsOverviewWidget {
 #[halogen::resource(
     model = Order,
     policy = OrderPolicy,
+    simple,
+    without_create_page,
+    model_label = "Đơn hàng",
+    plural_model_label = "Đơn hàng",
     navigation_group = AdminNavGroup::Operations,
     navigation_icon = Icon::FileText,
     navigation_label = "Đơn hàng",
