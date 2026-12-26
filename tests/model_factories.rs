@@ -1,13 +1,14 @@
 use app::models::{
-    Area, CargoType, CheckpointType, Customer, CustomerLocation, Document, DocumentType, Driver, DriverShift,
-    FeeCalcMethod, FeeRate, FeeRatePlace, FeeType, FreightRate, FreightRateTier, GeoCheckStatus, GeofenceType,
-    HandoverReason, KmReportStatus, LicenseClass, Location, LocationMatchMode, LocationType, MaintenanceJobType,
-    MaintenancePriority, MaintenanceStatus, Order, OrderType, OvertimeRegistration, OvertimeStatus, Permission,
-    PersonalAccessToken, PositionSource, PricingMethod, Role, RouteStop, RouteTravelTime, SettlementItemKind,
-    ShiftType, ShiftVehicle, StopKind, Trip, TripCharge, TripChargeFee, TripChargeNote, TripChargeWait, TripCheckpoint,
-    TripKind, TripKmReport, TripLeg, TripPhoto, TripSettlement, TripSettlementItem, TripStatus, User, Vehicle,
-    VehicleAvailability, VehicleGpsLog, VehicleKmCycle, VehicleMaintenanceJob, VehicleOwner, VehicleOwnership,
-    VehiclePosition, VehicleType, WaitingFeeRate, WaitingFeeTier, WaitingMode, WaitingStops, WorkShift, Zone,
+    ActivityLog, Area, CargoType, CheckpointType, Customer, CustomerLocation, Document, DocumentType, Driver,
+    DriverShift, FeeCalcMethod, FeeRate, FeeRatePlace, FeeType, FreightRate, FreightRateTier, GeoCheckStatus,
+    GeofenceType, HandoverReason, KmReportStatus, LicenseClass, Location, LocationMatchMode, LocationType,
+    MaintenanceJobType, MaintenancePriority, MaintenanceStatus, Notification, Order, OrderType, OvertimeRegistration,
+    OvertimeStatus, Permission, PersonalAccessToken, PositionSource, PricingMethod, Role, RouteStop, RouteTravelTime,
+    SettlementItemKind, ShiftType, ShiftVehicle, StopKind, Trip, TripCharge, TripChargeFee, TripChargeNote,
+    TripChargeWait, TripCheckpoint, TripKind, TripKmReport, TripLeg, TripPhoto, TripSettlement, TripSettlementItem,
+    TripStatus, User, Vehicle, VehicleAvailability, VehicleGpsLog, VehicleKmCycle, VehicleMaintenanceJob, VehicleOwner,
+    VehicleOwnership, VehiclePosition, VehicleType, WaitingFeeRate, WaitingFeeTier, WaitingMode, WaitingStops,
+    WorkShift, Zone,
 };
 use laravel::Application;
 use laravel::db;
@@ -51,6 +52,7 @@ macro_rules! save_every_value {
 #[laravel::test]
 async fn every_table_has_a_factory_and_loads_its_relationships(_app: Application) -> laravel::Result<()> {
     make_and_load! {
+        ActivityLog { actor }
         Area { zones }
         Customer { customer_locations }
         CustomerLocation { customer, location }
@@ -63,6 +65,7 @@ async fn every_table_has_a_factory_and_loads_its_relationships(_app: Application
         FreightRate { customer, origin_zone, destination_zone, tiers }
         FreightRateTier { freight_rate }
         Location { zone }
+        Notification { user }
         Order { area, customer, creator, trip, stops }
         OvertimeRegistration { driver, confirmer }
         Permission { }

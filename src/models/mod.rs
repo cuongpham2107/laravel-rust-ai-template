@@ -1,3 +1,4 @@
+mod activity_log;
 mod area;
 mod customer;
 mod customer_location;
@@ -10,6 +11,7 @@ mod fee_type;
 mod freight_rate;
 mod freight_rate_tier;
 mod location;
+mod notification;
 mod order;
 mod overtime_registration;
 mod permission;
@@ -40,6 +42,7 @@ mod waiting_fee_rate;
 mod waiting_fee_tier;
 mod zone;
 
+pub use activity_log::{ActivityLog, ActivityLogFactory};
 pub use area::{Area, AreaFactory, AreaPolicy};
 pub use customer::{Customer, CustomerFactory, CustomerPolicy};
 pub use customer_location::{CustomerLocation, CustomerLocationFactory};
@@ -52,6 +55,7 @@ pub use fee_type::{FeeType, FeeTypeFactory, FeeTypePolicy};
 pub use freight_rate::{FreightRate, FreightRateFactory, FreightRatePolicy, PricingMethod};
 pub use freight_rate_tier::{FreightRateTier, FreightRateTierFactory};
 pub use location::{GeofenceType, Location, LocationFactory, LocationPolicy, LocationType};
+pub use notification::{Notification, NotificationFactory};
 pub use order::{CargoType, Order, OrderFactory, OrderPolicy, OrderStatus, OrderType};
 pub use overtime_registration::{
     OvertimeRegistration, OvertimeRegistrationFactory, OvertimeRegistrationPolicy, OvertimeStatus,

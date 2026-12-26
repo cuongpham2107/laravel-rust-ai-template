@@ -10,6 +10,7 @@ use crate::models::{
     Customer, FeeType, Location, Order, RouteStop, SettlementItemKind, StopKind, Trip, TripCharge, TripChargeFee,
     TripChargeWait, TripSettlement, TripSettlementItem, User, Vehicle, VehicleType, WaitingFeeRate, WaitingMode, Zone,
 };
+use crate::services::activity_log::{self, ActivityEntry};
 
 const VIETNAM_TZ: &str = "Asia/Ho_Chi_Minh";
 
@@ -194,8 +195,32 @@ pub async fn void(settlement_id: u64, reason: String, actor: &User) -> laravel::
         update!(settlement {
             voided_at: laravel::now().timestamp(),
             voided_by: actor_id,
-            void_reason: reason_text,
+            void_reason: reason_text.clone(),
         })
+        .await?;
+
+        let order_code = match Trip::find(settlement.trip_id).await? {
+            Some(trip) => match trip.order_id {
+                Some(order_id) => Order::find(order_id).await?.map(|order| order.order_code),
+                None => None,
+            },
+            None => None,
+        };
+
+        Box::pin(activity_log::record(ActivityEntry {
+            actor_id: Some(actor_id),
+            subject_type: "trip_settlement".to_owned(),
+            subject_id: settlement.id,
+            event: "voided".to_owned(),
+            description: format!("Hủy bản chốt chuyến {}", settlement.trip_id),
+            properties: serde_json::json!({
+                "trip_id": settlement.trip_id,
+                "order_code": order_code,
+                "attributes": {
+                    "void_reason": reason_text,
+                },
+            }),
+        }))
         .await?;
 
         Ok(settlement)

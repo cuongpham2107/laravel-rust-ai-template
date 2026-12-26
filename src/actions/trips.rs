@@ -3,6 +3,7 @@ use laravel::errors::Status;
 use laravel::model::ModelNotFound;
 use laravel::time::Timestamp;
 
+use crate::actions::maintenance;
 use crate::jobs::charges::CalculateTripCharge;
 use crate::models::{Trip, TripKind, TripStatus};
 
@@ -68,6 +69,10 @@ pub async fn change_status(trip_id: u64, to: TripStatus, at: Timestamp) -> larav
                 return Err(TripStatusError::AlreadyRunning.into());
             }
             return Err(error);
+        }
+
+        if trip.kind == TripKind::Maintenance && trip.maintenance_job_id.is_some() {
+            Box::pin(maintenance::sync_from_trip_status(&trip)).await?;
         }
 
         if to == TripStatus::Delivered && was_first_delivery && trip.kind == TripKind::Cargo {
