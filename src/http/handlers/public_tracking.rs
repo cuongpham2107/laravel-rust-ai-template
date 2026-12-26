@@ -46,7 +46,10 @@ async fn vehicle_map(vehicle: &Vehicle) -> laravel::Result<PublicTripMap> {
 
 pub async fn show_trip(trip: Trip) -> laravel::Result<Page> {
     let map = build_trip_map(trip.id).await?;
-    let poll_url = sign_tracking_url(&format!("/theo-doi/{}/vi-tri", trip.id), laravel::now().plus(24.hours()));
+    let poll_url = sign_tracking_url(
+        &format!("/theo-doi/{}/vi-tri", trip.id),
+        laravel::now().plus(24.hours()),
+    );
 
     Ok(inertia::render(
         "Public/TripTracking",

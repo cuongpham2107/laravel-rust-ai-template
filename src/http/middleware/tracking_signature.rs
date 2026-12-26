@@ -17,18 +17,20 @@ pub async fn validate_tracking_signature(request: Request, next: Next) -> larave
         .query::<TrackingSignatureQuery>()
         .await
         .map_err(|_| laravel::abort(403))?;
-    let Some(expires) = query.expires else {
-        return Err(laravel::abort(403));
-    };
     let Some(signature) = query.signature.as_deref() else {
         return Err(laravel::abort(403));
     };
 
     let path = request.path();
     let now = laravel::now().timestamp();
-    let valid = match query.user_id.or(query.user) {
-        Some(user_id) => verify_export_signature(path, expires, user_id, signature, now),
-        None => verify_tracking_signature(path, expires, signature, now),
+    let valid = match (query.expires, query.user_id.or(query.user)) {
+        (Some(expires), Some(user_id)) => verify_export_signature(path, expires, user_id, signature, now),
+        (Some(expires), None) => {
+            verify_tracking_signature(path, expires, signature, now)
+                || request.validate_signature(&["zarsrc".to_owned()]).is_ok()
+        }
+        (None, None) => request.validate_signature(&["zarsrc".to_owned()]).is_ok(),
+        (None, Some(_)) => false,
     };
     if !valid {
         return Err(laravel::abort(403));
