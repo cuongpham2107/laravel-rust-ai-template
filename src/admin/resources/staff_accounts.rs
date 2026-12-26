@@ -1,14 +1,16 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use halogen::form::{
-    Change, Check, CheckboxList, Form, Offer, Operation, Read, RelatedOption, RelatedOptions, RelatedValue, Save,
-    TextInput, Toggle,
+    Change, Check, CheckboxList, Form, FormData, Offer, Operation, Read, RelatedOption, RelatedOptions, RelatedValue,
+    Save, TextInput, Toggle,
 };
 use halogen::table::{Table, TextColumn, ToggleColumn};
 use halogen::{Notification, Status};
 use laravel::db::{self, Builder, col};
+use laravel::validation::InvalidInput;
+use serde_json::Value;
 
-use crate::actions::roles;
+use crate::actions::{auth, roles};
 use crate::admin::AdminNavGroup;
 use crate::models::{Role, User, UserPolicy};
 
@@ -16,6 +18,92 @@ use crate::models::{Role, User, UserPolicy};
 struct UserRoleRow {
     user_id: i64,
     role_id: i64,
+}
+
+#[derive(db::FromRow)]
+struct RoleLookupRow {
+    name: String,
+}
+
+fn normalize_phone_json(value: Value) -> Value {
+    match value {
+        Value::String(raw) => {
+            let trimmed = raw.trim();
+            if trimmed.is_empty() {
+                Value::Null
+            } else if trimmed
+                .chars()
+                .all(|ch| ch.is_ascii_digit() || matches!(ch, '+' | ' ' | '-' | '.' | '(' | ')'))
+            {
+                let normalized = auth::normalize_phone(trimmed);
+                if normalized.is_empty() {
+                    Value::Null
+                } else {
+                    Value::String(normalized)
+                }
+            } else {
+                Value::String(trimmed.to_owned())
+            }
+        }
+        other => other,
+    }
+}
+
+async fn ensure_unique_staff_fields(data: &FormData<User>, ignore_id: Option<u64>) -> laravel::Result<()> {
+    let ignore_i64 = ignore_id.map(i64::try_from).transpose()?;
+    let mut errors = InvalidInput::new();
+
+    if let Some(email) = data.get(User::email) {
+        let taken: Option<bool> = db::query!(
+            "SELECT EXISTS (
+                SELECT 1 FROM users
+                WHERE lower(email) = lower({email})
+                  AND ({ignore_i64}::bigint IS NULL OR id <> {ignore_i64})
+            )"
+        )
+        .scalar()
+        .await?;
+        if taken == Some(true) {
+            errors = errors.with("email", "Email này đã được sử dụng.");
+        }
+    }
+
+    if let Some(Some(employee_code)) = data.get(User::employee_code) {
+        let taken: Option<bool> = db::query!(
+            "SELECT EXISTS (
+                SELECT 1 FROM users
+                WHERE employee_code IS NOT NULL
+                  AND lower(employee_code) = lower({employee_code})
+                  AND ({ignore_i64}::bigint IS NULL OR id <> {ignore_i64})
+            )"
+        )
+        .scalar()
+        .await?;
+        if taken == Some(true) {
+            errors = errors.with("employee_code", "Mã nhân viên này đã được sử dụng.");
+        }
+    }
+
+    if let Some(Some(phone)) = data.get(User::phone) {
+        let taken: Option<bool> = db::query!(
+            "SELECT EXISTS (
+                SELECT 1 FROM users
+                WHERE phone = {phone}
+                  AND ({ignore_i64}::bigint IS NULL OR id <> {ignore_i64})
+            )"
+        )
+        .scalar()
+        .await?;
+        if taken == Some(true) {
+            errors = errors.with("phone", "Số điện thoại này đã được sử dụng.");
+        }
+    }
+
+    if !errors.is_empty() {
+        return Err(errors.into());
+    }
+
+    Ok(())
 }
 
 pub struct StaffRoles;
@@ -71,13 +159,40 @@ impl RelatedValue<User> for StaffRoles {
     }
 
     async fn check(&self, _record: Option<&User>, value: &Self::Value, check: &Check<'_>) -> laravel::Result<()> {
+        let mut parsed = BTreeSet::new();
         for raw in value {
-            if raw.parse::<u64>().is_err() {
-                return Err(laravel::validation::InvalidInput::new()
+            let Ok(id) = raw.parse::<u64>() else {
+                return Err(InvalidInput::new()
                     .with(check.field(), "Mã vai trò không hợp lệ.")
+                    .into());
+            };
+            let Ok(id_i64) = i64::try_from(id) else {
+                return Err(InvalidInput::new()
+                    .with(check.field(), "Mã vai trò không hợp lệ.")
+                    .into());
+            };
+            parsed.insert(id_i64);
+        }
+
+        if !parsed.is_empty() {
+            let ids: Vec<i64> = parsed.iter().copied().collect();
+            let found: Vec<RoleLookupRow> = db::table("roles")
+                .select(["name"])
+                .filter(col("id").is_in(ids))
+                .get()
+                .await?;
+            if found.len() != parsed.len() {
+                return Err(InvalidInput::new()
+                    .with(check.field(), "Vai trò được chọn không tồn tại.")
+                    .into());
+            }
+            if found.iter().any(|role| role.name == "driver") {
+                return Err(InvalidInput::new()
+                    .with(check.field(), "Không thể gán vai trò lái xe cho tài khoản nhân viên.")
                     .into());
             }
         }
+
         Ok(())
     }
 
@@ -119,8 +234,13 @@ impl halogen::ResourceHooks for StaffAccountResource {
                 .unique(),
             TextInput::new(User::employee_code)
                 .label("Mã nhân viên")
-                .max_length(255),
-            TextInput::new(User::phone).label("Số điện thoại").max_length(255),
+                .max_length(255)
+                .unique(),
+            TextInput::new(User::phone)
+                .label("Số điện thoại")
+                .max_length(255)
+                .dehydrate_state_with(normalize_phone_json)
+                .unique(),
             TextInput::new(User::password)
                 .password()
                 .revealable()
@@ -139,6 +259,19 @@ impl halogen::ResourceHooks for StaffAccountResource {
             TextColumn::new(User::phone).label("Số điện thoại").searchable(),
             ToggleColumn::new(User::is_active).label("Hoạt động"),
         ))
+    }
+
+    async fn mutate_before_create(data: &mut FormData<User>, _input: &(), _user: &User) -> laravel::Result<()> {
+        ensure_unique_staff_fields(data, None).await
+    }
+
+    async fn mutate_before_save(
+        data: &mut FormData<User>,
+        record: &User,
+        _input: &(),
+        _user: &User,
+    ) -> laravel::Result<()> {
+        ensure_unique_staff_fields(data, Some(record.id)).await
     }
 
     async fn after_create(_record: &User, _input: &(), _user: &User) -> laravel::Result<()> {

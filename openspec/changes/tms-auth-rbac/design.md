@@ -33,7 +33,7 @@ Lý do làm xem ở [proposal.md](proposal.md). Các quy tắc nằm ở hai đ�
 
 - Đăng ký `HalogenServiceProvider::<halogen_react::React>::new()` trong `src/app.rs` với đường dẫn gốc `/admin`, middleware `web` + `auth` + `EnsurePanelAccess` (chặn `is_active == false` hoặc vai trò `driver`).
 - Đặt mỗi `#[policy]` cạnh model tương ứng trong `src/models/<model>.rs` đúng quy ước `AGENTS.md` và `STYLE.md`, dùng helper chung `user.has_permission("...")` / `user.has_role("...")` ở `src/models/user.rs`.
-- Đăng nhập dùng `auth.attempt(...).throttle(Limit::per_minute(5))` của framework sau khi giải mã định danh (`email` / `phone` / `employee_code` không phân biệt hoa/thường).
+- Đăng nhập dùng `rate_limit::check`/`hit`/`clear` (`Limit::per_minute(5)` theo cặp định danh+IP và theo IP) kết hợp giải mã định danh qua `auth::resolve_active_user` (`email` / `phone` chuẩn hóa `84→0` / `employee_code` không phân biệt hoa/thường), kiểm tra `hash::check`, kiểm tra `can_access_admin_panel()` và đăng nhập phiên bằng `auth.login(&user).remember(...)`.
 
 ### D3. Đồng thời và gọi dịch vụ ngoài
 

@@ -39,6 +39,12 @@ pub async fn sync_permissions(role_id: u64, permission_ids: &[u64]) -> laravel::
 /// Kiểm tra quyền `RolePolicy::update` của `actor` rồi đồng bộ quyền cho vai trò.
 pub async fn sync_permissions_for_actor(actor: &User, role_id: u64, permission_ids: &[u64]) -> laravel::Result<Role> {
     let role = Role::find_or_fail(role_id).await?;
+    if actor.has_role(&role.name).await? && !actor.has_role("super_admin").await? {
+        return Err(laravel::abort_with(
+            403,
+            "Bạn không thể tự chỉnh sửa quyền của vai trò mình đang nắm giữ.",
+        ));
+    }
     actor.authorize(RolePolicy::update, &role).await?;
 
     sync_permissions(role_id, permission_ids).await

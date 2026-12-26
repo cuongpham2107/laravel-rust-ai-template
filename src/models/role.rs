@@ -29,7 +29,11 @@ impl RolePolicy {
         user.has_permission("Create:Role").await
     }
 
-    pub async fn update(user: &User, _role: &Role) -> laravel::Result<bool> {
+    pub async fn update(user: &User, role: &Role) -> laravel::Result<bool> {
+        if user.has_role(&role.name).await? && !user.has_role("super_admin").await? {
+            return Ok(false);
+        }
+
         user.has_permission("Update:Role").await
     }
 

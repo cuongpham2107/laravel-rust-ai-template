@@ -480,3 +480,94 @@ async fn out_of_range_record_ids_return_404_instead_of_500(app: Application) -> 
 
     Ok(())
 }
+
+#[laravel::test]
+async fn staff_phone_normalizes_and_duplicate_or_invalid_relations_return_422(app: Application) -> laravel::Result<()> {
+    seeders::roles().await?;
+
+    let super_admin = create!(User::factory() { is_active: true }).await?;
+    assign_role(&super_admin, "super_admin").await?;
+
+    let dispatcher_role = Role::query()
+        .filter(Role::name.eq("Nhân viên điều phối"))
+        .first_or_fail()
+        .await?;
+    let driver_role = Role::query().filter(Role::name.eq("driver")).first_or_fail().await?;
+
+    app.halogen()
+        .store_raw::<StaffAccountResource>(json!({
+            "name": "Nhân viên chuẩn hóa",
+            "email": "NormStaff@tms.local",
+            "employee_code": "NV777",
+            "phone": "84911223344",
+            "is_active": true,
+            "password": "Staff@123456",
+            "roles": [dispatcher_role.id.to_string()],
+        }))
+        .acting_as(&super_admin)
+        .follow_redirects()
+        .await
+        .assert_halogen()
+        .assert_notified(Status::Success, "Đã tạo tài khoản nhân viên");
+
+    let saved = User::query()
+        .filter(User::email.eq("NormStaff@tms.local"))
+        .first_or_fail()
+        .await?;
+    assert_eq!(saved.phone.as_deref(), Some("0911223344"));
+
+    app.halogen()
+        .store_raw::<StaffAccountResource>(json!({
+            "name": "Trùng SĐT",
+            "email": "unique1@tms.local",
+            "employee_code": "NV778",
+            "phone": "0911223344",
+            "is_active": true,
+            "password": "Staff@123456",
+            "roles": [dispatcher_role.id.to_string()],
+        }))
+        .acting_as(&super_admin)
+        .await
+        .assert_invalid(&["phone"]);
+
+    app.halogen()
+        .store_raw::<StaffAccountResource>(json!({
+            "name": "Trùng email & mã NV",
+            "email": "normstaff@tms.local",
+            "employee_code": "nv777",
+            "phone": "0911223399",
+            "is_active": true,
+            "password": "Staff@123456",
+            "roles": [dispatcher_role.id.to_string()],
+        }))
+        .acting_as(&super_admin)
+        .await
+        .assert_invalid(&["email", "employee_code"]);
+
+    for bad_role in ["999999", &u64::MAX.to_string(), &driver_role.id.to_string()] {
+        app.halogen()
+            .store_raw::<StaffAccountResource>(json!({
+                "name": "Sai vai trò",
+                "email": "badrole@tms.local",
+                "is_active": true,
+                "password": "Staff@123456",
+                "roles": [bad_role],
+            }))
+            .acting_as(&super_admin)
+            .await
+            .assert_invalid(&["roles"]);
+    }
+
+    for bad_perm in ["999999", &u64::MAX.to_string()] {
+        app.halogen()
+            .store_raw::<RoleResource>(json!({
+                "name": "Vai trò sai quyền",
+                "permissions": [bad_perm],
+            }))
+            .acting_as(&super_admin)
+            .await
+            .assert_invalid(&["permissions"]);
+    }
+
+    Ok(())
+}

@@ -126,6 +126,22 @@ async fn dispatch_manager_cannot_elevate_own_role_permissions(app: Application) 
         .unwrap_or(0);
     assert_eq!(before_count, after_count);
 
+    let deputy = create!(User::factory() { is_active: true }).await?;
+    assign_role_by_name(&deputy, "Phó TP Vận Tải").await?;
+    let deputy_role = Role::query()
+        .filter(Role::name.eq("Phó TP Vận Tải"))
+        .first_or_fail()
+        .await?;
+    let dispatcher_role = Role::query()
+        .filter(Role::name.eq("Nhân viên điều phối"))
+        .first_or_fail()
+        .await?;
+
+    assert!(!deputy.can(RolePolicy::update, &deputy_role).await?);
+    assert!(deputy.can(RolePolicy::update, &dispatcher_role).await?);
+    let self_edit = roles::sync_permissions_for_actor(&deputy, deputy_role.id, &all_perms).await;
+    assert_eq!(self_edit.unwrap_err().status(), StatusCode::FORBIDDEN);
+
     Ok(())
 }
 

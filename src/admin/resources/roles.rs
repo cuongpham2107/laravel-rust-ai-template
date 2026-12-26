@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use halogen::form::{
     Change, Check, CheckboxList, Form, Offer, Read, RelatedOption, RelatedOptions, RelatedValue, Save, TextInput,
@@ -6,6 +6,7 @@ use halogen::form::{
 use halogen::table::{Table, TextColumn};
 use halogen::{Notification, Status};
 use laravel::db::{self, col};
+use laravel::validation::InvalidInput;
 
 use crate::actions::roles;
 use crate::admin::AdminNavGroup;
@@ -18,36 +19,6 @@ struct RolePermissionRow {
 }
 
 pub struct RolePermissions;
-
-impl RolePermissions {
-    fn group_heading(group_name: &str) -> &str {
-        match group_name {
-            "Area" => "Khu vực",
-            "Customer" => "Khách hàng",
-            "Document" => "Giấy tờ",
-            "Driver" => "Tài xế",
-            "DriverShift" => "Ca trực lái xe",
-            "FeeRate" => "Biểu phí phát sinh",
-            "FeeType" => "Loại phí",
-            "FreightRate" => "Bảng giá cước",
-            "Location" => "Địa điểm",
-            "Order" => "Đơn hàng",
-            "OvertimeRegistration" => "Đăng ký tăng ca",
-            "Role" => "Vai trò",
-            "RouteTravelTime" => "Thời gian định mức",
-            "Trip" => "Chuyến xe",
-            "TripCharge" => "Phụ phí chuyến",
-            "TripKmReport" => "Báo cáo Km",
-            "TripSettlement" => "Thanh toán chuyến",
-            "User" => "Tài khoản nhân viên",
-            "Vehicle" => "Xe tải",
-            "VehicleMaintenanceJob" => "Bảo dưỡng xe",
-            "WaitingFeeRate" => "Biểu phí chờ",
-            "Zone" => "Vùng tính giá",
-            other => other,
-        }
-    }
-}
 
 impl RelatedValue<Role> for RolePermissions {
     type Value = Vec<String>;
@@ -112,10 +83,7 @@ impl RelatedValue<Role> for RolePermissions {
                 option = option.disabled();
             }
 
-            grouped
-                .entry(Self::group_heading(&permission.group_name).to_owned())
-                .or_default()
-                .push(option);
+            grouped.entry(permission.group_name).or_default().push(option);
         }
 
         let mut options = RelatedOptions::new();
@@ -127,12 +95,33 @@ impl RelatedValue<Role> for RolePermissions {
     }
 
     async fn check(&self, record: Option<&Role>, value: &Self::Value, check: &Check<'_>) -> laravel::Result<()> {
-        let mut parsed = Vec::with_capacity(value.len());
+        let mut parsed = BTreeSet::new();
         for raw in value {
-            let id = raw.parse::<u64>().map_err(|_| {
-                laravel::validation::InvalidInput::new().with(check.field(), "Mã quyền hạn không hợp lệ.")
-            })?;
-            parsed.push(id);
+            let Ok(id) = raw.parse::<u64>() else {
+                return Err(InvalidInput::new()
+                    .with(check.field(), "Mã quyền hạn không hợp lệ.")
+                    .into());
+            };
+            let Ok(id_i64) = i64::try_from(id) else {
+                return Err(InvalidInput::new()
+                    .with(check.field(), "Mã quyền hạn không hợp lệ.")
+                    .into());
+            };
+            parsed.insert(id_i64);
+        }
+
+        if !parsed.is_empty() {
+            let ids: Vec<i64> = parsed.iter().copied().collect();
+            let existing: Vec<(i64,)> = db::table("permissions")
+                .select(["id"])
+                .filter(col("id").is_in(ids))
+                .get()
+                .await?;
+            if existing.len() != parsed.len() {
+                return Err(InvalidInput::new()
+                    .with(check.field(), "Quyền hạn được chọn không tồn tại.")
+                    .into());
+            }
         }
 
         if let Some(actor) = check.user::<User>()
@@ -146,7 +135,6 @@ impl RelatedValue<Role> for RolePermissions {
             ));
         }
 
-        let _ = parsed;
         Ok(())
     }
 
