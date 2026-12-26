@@ -26,13 +26,16 @@ struct Accumulator {
     trip_ids: BTreeMap<u64, bool>,
 }
 
-/// Tổng hợp km theo lái xe trong khoảng ngày `[from, to]` giờ Việt Nam, cộng từ `trip_legs` của các
-/// chuyến đã hoàn thành trong kỳ; bỏ qua chặng của xe thuê ngoài (không có lái xe công ty).
+/// Tổng hợp km theo lái xe trong khoảng ngày `[from, to]` giờ Việt Nam, cộng từ `trip_legs` của mọi
+/// chuyến đã kết thúc (hoàn thành hoặc hủy đã chạy) để khớp báo cáo xe; bỏ qua chặng của xe thuê ngoài.
 pub async fn driver_monthly_km(from: Date, to: Date) -> laravel::Result<Vec<DriverKmRow>> {
     let (from_ts, to_ts) = super::vn_date_bounds(from, to);
 
     let trips = Trip::query()
-        .filter(Trip::completed_at.ge(from_ts) & Trip::completed_at.lt(to_ts))
+        .filter(
+            (Trip::completed_at.ge(from_ts) & Trip::completed_at.lt(to_ts))
+                | (Trip::cancelled_at.ge(from_ts) & Trip::cancelled_at.lt(to_ts)),
+        )
         .get()
         .await?;
     if trips.is_empty() {

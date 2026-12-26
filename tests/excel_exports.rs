@@ -1,10 +1,10 @@
 use std::io::Cursor;
 
 use app::actions::timesheet::monthly_timesheet;
-use app::jobs::exports::{BuildTripExcelChunkJob, finalize_trip_excel_export};
+use app::jobs::exports::{BuildTripExcelChunkJob, ExportDriverMonthlyKmExcelJob, finalize_trip_excel_export};
 use app::models::{
-    CheckpointType, Driver, DriverShift, Order, RouteStop, ShiftType, StopKind, Trip, TripCheckpoint, TripLeg,
-    TripStatus, User, Vehicle,
+    Area, CheckpointType, Driver, DriverShift, Location, Order, OrderType, RouteStop, RouteTravelTime, ShiftType,
+    StopKind, Trip, TripCheckpoint, TripLeg, TripStatus, User, Vehicle, Zone,
 };
 use app::services::exports::{export_driver_monthly_km_xlsx, export_simple_table_xlsx, export_timesheet_xlsx};
 use calamine::{Data, Reader, Xlsx, open_workbook_from_rs};
@@ -237,7 +237,7 @@ async fn export_timesheet_marks_full_credit_and_short_day(_app: Application) -> 
         driver: &driver,
         shift_type: ShiftType::MorningHalf,
         started_at: at("2026-10-07T08:00:00+07:00"),
-        ended_at: None::<Timestamp>,
+        ended_at: at("2026-10-07T10:00:00+07:00"),
     })
     .await?;
 
@@ -252,6 +252,16 @@ async fn export_timesheet_marks_full_credit_and_short_day(_app: Application) -> 
         cell_text(data_row, 6),
         "X",
         "day 5 (col 2 + day index) should show a full X credit"
+    );
+    assert_eq!(
+        cell_text(data_row, 8),
+        "!",
+        "day 7 (< 360 minutes closed shift) should show !"
+    );
+    assert_eq!(
+        cell_number(data_row, 33),
+        1.0,
+        "Tổng công for October (col 33) must be 1.0"
     );
 
     Ok(())
@@ -272,6 +282,138 @@ fn export_simple_table_writes_headers_and_rows(_app: Application) -> laravel::Re
     assert_eq!(cell_text(&sheet[0], 1), "Cột 2");
     assert_eq!(cell_text(&sheet[1], 0), "A");
     assert_eq!(cell_text(&sheet[2], 1), "2");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn export_driver_monthly_km_job_dispatches_and_writes_xlsx_to_storage(_app: Application) -> laravel::Result<()> {
+    let driver_user = create!(User::factory() { name: "Cường" }).await?;
+    let driver = create!(Driver::factory() { user: &driver_user }).await?;
+    let trip = create!(Trip::factory().empty_run() {
+        status: TripStatus::Completed,
+        completed_at: at("2026-05-15T10:00:00+07:00"),
+    })
+    .await?;
+    create!(TripLeg::factory() {
+        trip: &trip,
+        driver: &driver,
+        start_km: km(2_000),
+        end_km: km(2_075),
+        loaded_km: km(75),
+    })
+    .await?;
+
+    let output_path = "exports/driver-km/2026-05.xlsx".to_owned();
+
+    // First verify dispatching with queue::fake().
+    {
+        let queue = queue::fake();
+        ExportDriverMonthlyKmExcelJob {
+            from: date(2026, 5, 1),
+            to: date(2026, 5, 31),
+            output_path: output_path.clone(),
+        }
+        .dispatch()
+        .await?;
+
+        queue.assert_pushed_times::<ExportDriverMonthlyKmExcelJob>(1);
+    }
+
+    // Then run synchronously against storage::fake() and inspect the generated .xlsx file.
+    let disk = storage::fake("local")?;
+    ExportDriverMonthlyKmExcelJob {
+        from: date(2026, 5, 1),
+        to: date(2026, 5, 31),
+        output_path: output_path.clone(),
+    }
+    .dispatch()
+    .await?;
+
+    disk.assert_exists(&output_path).await;
+    let bytes = storage::get(&output_path).await?;
+    let sheet = read_sheet(&bytes, "KmLaiXe");
+    assert_eq!(sheet.len(), 2);
+    assert_eq!(cell_text(&sheet[1], 0), "Cường");
+    assert_eq!(cell_number(&sheet[1], 1), 75.0);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn export_trips_honors_excess_travel_as_loading_and_stop_sequence(_app: Application) -> laravel::Result<()> {
+    let area = create!(Area::factory() {
+        code: "ASG",
+        excess_travel_as_loading: true,
+    })
+    .await?;
+    let zone = create!(Zone::factory() { area: &area }).await?;
+    let loc_a = create!(Location::factory() { zone: &zone }).await?;
+    let loc_b = create!(Location::factory() { zone: &zone }).await?;
+    create!(RouteTravelTime::factory() {
+        from_location: &loc_a,
+        to_location: &loc_b,
+        standard_minutes: 60_i16,
+    })
+    .await?;
+
+    let order = create!(Order::factory() {
+        area: &area,
+        order_type: OrderType::Hhhk,
+    })
+    .await?;
+    // Create delivery stop first and pickup stop second to verify sorting by (sequence, id).
+    let delivery_stop = create!(RouteStop::factory() {
+        order: &order,
+        kind: StopKind::Delivery,
+        sequence: 1_i16,
+        location: &loc_b,
+    })
+    .await?;
+    let pickup_stop = create!(RouteStop::factory() {
+        order: &order,
+        kind: StopKind::Pickup,
+        sequence: 1_i16,
+        location: &loc_a,
+    })
+    .await?;
+
+    let trip = create!(Trip::factory() {
+        order: &order,
+        status: TripStatus::Completed,
+        delivered_at: at("2026-06-03T10:30:00+07:00"),
+        completed_at: at("2026-06-03T10:30:00+07:00"),
+    })
+    .await?;
+    for (stop, cp_type, time) in [
+        (&pickup_stop, CheckpointType::ArrivedPickup, "2026-06-03T08:00:00+07:00"),
+        (&pickup_stop, CheckpointType::LeftPickup, "2026-06-03T08:30:00+07:00"),
+        (
+            &delivery_stop,
+            CheckpointType::ArrivedDelivery,
+            "2026-06-03T10:00:00+07:00",
+        ),
+        (&delivery_stop, CheckpointType::Completed, "2026-06-03T10:30:00+07:00"),
+    ] {
+        create!(TripCheckpoint::factory() {
+            trip: &trip,
+            stop: stop,
+            checkpoint_type: cp_type,
+            occurred_at: at(time),
+        })
+        .await?;
+    }
+
+    let xlsx_bytes = app::services::exports::export_trips_xlsx(&[trip.id]).await?;
+    let sheet = read_sheet(&xlsx_bytes, "TongHopChuyen");
+    let row = &sheet[1];
+
+    // 30' pickup + 30' excess travel moved into loading = 60', 60' moving, 0' warehouse wait, 30' unloading.
+    assert_eq!(cell_number(row, 2), 60.0);
+    assert_eq!(cell_number(row, 3), 60.0);
+    assert_eq!(cell_number(row, 4), 0.0);
+    assert_eq!(cell_number(row, 5), 30.0);
+    assert_eq!(cell_number(row, 6), 90.0);
 
     Ok(())
 }

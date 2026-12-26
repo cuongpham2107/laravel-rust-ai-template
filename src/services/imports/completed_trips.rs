@@ -49,7 +49,6 @@ struct MasterData {
 }
 
 struct ParsedTripRow {
-    order_code: Option<String>,
     order_type: OrderType,
     cargo_type: CargoType,
     area_id: u64,
@@ -112,6 +111,20 @@ pub async fn import_completed_trips(xlsx: &[u8], actor: &User) -> laravel::Resul
         }
         let row_number = header_row_idx + 1 + offset + 1;
 
+        if let Some(col) = columns.order_code {
+            let code = cell_text(cell_at(row, Some(col)));
+            if !code.is_empty() {
+                if Order::query().filter(Order::order_code.eq(&code)).exists().await? {
+                    continue;
+                }
+                report.errors.push(ImportRowError {
+                    row_number,
+                    message: format!("Không tìm thấy đơn {code}, để trống cột Mã đơn hàng để tự sinh mã."),
+                });
+                continue;
+            }
+        }
+
         let parsed = match parse_row(row, &columns, &master, now) {
             Ok(parsed) => parsed,
             Err(message) => {
@@ -119,17 +132,6 @@ pub async fn import_completed_trips(xlsx: &[u8], actor: &User) -> laravel::Resul
                 continue;
             }
         };
-
-        if let Some(code) = &parsed.order_code {
-            if Order::query().filter(Order::order_code.eq(code)).exists().await? {
-                continue;
-            }
-            report.errors.push(ImportRowError {
-                row_number,
-                message: format!("Không tìm thấy đơn {code}, để trống cột Mã đơn hàng để tự sinh mã."),
-            });
-            continue;
-        }
 
         let actor_id = actor.id;
         let outcome = db::transaction(async |_| create_completed_trip(&parsed, actor_id).await).await;
@@ -203,31 +205,6 @@ async fn load_master_data() -> laravel::Result<MasterData> {
 }
 
 fn parse_row(row: &[Data], columns: &Columns, master: &MasterData, now: Timestamp) -> Result<ParsedTripRow, String> {
-    let order_code = {
-        let code = cell_text(cell_at(row, columns.order_code));
-        (!code.is_empty()).then_some(code)
-    };
-    if order_code.is_some() {
-        return Ok(ParsedTripRow {
-            order_code,
-            order_type: OrderType::Hhhk,
-            cargo_type: CargoType::Gcr,
-            area_id: 0,
-            customer_id: 0,
-            vehicle: dummy_vehicle_placeholder(&master.vehicles)?,
-            driver_id: None,
-            pickup: dummy_location_placeholder(&master.locations)?,
-            delivery: dummy_location_placeholder(&master.locations)?,
-            chargeable_weight: None,
-            loading_at: now,
-            departed_at: now,
-            arrived_at: now,
-            unloaded_at: now,
-            start_km: None,
-            end_km: None,
-        });
-    }
-
     let service_raw = cell_text(cell_at(row, Some(columns.service)));
     let order_type = match normalize_key(&service_raw).as_str() {
         "hhhk" => OrderType::Hhhk,
@@ -326,7 +303,6 @@ fn parse_row(row: &[Data], columns: &Columns, master: &MasterData, now: Timestam
     }
 
     Ok(ParsedTripRow {
-        order_code: None,
         order_type,
         cargo_type,
         area_id: area.id,
@@ -343,21 +319,6 @@ fn parse_row(row: &[Data], columns: &Columns, master: &MasterData, now: Timestam
         start_km,
         end_km,
     })
-}
-
-fn dummy_vehicle_placeholder(vehicles: &HashMap<String, Vehicle>) -> Result<Vehicle, String> {
-    vehicles
-        .values()
-        .next()
-        .cloned()
-        .ok_or_else(|| "Chưa có dữ liệu xe trong hệ thống.".to_owned())
-}
-
-fn dummy_location_placeholder(locations: &HashMap<String, Vec<Location>>) -> Result<Location, String> {
-    locations
-        .values()
-        .find_map(|items| items.first().cloned())
-        .ok_or_else(|| "Chưa có dữ liệu địa điểm trong hệ thống.".to_owned())
 }
 
 fn parse_journey(

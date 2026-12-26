@@ -1,6 +1,8 @@
 use laravel::queue::{Queueable, callback, job};
 use laravel::storage;
+use laravel::time::civil::Date;
 
+use crate::services::exports::driver_km::export_driver_monthly_km_xlsx;
 use crate::services::exports::trips::{TripExportRow, build_trip_export_rows, render_trips_xlsx};
 
 /// Job nền tính một lô chuyến của bảng tổng hợp chuyến và ghi tạm ra `laravel::storage`.
@@ -47,6 +49,24 @@ impl FinalizeTripExcelExportJob {
         for chunk_index in 0..self.total_chunks {
             storage::delete(&chunk_path(&self.export_id, chunk_index)).await?;
         }
+
+        Ok(())
+    }
+}
+
+/// Job nền xuất báo cáo km tháng theo lái xe ra file `.xlsx` trong `laravel::storage`.
+#[derive(Queueable)]
+pub struct ExportDriverMonthlyKmExcelJob {
+    pub from: Date,
+    pub to: Date,
+    pub output_path: String,
+}
+
+#[job]
+impl ExportDriverMonthlyKmExcelJob {
+    pub async fn handle(self) -> laravel::Result<()> {
+        let xlsx_bytes = export_driver_monthly_km_xlsx(self.from, self.to).await?;
+        storage::put(&self.output_path, xlsx_bytes).await?;
 
         Ok(())
     }

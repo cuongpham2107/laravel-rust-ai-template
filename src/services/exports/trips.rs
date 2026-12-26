@@ -6,7 +6,7 @@ use laravel::time::Timestamp;
 use rust_xlsxwriter::{Format, FormatAlign, FormatBorder, Workbook};
 use serde::{Deserialize, Serialize};
 
-use crate::models::{CheckpointType, Driver, RouteTravelTime, StopKind, Trip, TripCheckpoint};
+use crate::models::{CheckpointType, Driver, Order, OrderType, RouteTravelTime, StopKind, Trip, TripCheckpoint};
 use crate::support::km::overlap_minutes;
 use crate::support::pricing;
 
@@ -57,7 +57,7 @@ pub async fn build_trip_export_rows(trip_ids: &[u64]) -> laravel::Result<Vec<Tri
         .with((
             Trip::vehicle,
             Trip::stops,
-            Trip::order.with(crate::models::Order::stops),
+            Trip::order.with((Order::stops, Order::area)),
             Trip::checkpoints,
             Trip::legs.with(crate::models::TripLeg::driver.with(Driver::user)),
         ))
@@ -139,16 +139,18 @@ async fn build_row(trip: Trip) -> laravel::Result<TripExportRow> {
     if let Some(order) = trip.order.as_ref() {
         stops.extend(order.stops.iter());
     }
-    let pickup_stops: Vec<_> = stops
+    let mut pickup_stops: Vec<_> = stops
         .iter()
         .filter(|stop| stop.kind == StopKind::Pickup)
         .copied()
         .collect();
-    let delivery_stops: Vec<_> = stops
+    pickup_stops.sort_by_key(|stop| (stop.sequence, stop.id));
+    let mut delivery_stops: Vec<_> = stops
         .iter()
         .filter(|stop| stop.kind == StopKind::Delivery)
         .copied()
         .collect();
+    delivery_stops.sort_by_key(|stop| (stop.sequence, stop.id));
 
     let mut wait_windows = Vec::new();
     let mut loading_minutes = 0u32;
@@ -167,21 +169,29 @@ async fn build_row(trip: Trip) -> laravel::Result<TripExportRow> {
         }
     }
 
-    let (standard_travel_minutes, warehouse_wait_minutes) = match (pickup_stops.last(), delivery_stops.first()) {
-        (Some(last_pickup), Some(first_delivery)) => {
-            match (departed.get(&last_pickup.id), arrived.get(&first_delivery.id)) {
-                (Some(&left_pickup), Some(&reached_delivery)) => {
-                    let actual = minutes_between(left_pickup, reached_delivery);
-                    let standard = travel_benchmark(last_pickup.location_id, first_delivery.location_id).await?;
-                    let split = pricing::split_travel_time(actual, standard, false);
+    let excess_as_loading = trip.order.as_ref().is_some_and(|order| {
+        order.order_type == OrderType::Hhhk && order.area.excess_travel_as_loading && delivery_stops.len() == 1
+    });
 
-                    (split.moving_minutes, split.warehouse_entry_minutes)
-                }
-                _ => (0, 0),
-            }
-        }
-        _ => (0, 0),
-    };
+    let mut ordered_stops = Vec::with_capacity(pickup_stops.len() + delivery_stops.len());
+    ordered_stops.extend(pickup_stops.iter().copied());
+    ordered_stops.extend(delivery_stops.iter().copied());
+
+    let mut standard_travel_minutes = 0u32;
+    let mut warehouse_wait_minutes = 0u32;
+    for pair in ordered_stops.windows(2) {
+        let (from_stop, to_stop) = (pair[0], pair[1]);
+        let (Some(&left_from), Some(&reached_to)) = (departed.get(&from_stop.id), arrived.get(&to_stop.id)) else {
+            continue;
+        };
+        let actual = minutes_between(left_from, reached_to);
+        let standard = travel_benchmark(from_stop.location_id, to_stop.location_id).await?;
+        let split = pricing::split_travel_time(actual, standard, excess_as_loading);
+
+        standard_travel_minutes += split.moving_minutes;
+        warehouse_wait_minutes += split.warehouse_entry_minutes;
+        loading_minutes += split.extra_loading_minutes;
+    }
 
     let mut driver_waits: Vec<(i16, DriverWaitRow)> = Vec::new();
     for leg in &trip.legs {

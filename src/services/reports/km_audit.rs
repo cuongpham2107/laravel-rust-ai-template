@@ -11,7 +11,7 @@ const WARNING_TRIP_KM: i64 = 200;
 const MAX_GAP_KM: i64 = 100;
 const MAX_SPEED_KMH: i64 = 110;
 const SUDDEN_JUMP_KM: i64 = 30;
-const SUDDEN_JUMP_MAX_MINUTES: i64 = 5;
+const SUDDEN_JUMP_MAX_SECONDS: i64 = 5 * 60;
 
 /// Nguồn nhập km: lái xe tự bấm mốc, hoặc điều hành/kế toán sửa lại.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -80,14 +80,22 @@ pub async fn audit_trip_km(from: Date, to: Date, search: Option<&str>) -> larave
         .map(|trip| (trip.vehicle_id, trip.vehicle.plate_number.clone()))
         .collect();
     let trip_ids: Vec<u64> = trips.iter().map(|trip| trip.id).collect();
+    let checkpoints = TripCheckpoint::query()
+        .filter(TripCheckpoint::trip_id.is_in(&trip_ids) & TripCheckpoint::km_reading.is_not_null())
+        .get()
+        .await?;
 
-    let mut findings = distance_findings(&trips, &trip_ids).await?;
-    findings.extend(continuity_findings(&trips, &trip_ids, &plate_by_vehicle).await?);
+    let mut findings = distance_findings(&trips, &trip_ids, &checkpoints).await?;
+    findings.extend(continuity_findings(&trips, &checkpoints, &plate_by_vehicle));
 
     Ok(findings)
 }
 
-async fn distance_findings(trips: &[Trip], trip_ids: &[u64]) -> laravel::Result<Vec<KmAuditFinding>> {
+async fn distance_findings(
+    trips: &[Trip],
+    trip_ids: &[u64],
+    checkpoints: &[TripCheckpoint],
+) -> laravel::Result<Vec<KmAuditFinding>> {
     let legs = TripLeg::query().filter(TripLeg::trip_id.is_in(trip_ids)).get().await?;
 
     let mut distance_by_trip: BTreeMap<u64, Decimal> = BTreeMap::new();
@@ -96,6 +104,19 @@ async fn distance_findings(trips: &[Trip], trip_ids: &[u64]) -> laravel::Result<
             continue;
         };
         *distance_by_trip.entry(leg.trip_id).or_insert_with(|| Decimal::from(0)) += end_km - start_km;
+    }
+
+    let mut source_by_trip: BTreeMap<u64, KmEntrySource> = BTreeMap::new();
+    for checkpoint in checkpoints {
+        let entry_source = checkpoint_source(checkpoint);
+        source_by_trip
+            .entry(checkpoint.trip_id)
+            .and_modify(|existing| {
+                if entry_source == KmEntrySource::Staff {
+                    *existing = KmEntrySource::Staff;
+                }
+            })
+            .or_insert(entry_source);
     }
 
     let mut findings = Vec::new();
@@ -111,11 +132,18 @@ async fn distance_findings(trips: &[Trip], trip_ids: &[u64]) -> laravel::Result<
             None
         };
         if let Some(kind) = kind {
+            let source = source_by_trip.get(&trip.id).copied().unwrap_or_else(|| {
+                if trip.driver_id.is_some() {
+                    KmEntrySource::Driver
+                } else {
+                    KmEntrySource::Staff
+                }
+            });
             findings.push(KmAuditFinding {
                 vehicle_id: trip.vehicle_id,
                 plate_number: trip.vehicle.plate_number.clone(),
                 trip_id: trip.id,
-                source: KmEntrySource::Driver,
+                source,
                 kind,
             });
         }
@@ -124,20 +152,15 @@ async fn distance_findings(trips: &[Trip], trip_ids: &[u64]) -> laravel::Result<
     Ok(findings)
 }
 
-async fn continuity_findings(
+fn continuity_findings(
     trips: &[Trip],
-    trip_ids: &[u64],
+    checkpoints: &[TripCheckpoint],
     plate_by_vehicle: &BTreeMap<u64, String>,
-) -> laravel::Result<Vec<KmAuditFinding>> {
+) -> Vec<KmAuditFinding> {
     let vehicle_by_trip: BTreeMap<u64, u64> = trips.iter().map(|trip| (trip.id, trip.vehicle_id)).collect();
 
-    let checkpoints = TripCheckpoint::query()
-        .filter(TripCheckpoint::trip_id.is_in(trip_ids) & TripCheckpoint::km_reading.is_not_null())
-        .get()
-        .await?;
-
     let mut points_by_vehicle: BTreeMap<u64, Vec<KmPoint>> = BTreeMap::new();
-    for checkpoint in &checkpoints {
+    for checkpoint in checkpoints {
         let Some(&vehicle_id) = vehicle_by_trip.get(&checkpoint.trip_id) else {
             continue;
         };
@@ -149,11 +172,7 @@ async fn continuity_findings(
             trip_id: checkpoint.trip_id,
             at: checkpoint.adjusted_at.unwrap_or(checkpoint.occurred_at),
             km,
-            source: if checkpoint.driver_id.is_some() {
-                KmEntrySource::Driver
-            } else {
-                KmEntrySource::Staff
-            },
+            source: checkpoint_source(checkpoint),
         });
     }
 
@@ -169,10 +188,8 @@ async fn continuity_findings(
             }
 
             let delta_km = &current.km - &previous.km;
-            let delta_minutes = minutes_between(previous.at, current.at);
-            if delta_km <= Decimal::from(0) || delta_minutes == 0 {
-                continue;
-            }
+            let delta_seconds = (current.at.as_second() - previous.at.as_second()).max(0);
+            let delta_minutes = u32::try_from(delta_seconds / 60).unwrap_or(u32::MAX);
 
             if previous.trip_id != current.trip_id && delta_km > Decimal::from(MAX_GAP_KM) {
                 findings.push(KmAuditFinding {
@@ -187,20 +204,20 @@ async fn continuity_findings(
                 });
             }
 
-            let km_per_hour = &delta_km * &Decimal::from(60) / Decimal::from(delta_minutes);
-            if km_per_hour > Decimal::from(MAX_SPEED_KMH) {
-                findings.push(KmAuditFinding {
-                    vehicle_id,
-                    plate_number: plate_number.clone(),
-                    trip_id: current.trip_id,
-                    source: current.source,
-                    kind: KmAuditKind::ExcessiveSpeed { km_per_hour },
-                });
+            if delta_seconds > 0 {
+                let km_per_hour = &delta_km * &Decimal::from(3_600) / Decimal::from(delta_seconds);
+                if km_per_hour > Decimal::from(MAX_SPEED_KMH) {
+                    findings.push(KmAuditFinding {
+                        vehicle_id,
+                        plate_number: plate_number.clone(),
+                        trip_id: current.trip_id,
+                        source: current.source,
+                        kind: KmAuditKind::ExcessiveSpeed { km_per_hour },
+                    });
+                }
             }
 
-            if delta_km >= Decimal::from(SUDDEN_JUMP_KM)
-                && delta_minutes <= u32::try_from(SUDDEN_JUMP_MAX_MINUTES).expect("constant fits")
-            {
+            if delta_km >= Decimal::from(SUDDEN_JUMP_KM) && delta_seconds <= SUDDEN_JUMP_MAX_SECONDS {
                 findings.push(KmAuditFinding {
                     vehicle_id,
                     plate_number: plate_number.clone(),
@@ -215,14 +232,13 @@ async fn continuity_findings(
         }
     }
 
-    Ok(findings)
+    findings
 }
 
-fn minutes_between(start: Timestamp, end: Timestamp) -> u32 {
-    let seconds = end.as_second() - start.as_second();
-    if seconds <= 0 {
-        return 0;
+fn checkpoint_source(checkpoint: &TripCheckpoint) -> KmEntrySource {
+    if checkpoint.driver_id.is_some() && checkpoint.adjusted_at.is_none() {
+        KmEntrySource::Driver
+    } else {
+        KmEntrySource::Staff
     }
-
-    u32::try_from(seconds / 60).unwrap_or(u32::MAX)
 }
