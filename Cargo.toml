@@ -10,6 +10,7 @@ publish = false
 name = "app"
 
 [dependencies]
+calamine = "0.40"
 laravel-rust = { version = "0.5", features = ["database-postgres"] }
 mimalloc = "0.1"
 rust_xlsxwriter = "0.105"

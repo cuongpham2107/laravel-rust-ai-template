@@ -574,7 +574,9 @@ fn vietnam_timestamp(date: Date, hour: i8) -> Timestamp {
     }
 }
 
-fn overlap_minutes(a_start: Timestamp, a_end: Timestamp, b_start: Timestamp, b_end: Timestamp) -> u32 {
+/// Số phút chồng lấn giữa hai khoảng thời gian `[a_start, a_end)` và `[b_start, b_end)`.
+#[must_use]
+pub fn overlap_minutes(a_start: Timestamp, a_end: Timestamp, b_start: Timestamp, b_end: Timestamp) -> u32 {
     let start = a_start.max(b_start);
     let end = a_end.min(b_end);
     if end <= start {
