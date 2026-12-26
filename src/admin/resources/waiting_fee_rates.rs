@@ -21,6 +21,9 @@ pub struct WaitingFeeRateInput {
 #[halogen::resource(
     model = WaitingFeeRate,
     policy = WaitingFeeRatePolicy,
+    simple,
+    model_label = "Phí giờ chờ",
+    plural_model_label = "Phí giờ chờ",
     input = WaitingFeeRateInput,
     slug = "waiting-fee-rates",
     navigation_group = AdminNavGroup::FreightAndBilling,
@@ -52,52 +55,51 @@ impl halogen::ResourceHooks for WaitingFeeRateResource {
     }
 
     fn form(form: Form<WaitingFeeRate>) -> Form<WaitingFeeRate> {
-        form.components((
-            Section::new("Điều kiện áp dụng phí chờ").columns(2).schema((
-                Select::relationship(WaitingFeeRate::customer_id, Customer::name)
-                    .label("Khách hàng")
-                    .searchable()
-                    .preload(),
-                TextInput::new(WaitingFeeRate::surcharge_type)
-                    .label("Loại phụ phí")
-                    .max_length(255),
-                Select::new(WaitingFeeRate::stop_kind)
-                    .label("Điểm dừng áp dụng")
-                    .enum_options()
-                    .default(WaitingStops::Both)
-                    .required(),
-                Select::new(WaitingFeeRate::waiting_mode)
-                    .label("Hình thức chờ")
-                    .enum_options()
-                    .default(WaitingMode::Normal)
-                    .required(),
-                Select::relationship(WaitingFeeRate::location_id, Location::name)
-                    .label("Địa điểm áp dụng")
-                    .searchable()
-                    .preload(),
-                Select::relationship(WaitingFeeRate::zone_id, Zone::name)
-                    .label("Vùng áp dụng")
-                    .searchable()
-                    .preload(),
-                TextInput::new(WaitingFeeRate::block_minutes)
-                    .label("Khối tính phí (phút)")
-                    .numeric()
-                    .min_value(1)
-                    .default(60)
-                    .required(),
-                TextInput::new(WaitingFeeRate::grace_minutes)
-                    .label("Gia hạn miễn phí (phút)")
-                    .numeric()
-                    .min_value(0)
-                    .default(0)
-                    .required(),
-                DatePicker::new(WaitingFeeRate::effective_from).label("Hiệu lực từ ngày"),
-                DatePicker::new(WaitingFeeRate::effective_to).label("Hiệu lực đến ngày"),
-            )),
-            Section::new("Các bậc phí chờ").schema((Repeater::new(WaitingFeeRateInput::tiers)
+        form.components((Section::new("Phí giờ chờ").columns(3).schema((
+            Select::relationship(WaitingFeeRate::customer_id, Customer::name)
+                .label("Khách hàng")
+                .searchable()
+                .preload(),
+            TextInput::new(WaitingFeeRate::surcharge_type)
+                .label("Loại phụ phí")
+                .max_length(255),
+            Select::new(WaitingFeeRate::stop_kind)
+                .label("Điểm dừng áp dụng")
+                .enum_options()
+                .default(WaitingStops::Both)
+                .required(),
+            Select::new(WaitingFeeRate::waiting_mode)
+                .label("Hình thức chờ")
+                .enum_options()
+                .default(WaitingMode::Normal)
+                .required(),
+            Select::relationship(WaitingFeeRate::location_id, Location::name)
+                .label("Địa điểm áp dụng")
+                .searchable()
+                .preload(),
+            Select::relationship(WaitingFeeRate::zone_id, Zone::name)
+                .label("Vùng áp dụng")
+                .searchable()
+                .preload(),
+            TextInput::new(WaitingFeeRate::block_minutes)
+                .label("Khối tính phí (phút)")
+                .numeric()
+                .min_value(1)
+                .default(60)
+                .required(),
+            TextInput::new(WaitingFeeRate::grace_minutes)
+                .label("Gia hạn miễn phí (phút)")
+                .numeric()
+                .min_value(0)
+                .default(0)
+                .required(),
+            DatePicker::new(WaitingFeeRate::effective_from).label("Hiệu lực từ ngày"),
+            DatePicker::new(WaitingFeeRate::effective_to).label("Hiệu lực đến ngày"),
+            Repeater::new(WaitingFeeRateInput::tiers)
                 .label("Danh sách bậc phí chờ")
                 .add_action_label("Thêm bậc phí")
                 .default_items(1)
+                .column_span_full()
                 .schema(|item: Form<WaitingFeeTierRow>| {
                     item.columns(2).components((
                         TextInput::new(WaitingFeeTierRow::tonnage).label("Số tấn").numeric(),
@@ -115,8 +117,8 @@ impl halogen::ResourceHooks for WaitingFeeRateResource {
                             .default(0)
                             .required(),
                     ))
-                }),)),
-        ))
+                }),
+        )),))
     }
 
     fn table(table: Table<WaitingFeeRate>) -> Table<WaitingFeeRate> {

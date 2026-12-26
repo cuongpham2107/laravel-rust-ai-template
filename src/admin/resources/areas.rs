@@ -1,4 +1,4 @@
-use halogen::form::{ColorPicker, Form, FormData, Select, TextInput, Toggle};
+use halogen::form::{ColorPicker, Form, FormData, Section, Select, TextInput, Toggle};
 use halogen::table::{IconColumn, Table, TernaryFilter, TextColumn};
 use halogen::{HasOptions, Icon, Notification, Status};
 use laravel::db::Builder;
@@ -10,6 +10,9 @@ use crate::models::{Area, AreaPolicy, OrderType, User};
 #[halogen::resource(
     model = Area,
     policy = AreaPolicy,
+    simple,
+    model_label = "Khu vực",
+    plural_model_label = "Khu vực",
     slug = "areas",
     navigation_group = AdminNavGroup::Management,
     navigation_icon = Icon::Map,
@@ -23,7 +26,7 @@ impl halogen::ResourceHooks for AreaResource {
     }
 
     fn form(form: Form<Area>) -> Form<Area> {
-        form.components((
+        form.components((Section::new("Thông tin khu vực").columns(2).schema((
             TextInput::new(Area::code)
                 .label("Mã khu vực")
                 .required()
@@ -43,7 +46,7 @@ impl halogen::ResourceHooks for AreaResource {
             Toggle::new(Area::excess_travel_as_loading)
                 .label("Tính di chuyển thừa vào chờ bốc")
                 .default(false),
-        ))
+        )),))
     }
 
     fn table(table: Table<Area>) -> Table<Area> {

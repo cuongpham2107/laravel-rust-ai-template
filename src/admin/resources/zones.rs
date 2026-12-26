@@ -1,4 +1,4 @@
-use halogen::form::{Form, FormData, Select, TextInput, Textarea, Toggle};
+use halogen::form::{Form, FormData, Section, Select, TextInput, Textarea, Toggle};
 use halogen::table::{IconColumn, SelectFilter, Table, TernaryFilter, TextColumn};
 use halogen::{Icon, Notification, Status};
 use laravel::model::{create, update};
@@ -9,6 +9,9 @@ use crate::models::{Area, User, Zone, ZonePolicy};
 #[halogen::resource(
     model = Zone,
     policy = ZonePolicy,
+    simple,
+    model_label = "Khu vực tính cước",
+    plural_model_label = "Khu vực tính cước",
     slug = "zones",
     navigation_group = AdminNavGroup::FreightAndBilling,
     navigation_icon = Icon::LayoutGrid,
@@ -26,7 +29,7 @@ impl halogen::ResourceHooks for ZoneResource {
     }
 
     fn form(form: Form<Zone>) -> Form<Zone> {
-        form.components((
+        form.components((Section::new("Thông tin vùng tính cước").columns(2).schema((
             Select::relationship(Zone::area_id, Area::name)
                 .label("Khu vực")
                 .searchable()
@@ -42,9 +45,9 @@ impl halogen::ResourceHooks for ZoneResource {
                 .required()
                 .max_length(255)
                 .unique(),
-            Textarea::new(Zone::notes).label("Ghi chú"),
             Toggle::new(Zone::is_active).label("Đang hoạt động").default(true),
-        ))
+            Textarea::new(Zone::notes).label("Ghi chú").column_span_full(),
+        )),))
     }
 
     fn table(table: Table<Zone>) -> Table<Zone> {

@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use halogen::action::{ActionDefinition, ActionResult, Actions, EditAction, InputField, ResourceAction};
 use halogen::entries::{Infolist, TextEntry};
-use halogen::form::{DatePicker, DateTimePicker, Form, FormData, Select, TextInput, Textarea};
+use halogen::form::{DatePicker, DateTimePicker, Form, FormData, Section, Select, TextInput, Textarea};
 use halogen::table::{SelectFilter, Table, TextColumn};
 use halogen::{Color, HasOptions, Icon, Notification, Status};
 use laravel::db::Builder;
@@ -247,20 +247,24 @@ impl halogen::Action<VehicleMaintenanceJobResource> for UpdateMaintenancePlanAct
     fn definition(
         definition: ActionDefinition<VehicleMaintenanceJob, UpdateMaintenancePlanInput>,
     ) -> ActionDefinition<VehicleMaintenanceJob, UpdateMaintenancePlanInput> {
-        definition.label("Sửa kế hoạch").icon(Icon::Pencil).schema((
-            DatePicker::new(UpdateMaintenancePlanInput::PLANNED_DATE).label("Ngày dự kiến"),
-            DateTimePicker::new(UpdateMaintenancePlanInput::PLANNED_AT).label("Giờ dự kiến"),
-            TextInput::new(UpdateMaintenancePlanInput::GARAGE).label("Gara"),
-            TextInput::new(UpdateMaintenancePlanInput::DRIVER_ID)
-                .label("Lái xe")
-                .integer(),
-            TextInput::new(UpdateMaintenancePlanInput::DESTINATION_LOCATION_ID)
-                .label("Mã điểm đến")
-                .integer(),
-            TextInput::new(UpdateMaintenancePlanInput::DESTINATION_ADDRESS)
-                .label("Địa chỉ điểm đến")
-                .max_length(255),
-        ))
+        definition
+            .label("Sửa kế hoạch")
+            .icon(Icon::Pencil)
+            .visible_with(|job| matches!(job.status, MaintenanceStatus::Pending | MaintenanceStatus::InProgress))
+            .schema((
+                DatePicker::new(UpdateMaintenancePlanInput::PLANNED_DATE).label("Ngày dự kiến"),
+                DateTimePicker::new(UpdateMaintenancePlanInput::PLANNED_AT).label("Giờ dự kiến"),
+                TextInput::new(UpdateMaintenancePlanInput::GARAGE).label("Gara"),
+                TextInput::new(UpdateMaintenancePlanInput::DRIVER_ID)
+                    .label("Lái xe")
+                    .integer(),
+                TextInput::new(UpdateMaintenancePlanInput::DESTINATION_LOCATION_ID)
+                    .label("Mã điểm đến")
+                    .integer(),
+                TextInput::new(UpdateMaintenancePlanInput::DESTINATION_ADDRESS)
+                    .label("Địa chỉ điểm đến")
+                    .max_length(255),
+            ))
     }
 
     async fn authorize(user: &User, job: &VehicleMaintenanceJob) -> laravel::Result<Access> {
@@ -397,6 +401,9 @@ async fn maintenance_trip_for(job: &VehicleMaintenanceJob) -> laravel::Result<Tr
 #[halogen::resource(
     model = VehicleMaintenanceJob,
     policy = VehicleMaintenanceJobPolicy,
+    simple,
+    model_label = "Công việc bảo dưỡng",
+    plural_model_label = "Công việc bảo dưỡng",
     navigation_group = AdminNavGroup::Maintenance,
     navigation_icon = Icon::Wrench,
     navigation_label = "Công việc bảo dưỡng",
@@ -406,51 +413,61 @@ async fn maintenance_trip_for(job: &VehicleMaintenanceJob) -> laravel::Result<Tr
 impl halogen::ResourceHooks for VehicleMaintenanceJobResource {
     fn form(form: Form<VehicleMaintenanceJob>) -> Form<VehicleMaintenanceJob> {
         form.components((
-            TextInput::new(VehicleMaintenanceJob::vehicle_id)
-                .label("Xe")
-                .integer()
-                .required(),
-            Select::new(VehicleMaintenanceJob::job_type)
-                .label("Loại phiếu")
-                .options([
-                    (MaintenanceJobType::PeriodicMaintenance, "Bảo dưỡng định kỳ"),
-                    (MaintenanceJobType::Repair, "Sửa chữa"),
-                    (MaintenanceJobType::Inspection, "Kiểm tra"),
-                    (MaintenanceJobType::Registration, "Đăng kiểm"),
-                    (MaintenanceJobType::Insurance, "Bảo hiểm"),
-                ])
-                .required(),
-            Select::new(VehicleMaintenanceJob::priority).label("Ưu tiên").options([
-                (MaintenancePriority::Urgent, "Khẩn cấp"),
-                (MaintenancePriority::High, "Cao"),
-                (MaintenancePriority::Medium, "Trung bình"),
-                (MaintenancePriority::Low, "Thấp"),
-            ]),
-            TextInput::new(VehicleMaintenanceJob::title)
-                .label("Tiêu đề")
-                .required()
-                .max_length(255),
-            Textarea::new(VehicleMaintenanceJob::description).label("Mô tả"),
-            DatePicker::new(VehicleMaintenanceJob::planned_date)
-                .label("Ngày dự kiến")
-                .required(),
-            TextInput::new(VehicleMaintenanceJob::remind_before_days)
-                .label("Nhắc trước (ngày)")
-                .integer(),
-            TextInput::new(VehicleMaintenanceJob::estimated_cost)
-                .label("Chi phí dự kiến")
-                .numeric(),
-            TextInput::new(VehicleMaintenanceJob::actual_cost)
-                .label("Chi phí thực tế")
-                .numeric(),
-            TextInput::new(VehicleMaintenanceJob::garage).label("Gara"),
-            TextInput::new(VehicleMaintenanceJob::technician).label("Kỹ thuật viên"),
-            TextInput::new(VehicleMaintenanceJob::km_at_service)
-                .label("Km lúc bảo dưỡng")
-                .numeric(),
-            DatePicker::new(VehicleMaintenanceJob::next_service_date).label("Bảo dưỡng tiếp theo"),
-            Textarea::new(VehicleMaintenanceJob::notes).label("Ghi chú"),
-            DateTimePicker::new(VehicleMaintenanceJob::completed_at).label("Hoàn thành lúc"),
+            Section::new("Thông tin công việc").columns(2).schema((
+                TextInput::new(VehicleMaintenanceJob::vehicle_id)
+                    .label("Xe")
+                    .integer()
+                    .required(),
+                Select::new(VehicleMaintenanceJob::job_type)
+                    .label("Loại phiếu")
+                    .options([
+                        (MaintenanceJobType::PeriodicMaintenance, "Bảo dưỡng định kỳ"),
+                        (MaintenanceJobType::Repair, "Sửa chữa"),
+                        (MaintenanceJobType::Inspection, "Kiểm tra"),
+                        (MaintenanceJobType::Registration, "Đăng kiểm"),
+                        (MaintenanceJobType::Insurance, "Bảo hiểm"),
+                    ])
+                    .required(),
+                Select::new(VehicleMaintenanceJob::priority).label("Ưu tiên").options([
+                    (MaintenancePriority::Urgent, "Khẩn cấp"),
+                    (MaintenancePriority::High, "Cao"),
+                    (MaintenancePriority::Medium, "Trung bình"),
+                    (MaintenancePriority::Low, "Thấp"),
+                ]),
+                TextInput::new(VehicleMaintenanceJob::title)
+                    .label("Tiêu đề")
+                    .required()
+                    .max_length(255),
+                Textarea::new(VehicleMaintenanceJob::description)
+                    .label("Mô tả")
+                    .column_span_full(),
+            )),
+            Section::new("Kế hoạch & thực hiện").columns(2).schema((
+                DatePicker::new(VehicleMaintenanceJob::planned_date)
+                    .label("Ngày dự kiến")
+                    .required(),
+                TextInput::new(VehicleMaintenanceJob::remind_before_days)
+                    .label("Nhắc trước (ngày)")
+                    .integer(),
+                TextInput::new(VehicleMaintenanceJob::garage).label("Gara"),
+                TextInput::new(VehicleMaintenanceJob::technician).label("Kỹ thuật viên"),
+                TextInput::new(VehicleMaintenanceJob::km_at_service)
+                    .label("Km lúc bảo dưỡng")
+                    .numeric(),
+                DatePicker::new(VehicleMaintenanceJob::next_service_date).label("Bảo dưỡng tiếp theo"),
+                DateTimePicker::new(VehicleMaintenanceJob::completed_at).label("Hoàn thành lúc"),
+            )),
+            Section::new("Chi phí & ghi chú").columns(2).schema((
+                TextInput::new(VehicleMaintenanceJob::estimated_cost)
+                    .label("Chi phí dự kiến")
+                    .numeric(),
+                TextInput::new(VehicleMaintenanceJob::actual_cost)
+                    .label("Chi phí thực tế")
+                    .numeric(),
+                Textarea::new(VehicleMaintenanceJob::notes)
+                    .label("Ghi chú")
+                    .column_span_full(),
+            )),
         ))
     }
 

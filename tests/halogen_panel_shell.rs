@@ -366,6 +366,12 @@ async fn staff_accounts_page_hides_drivers_and_enforces_permissions(app: Applica
         .await
         .assert_forbidden();
 
+    app.get("/admin/nhan-vien")
+        .acting_as(&super_admin)
+        .await
+        .assert_ok()
+        .assert_halogen();
+
     let dispatcher_role = Role::query()
         .filter(Role::name.eq("Nhân viên điều phối"))
         .first_or_fail()
@@ -459,10 +465,12 @@ async fn out_of_range_record_ids_return_404_instead_of_500(app: Application) -> 
             .await
             .assert_not_found();
 
-        app.get(format!("{base}/{overflow_id}/edit"))
-            .acting_as(&super_admin)
-            .await
-            .assert_not_found();
+        if base == "/admin/roles" {
+            app.get(format!("{base}/{overflow_id}/edit"))
+                .acting_as(&super_admin)
+                .await
+                .assert_not_found();
+        }
 
         app.patch(format!("{base}/{overflow_id}"))
             .json(json!({ "name": "Updated" }))

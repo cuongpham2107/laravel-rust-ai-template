@@ -1,5 +1,5 @@
 use halogen::action::{ActionDefinition, Actions, ResourceAction};
-use halogen::form::{FileUpload, Form, FormData, Select, TextInput, Textarea, Toggle};
+use halogen::form::{FileUpload, Form, FormData, Section, Select, TextInput, Textarea, Toggle};
 use halogen::table::{IconColumn, SelectFilter, Table, TernaryFilter, TextColumn};
 use halogen::{Action, ActionResult, Icon, Input, Notification, Status};
 use laravel::auth::Access;
@@ -57,6 +57,9 @@ impl ResourceAction<RouteTravelTimeResource> for ImportRouteTravelTimesAction {
 #[halogen::resource(
     model = RouteTravelTime,
     policy = RouteTravelTimePolicy,
+    simple,
+    model_label = "Định mức TG di chuyển",
+    plural_model_label = "Định mức TG di chuyển",
     slug = "route-travel-times",
     navigation_group = AdminNavGroup::FreightAndBilling,
     navigation_icon = Icon::Clock,
@@ -82,7 +85,7 @@ impl halogen::ResourceHooks for RouteTravelTimeResource {
     }
 
     fn form(form: Form<RouteTravelTime>) -> Form<RouteTravelTime> {
-        form.components((
+        form.components((Section::new("Thông tin thời gian di chuyển").columns(2).schema((
             Select::relationship(RouteTravelTime::from_location_id, Location::name)
                 .label("Điểm đi")
                 .required()
@@ -101,8 +104,8 @@ impl halogen::ResourceHooks for RouteTravelTimeResource {
             Toggle::new(RouteTravelTime::is_active)
                 .label("Đang hoạt động")
                 .default(true),
-            Textarea::new(RouteTravelTime::note).label("Ghi chú"),
-        ))
+            Textarea::new(RouteTravelTime::note).label("Ghi chú").column_span_full(),
+        )),))
     }
 
     fn table(table: Table<RouteTravelTime>) -> Table<RouteTravelTime> {
