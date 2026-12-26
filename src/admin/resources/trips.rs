@@ -1005,10 +1005,13 @@ impl ResourceAction<TripResource> for CreateEmptyRunAction {
     type Input = CreateEmptyRunInput;
 
     fn definition(definition: ActionDefinition<(), CreateEmptyRunInput>) -> ActionDefinition<(), CreateEmptyRunInput> {
+        // Đặt `.outlined()` cho toàn bộ header action khi dùng `without_create_page`
+        // vì Halogen 0.7.0 tách action có màu không outlined đầu tiên vào slot primary và bị ẩn khi `canCreate=false`.
         definition
             .label("Tạo chuyến không hàng")
             .icon(Icon::Truck)
             .color(Color::Primary)
+            .outlined()
             .modal_heading("Tạo chuyến không hàng")
             .modal_description("Tạo chuyến chạy rỗng không gắn đơn hàng")
             .modal_submit_action_label("Tạo")
@@ -1102,6 +1105,7 @@ impl ResourceAction<TripResource> for CreateBdscTripAction {
             .label("Tạo chuyến đi sửa chữa")
             .icon(Icon::Wrench)
             .color(Color::Warning)
+            .outlined()
             .modal_width(Width::FourExtraLarge)
             .modal_heading("Tạo chuyến đi sửa chữa")
             .modal_description("Tạo chuyến bảo dưỡng, sửa chữa hoặc đăng kiểm")
@@ -1691,6 +1695,7 @@ impl ResourceAction<TripResource> for ExportTripsExcelAction {
             .label("Xuất Excel")
             .icon(Icon::Download)
             .color(Color::Success)
+            .outlined()
             .modal_width(Width::TwoExtraLarge)
             .modal_heading("Xuất Excel danh sách chuyến đi")
             .modal_description("Tùy chọn bộ lọc chuyến đi trước khi xuất file Excel.")

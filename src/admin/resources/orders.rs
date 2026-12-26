@@ -297,6 +297,7 @@ impl ResourceAction<OrderResource> for ImportOrderPackagesAction {
             .label("Import cân kiện PCS/GW")
             .icon(Icon::Upload)
             .color(Color::Primary)
+            .outlined()
             .schema((FileUpload::new(ImportOrderPackagesInput::FILE).label("Tệp Excel cân kiện"),))
     }
 
@@ -433,10 +434,13 @@ impl ResourceAction<OrderResource> for CreateOrderHhhkAction {
     type Input = CreateOrderHhhkInput;
 
     fn definition(definition: ActionDefinition<(), CreateOrderInput>) -> ActionDefinition<(), CreateOrderInput> {
+        // Đặt `.outlined()` cho toàn bộ header action khi dùng `without_create_page`
+        // vì Halogen 0.7.0 tách action có màu không outlined đầu tiên vào slot primary và bị ẩn khi `canCreate=false`.
         definition
             .label("Tạo đơn hàng không")
             .icon(Icon::Truck)
             .color(Color::Primary)
+            .outlined()
             .modal_width(Width::FourExtraLarge)
             .modal_heading("Tạo đơn hàng không")
             .modal_description("Tạo đơn hàng không cho khách hàng HHHK")
@@ -523,6 +527,7 @@ impl ResourceAction<OrderResource> for CreateOrderHnAction {
             .label("Tạo đơn hàng ngoài")
             .icon(Icon::Upload)
             .color(Color::Success)
+            .outlined()
             .modal_width(Width::FiveExtraLarge)
             .modal_heading("Tạo đơn hàng ngoài")
             .modal_description("Tạo đơn hàng ngoài cho khách hàng")
@@ -677,6 +682,7 @@ impl ResourceAction<OrderResource> for CreateBulkOrdersAction {
             .label("Tạo nhiều đơn hàng")
             .icon(Icon::Copy)
             .color(Color::Gray)
+            .outlined()
             .modal_width(Width::FiveExtraLarge)
             .modal_heading("Tạo nhiều đơn hàng")
             .modal_description("Tạo nhiều đơn hàng cùng tuyến trong một lần xác nhận")
@@ -1178,6 +1184,7 @@ impl ResourceAction<OrderResource> for ExportOrdersExcelAction {
             .label("Xuất Excel")
             .icon(Icon::Download)
             .color(Color::Success)
+            .outlined()
             .modal_width(Width::TwoExtraLarge)
             .modal_heading("Xuất Excel danh sách đơn hàng")
             .modal_description("Tùy chọn bộ lọc dữ liệu đơn hàng trước khi xuất file Excel.")
