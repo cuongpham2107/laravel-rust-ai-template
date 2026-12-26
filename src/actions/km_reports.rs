@@ -166,10 +166,10 @@ async fn resolve_in_transaction(
         };
 
         let mut trip_ids = vec![preview.trip_id];
-        if let Some(previous_cp) = &previous_checkpoint_preview
-            && !trip_ids.contains(&previous_cp.trip_id)
+        if let Some(previous_checkpoint) = &previous_checkpoint_preview
+            && !trip_ids.contains(&previous_checkpoint.trip_id)
         {
-            trip_ids.push(previous_cp.trip_id);
+            trip_ids.push(previous_checkpoint.trip_id);
         }
         trip_ids.sort_unstable();
         for trip_id in trip_ids {
@@ -338,8 +338,8 @@ async fn apply_previous_trip_correction(
     correction: &CheckpointCorrection,
 ) -> laravel::Result<()> {
     let first_checkpoint_id = current_checkpoints.first().map(|checkpoint| checkpoint.id);
-    if let Some(reported_cp_id) = report.checkpoint_id
-        && first_checkpoint_id != Some(reported_cp_id)
+    if let Some(reported_checkpoint_id) = report.checkpoint_id
+        && first_checkpoint_id != Some(reported_checkpoint_id)
     {
         return Err(KmReportError::PreviousTripCorrectionNotAllowed.into());
     }
@@ -369,7 +369,9 @@ async fn apply_previous_trip_correction(
     .await?;
     check_km_order(&previous_checkpoints)?;
 
-    if let Some(current_first_km) = current_checkpoints.iter().find_map(|cp| cp.km_reading.as_ref())
+    if let Some(current_first_km) = current_checkpoints
+        .iter()
+        .find_map(|checkpoint| checkpoint.km_reading.as_ref())
         && &correction.new_km > current_first_km
     {
         return Err(KmReportError::KmOrderViolation {

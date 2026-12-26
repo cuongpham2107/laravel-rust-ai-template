@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use laravel::db;
 use laravel::errors::Status;
 use laravel::model::{create, update};
@@ -5,6 +7,7 @@ use laravel::numeric::Decimal;
 use laravel::time::Timestamp;
 use laravel::time::ToSpan;
 
+use crate::actions::handovers;
 use crate::actions::shifts;
 use crate::actions::trips::{self, TripStatusError};
 use crate::models::{
@@ -119,7 +122,7 @@ async fn record_in_transaction(input: RecordCheckpoint) -> laravel::Result<TripC
         }
 
         if trip.status == TripStatus::Handover {
-            Box::pin(crate::actions::handovers::receive(trip.id, input.driver_id)).await?;
+            Box::pin(handovers::receive(trip.id, input.driver_id)).await?;
         }
         let mut trip = Trip::query().lock_for_update().find_or_fail(input.trip_id).await?;
 
@@ -321,12 +324,12 @@ async fn reject_if_another_delivery_pending(trip_id: u64, current_stop_id: Optio
         .get()
         .await?;
 
-    let arrived: std::collections::HashSet<u64> = checkpoints
+    let arrived: HashSet<u64> = checkpoints
         .iter()
         .filter(|checkpoint| checkpoint.checkpoint_type == CheckpointType::ArrivedDelivery)
         .filter_map(|checkpoint| checkpoint.stop_id)
         .collect();
-    let completed: std::collections::HashSet<u64> = checkpoints
+    let completed: HashSet<u64> = checkpoints
         .iter()
         .filter(|checkpoint| checkpoint.checkpoint_type == CheckpointType::Completed)
         .filter_map(|checkpoint| checkpoint.stop_id)
@@ -528,7 +531,7 @@ async fn add_delivery_stop_in_transaction(
             return Err(CheckpointError::CannotAddDeliveryStop.into());
         }
 
-        let completed_stop_ids: std::collections::HashSet<u64> = TripCheckpoint::query()
+        let completed_stop_ids: HashSet<u64> = TripCheckpoint::query()
             .filter(TripCheckpoint::trip_id.eq(trip_id))
             .filter(TripCheckpoint::checkpoint_type.eq(CheckpointType::Completed))
             .get()

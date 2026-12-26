@@ -1428,3 +1428,63 @@ async fn driver_and_dispatcher_ending_the_same_shift_at_once_ends_it_once(_app: 
     })
     .await
 }
+
+#[laravel::test]
+async fn auto_ending_and_driver_ending_a_shift_at_once_keeps_the_drivers_end_time_and_km(
+    _app: Application,
+) -> laravel::Result<()> {
+    on_own_database(async || {
+        let driver = active_driver().await?;
+        let vehicle = create!(Vehicle::factory() { odometer_km: km(1_050) }).await?;
+        let long_ago = laravel::now()
+            .checked_sub(2.days())
+            .expect("valid timestamp")
+            .timestamp();
+        let deadline = shifts::deadline_for(ShiftType::MorningHalf, long_ago);
+        let shift = open_shift_at(driver.id, ShiftType::MorningHalf, long_ago).await?;
+        create!(ShiftVehicle::factory() {
+            shift_id: shift.id,
+            vehicle: &vehicle,
+            start_km: km(1_000),
+            started_at: long_ago,
+        })
+        .await?;
+        let trip = create!(Trip::factory().empty_run() {
+            vehicle: &vehicle,
+            driver: &driver,
+            status: TripStatus::Completed,
+            started_at: long_ago,
+            completed_at: long_ago,
+        })
+        .await?;
+        create!(TripLeg::factory() {
+            trip: &trip,
+            driver: &driver,
+            shift_id: shift.id,
+            start_km: km(1_000),
+            end_km: km(1_050),
+            started_at: long_ago,
+            ended_at: long_ago,
+        })
+        .await?;
+
+        let outcome = overlap(
+            async || shifts::end(driver.id, Some(km(1_080)), None, None).await,
+            async || shifts::auto_end_due().await,
+        )
+        .await?;
+
+        outcome?;
+        let saved_shift = DriverShift::find_or_fail(shift.id).await?;
+        assert!(saved_shift.ended_at.is_some_and(|ended_at| ended_at > deadline));
+        let vehicle_row = ShiftVehicle::query()
+            .filter(ShiftVehicle::shift_id.eq(shift.id))
+            .first_or_fail()
+            .await?;
+        assert_eq!(vehicle_row.end_km, Some(km(1_080)));
+        assert_eq!(Vehicle::find_or_fail(vehicle.id).await?.odometer_km, Some(km(1_080)));
+
+        Ok(())
+    })
+    .await
+}

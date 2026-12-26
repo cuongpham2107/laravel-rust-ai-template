@@ -918,7 +918,7 @@ async fn cancelling_a_running_trip_with_km_closes_the_leg(_app: Application) -> 
 }
 
 #[laravel::test]
-async fn cancelling_a_running_trip_without_km_is_rejected(_app: Application) -> laravel::Result<()> {
+async fn cancelling_a_running_trip_below_baseline_km_is_rejected(_app: Application) -> laravel::Result<()> {
     let setup = setup_cargo_trip(km(1_000)).await?;
     checkpoints::record(mark(
         setup.trip.id,

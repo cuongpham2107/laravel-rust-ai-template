@@ -8,7 +8,7 @@ use laravel::time::{Timestamp, ToSpan};
 use crate::actions::checkpoints;
 use crate::actions::handovers::{self, HandOver};
 use crate::models::{
-    Driver, DriverShift, HandoverReason, Order, ShiftType, ShiftVehicle, Trip, TripLeg, User, Vehicle,
+    Driver, DriverShift, HandoverReason, Order, ShiftType, ShiftVehicle, Trip, TripLeg, TripStatus, User, Vehicle,
 };
 use crate::support::km::{DELTA_LONG_KM, vietnam_timestamp, vietnam_work_date};
 
@@ -262,7 +262,7 @@ async fn end_on_behalf_in_transaction(
         for leg in open_legs {
             let trip = Trip::find_or_fail(leg.trip_id).await?;
             match trip.status {
-                crate::models::TripStatus::Started | crate::models::TripStatus::Delivering => {
+                TripStatus::Started | TripStatus::Delivering => {
                     Box::pin(handovers::hand_over(HandOver {
                         trip_id: trip.id,
                         km: end_km.clone(),
@@ -274,7 +274,7 @@ async fn end_on_behalf_in_transaction(
                     }))
                     .await?;
                 }
-                crate::models::TripStatus::Delivered => {
+                TripStatus::Delivered => {
                     Box::pin(checkpoints::complete(
                         trip.id,
                         shift.driver_id,
@@ -339,8 +339,9 @@ pub async fn auto_end_due() -> laravel::Result<AutoEndSummary> {
     for shift_id in open_shift_ids {
         summary.checked += 1;
         match auto_end_one(shift_id, now).await {
-            Ok(true) => summary.ended += 1,
-            Ok(false) => summary.skipped_unfinished += 1,
+            Ok(AutoEndOutcome::Ended) => summary.ended += 1,
+            Ok(AutoEndOutcome::SkippedUnfinished) => summary.skipped_unfinished += 1,
+            Ok(AutoEndOutcome::NotDue) => {}
             Err(error) => {
                 summary.failed += 1;
                 tracing::error!(shift_id, %error, "auto-ending driver shift failed");
@@ -351,20 +352,26 @@ pub async fn auto_end_due() -> laravel::Result<AutoEndSummary> {
     Ok(summary)
 }
 
-async fn auto_end_one(shift_id: u64, now: Timestamp) -> laravel::Result<bool> {
+enum AutoEndOutcome {
+    Ended,
+    NotDue,
+    SkippedUnfinished,
+}
+
+async fn auto_end_one(shift_id: u64, now: Timestamp) -> laravel::Result<AutoEndOutcome> {
     db::transaction_with_attempts(3, async |_| {
         let mut shift = DriverShift::query().lock_for_update().find_or_fail(shift_id).await?;
         if shift.ended_at.is_some() {
-            return Ok(true);
+            return Ok(AutoEndOutcome::NotDue);
         }
 
         let deadline = deadline_for(shift.shift_type, shift.started_at);
         if now < deadline {
-            return Ok(false);
+            return Ok(AutoEndOutcome::NotDue);
         }
 
         if unfinished_trip_conflict(shift.id).await?.is_some() {
-            return Ok(false);
+            return Ok(AutoEndOutcome::SkippedUnfinished);
         }
 
         let last_activity = last_activity_at(shift.id).await?;
@@ -373,7 +380,7 @@ async fn auto_end_one(shift_id: u64, now: Timestamp) -> laravel::Result<bool> {
         close_open_vehicle(shift.id, None, true).await?;
         update!(shift { ended_at: ended_at }).await?;
 
-        Ok(true)
+        Ok(AutoEndOutcome::Ended)
     })
     .await
 }
