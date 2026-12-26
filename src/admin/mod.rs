@@ -1,3 +1,4 @@
+pub mod db_errors;
 pub mod pages;
 pub mod resources;
 
@@ -17,13 +18,11 @@ use serde_json::{Map, Value};
 
 use crate::actions::auth;
 use crate::models::{
-    AdminPolicy, AreaPolicy, CustomerPolicy, DocumentPolicy, DriverPolicy, DriverShiftPolicy, FeeRatePolicy,
-    FeeTypePolicy, FreightRatePolicy, LocationPolicy, OrderPolicy, OvertimeRegistrationPolicy, RouteTravelTimePolicy,
-    TripChargePolicy, TripKmReportPolicy, TripPolicy, TripSettlementPolicy, User, VehicleMaintenanceJobPolicy,
-    VehiclePolicy, WaitingFeeRatePolicy, ZonePolicy,
+    AdminPolicy, DriverShiftPolicy, OrderPolicy, OvertimeRegistrationPolicy, TripChargePolicy, TripKmReportPolicy,
+    TripPolicy, TripSettlementPolicy, User, VehicleMaintenanceJobPolicy,
 };
 
-use self::resources::{RoleResource, StaffAccountResource};
+use self::resources::{RoleResource, StaffAccountResource, register_master_and_pricing};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, halogen::HasLabel)]
 pub enum AdminNavGroup {
@@ -234,7 +233,9 @@ pub fn panel() -> Panel<User, Admin> {
             NavigationGroup::new(AdminNavGroup::Configuration),
         ])
         .resource::<RoleResource>()
-        .resource::<StaffAccountResource>()
+        .resource::<StaffAccountResource>();
+
+    register_master_and_pricing(panel)
         .navigation_item(
             NavigationItem::new("Bảng điều hành")
                 .url("/admin")
@@ -278,41 +279,6 @@ pub fn panel() -> Panel<User, Admin> {
                 .visible_for(TripKmReportPolicy::view_any),
         )
         .navigation_item(
-            NavigationItem::new("Bảng giá cước")
-                .url("/admin/freight-rates")
-                .icon(Icon::BadgeDollarSign)
-                .group(AdminNavGroup::FreightAndBilling)
-                .visible_for(FreightRatePolicy::view_any),
-        )
-        .navigation_item(
-            NavigationItem::new("Bảng phí chờ")
-                .url("/admin/waiting-fee-rates")
-                .icon(Icon::Hourglass)
-                .group(AdminNavGroup::FreightAndBilling)
-                .visible_for(WaitingFeeRatePolicy::view_any),
-        )
-        .navigation_item(
-            NavigationItem::new("Loại phí")
-                .url("/admin/fee-types")
-                .icon(Icon::Tags)
-                .group(AdminNavGroup::FreightAndBilling)
-                .visible_for(FeeTypePolicy::view_any),
-        )
-        .navigation_item(
-            NavigationItem::new("Đơn giá phí khác")
-                .url("/admin/fee-rates")
-                .icon(Icon::Coins)
-                .group(AdminNavGroup::FreightAndBilling)
-                .visible_for(FeeRatePolicy::view_any),
-        )
-        .navigation_item(
-            NavigationItem::new("Định mức tuyến")
-                .url("/admin/route-travel-times")
-                .icon(Icon::Timer)
-                .group(AdminNavGroup::FreightAndBilling)
-                .visible_for(RouteTravelTimePolicy::view_any),
-        )
-        .navigation_item(
             NavigationItem::new("Cước tạm tính")
                 .url("/admin/trip-charges")
                 .icon(Icon::Receipt)
@@ -325,55 +291,6 @@ pub fn panel() -> Panel<User, Admin> {
                 .icon(Icon::Wallet)
                 .group(AdminNavGroup::FreightAndBilling)
                 .visible_for(TripSettlementPolicy::view_any),
-        )
-        .navigation_item(
-            NavigationItem::new("Khu vực")
-                .url("/admin/areas")
-                .icon(Icon::Map)
-                .group(AdminNavGroup::Management)
-                .visible_for(AreaPolicy::view_any),
-        )
-        .navigation_item(
-            NavigationItem::new("Vùng")
-                .url("/admin/zones")
-                .icon(Icon::MapPin)
-                .group(AdminNavGroup::Management)
-                .visible_for(ZonePolicy::view_any),
-        )
-        .navigation_item(
-            NavigationItem::new("Địa điểm")
-                .url("/admin/locations")
-                .icon(Icon::Navigation)
-                .group(AdminNavGroup::Management)
-                .visible_for(LocationPolicy::view_any),
-        )
-        .navigation_item(
-            NavigationItem::new("Khách hàng")
-                .url("/admin/customers")
-                .icon(Icon::Building)
-                .group(AdminNavGroup::Management)
-                .visible_for(CustomerPolicy::view_any),
-        )
-        .navigation_item(
-            NavigationItem::new("Xe")
-                .url("/admin/vehicles")
-                .icon(Icon::CarFront)
-                .group(AdminNavGroup::Management)
-                .visible_for(VehiclePolicy::view_any),
-        )
-        .navigation_item(
-            NavigationItem::new("Giấy tờ")
-                .url("/admin/documents")
-                .icon(Icon::FileText)
-                .group(AdminNavGroup::Management)
-                .visible_for(DocumentPolicy::view_any),
-        )
-        .navigation_item(
-            NavigationItem::new("Lái xe")
-                .url("/admin/drivers")
-                .icon(Icon::Users)
-                .group(AdminNavGroup::Management)
-                .visible_for(DriverPolicy::view_any),
         )
         .navigation_item(
             NavigationItem::new("Nhật ký hoạt động")

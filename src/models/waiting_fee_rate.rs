@@ -8,20 +8,26 @@ use serde::{Deserialize, Serialize};
 use crate::models::{Customer, Location, User, WaitingFeeTier, Zone};
 
 /// Phí chờ áp dụng khi lấy hàng, khi trả hàng, hay cả hai.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Enum)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Enum, halogen::HasLabel, halogen::HasOptions)]
 #[serde(rename_all = "snake_case")]
 pub enum WaitingStops {
+    #[label("Điểm lấy")]
     Pickup,
+    #[label("Điểm trả")]
     Delivery,
+    #[label("Cả hai")]
     Both,
 }
 
 /// Kiểu chờ. Hàng lạnh có giá riêng khi nổ máy và khi không nổ máy; `Normal` là không phân biệt.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Enum)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Enum, halogen::HasLabel, halogen::HasOptions)]
 #[serde(rename_all = "snake_case")]
 pub enum WaitingMode {
+    #[label("Thường")]
     Normal,
+    #[label("Chạy lạnh (nổ máy)")]
     EngineOn,
+    #[label("Tắt máy")]
     EngineOff,
 }
 

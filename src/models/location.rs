@@ -7,21 +7,28 @@ use serde::{Deserialize, Serialize};
 
 use crate::models::{User, Zone};
 
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Enum)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Enum, halogen::HasLabel, halogen::HasOptions)]
 #[serde(rename_all = "snake_case")]
 pub enum LocationType {
+    #[label("Điểm lấy hàng")]
     Pickup,
+    #[label("Điểm trả hàng")]
     Delivery,
+    #[label("Kho")]
     Warehouse,
+    #[label("Khác")]
     Other,
+    #[label("Xưởng / Trạm đăng kiểm")]
     Bdsc,
 }
 
 /// Hình dạng phạm vi quanh địa điểm, dùng để nhận biết xe đã đến nơi.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Enum)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Enum, halogen::HasLabel, halogen::HasOptions)]
 #[serde(rename_all = "snake_case")]
 pub enum GeofenceType {
+    #[label("Hình tròn")]
     Circle,
+    #[label("Hình chữ nhật")]
     Rectangle,
 }
 

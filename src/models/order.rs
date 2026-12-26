@@ -21,19 +21,23 @@ pub enum OrderStatus {
 }
 
 /// `Hhhk` là đơn hàng hóa hàng không, `External` là đơn hàng ngoài.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Enum)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Enum, halogen::HasLabel, halogen::HasOptions)]
 pub enum OrderType {
+    #[label("HHHK")]
     #[serde(rename = "HHHK")]
     Hhhk,
+    #[label("Hàng ngoài")]
     #[serde(rename = "external")]
     External,
 }
 
 /// `Gcr` là hàng thường, `Dgr` là hàng nguy hiểm.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Enum)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Enum, halogen::HasLabel, halogen::HasOptions)]
 #[serde(rename_all = "UPPERCASE")]
 pub enum CargoType {
+    #[label("GCR (Hàng thường)")]
     Gcr,
+    #[label("DGR (Hàng nguy hiểm)")]
     Dgr,
 }
 

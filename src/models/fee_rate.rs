@@ -7,23 +7,32 @@ use serde::{Deserialize, Serialize};
 
 use crate::models::{Customer, FeeRatePlace, FeeType, Location, User, Zone};
 
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Enum)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Enum, halogen::HasLabel, halogen::HasOptions)]
 #[serde(rename_all = "snake_case")]
 pub enum FeeCalcMethod {
+    #[label("Nhập tay")]
     Manual,
+    #[label("Cố định")]
     Fixed,
+    #[label("Theo pallet")]
     PerPallet,
+    #[label("Theo kiện")]
     PerPackage,
+    #[label("Theo điểm rẽ")]
     PerExtraDrop,
+    #[label("% cước cơ bản")]
     PercentOfBase,
 }
 
 /// Phí áp dụng khi nơi khai báo là điểm lấy, điểm trả, hay một trong hai.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Enum)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Enum, halogen::HasLabel, halogen::HasOptions)]
 #[serde(rename_all = "snake_case")]
 pub enum LocationMatchMode {
+    #[label("Lấy hoặc trả")]
     Any,
+    #[label("Điểm lấy")]
     Pickup,
+    #[label("Điểm trả")]
     Delivery,
 }
 

@@ -9,6 +9,7 @@ pub mod km_reports;
 pub mod maintenance;
 pub mod orders;
 pub mod overtime;
+pub mod pricing_admin;
 pub mod roles;
 pub mod settlements;
 pub mod shifts;

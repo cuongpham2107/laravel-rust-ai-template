@@ -8,10 +8,12 @@ use serde::{Deserialize, Serialize};
 use crate::models::{Document, DriverShift, Trip, User, Vehicle};
 
 /// Lái xe trực ngày chẵn hay ngày lẻ. Mỗi xe có tối đa một người cho mỗi loại.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Enum)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Enum, halogen::HasLabel, halogen::HasOptions)]
 #[serde(rename_all = "snake_case")]
 pub enum WorkShift {
+    #[label("Ca chẵn")]
     Even,
+    #[label("Ca lẻ")]
     Odd,
 }
 
