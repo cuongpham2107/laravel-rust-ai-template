@@ -7,10 +7,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::admin::widgets::{
     BillingOverviewStatsWidget, CargoVolumeChartWidget, DispatchAlertWidget, DocumentExpiryAlertWidget,
-    ExternalRevenueChartWidget, ExternalVehicleChartWidget, KmTrendChartWidget, OperationalStatsWidget,
-    OperationsKpiTrendChartWidget, OrderAreaChartWidget, OrderTypeChartWidget, TopCustomerBillingWidget,
-    TripTrendChartWidget, VehicleKmOverChartWidget, VehicleKmOverCostTrendChartWidget, VehicleStatusChartWidget,
-    WorkHoursTrendChartWidget,
+    ExternalMonthlyRevenueChartWidget, ExternalRevenueChartWidget, ExternalVehicleChartWidget, KmTrendChartWidget,
+    OperationalStatsWidget, OperationsKpiTrendChartWidget, OrderAreaChartWidget, OrderTypeChartWidget,
+    TopCustomerBillingWidget, TripTrendChartWidget, VehicleKmOverChartWidget, VehicleKmOverCostTrendChartWidget,
+    VehicleStatusChartWidget, WorkHoursTrendChartWidget,
 };
 use crate::models::{AdminPolicy, User};
 
@@ -146,6 +146,7 @@ pub fn widgets(widgets: Widgets<User, DashboardPeriodFilter>) -> Widgets<User, D
         .add::<OperationalStatsWidget>()
         .add_with::<BillingOverviewStatsWidget>(|widget| widget.visible_for(AdminPolicy::view_financial_widgets))
         .add_with::<ExternalRevenueChartWidget>(|widget| widget.visible_for(AdminPolicy::view_financial_widgets))
+        .add_with::<ExternalMonthlyRevenueChartWidget>(|widget| widget.visible_for(AdminPolicy::view_financial_widgets))
         .add::<DispatchAlertWidget>()
         .add::<DocumentExpiryAlertWidget>()
         .add::<TripTrendChartWidget>()

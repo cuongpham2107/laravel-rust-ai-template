@@ -3,6 +3,7 @@
  * Giữ `@import '@halogenhq/react/app.css'` ở dòng đầu tiên để giữ nguyên thứ tự cascade layer của UI SDK.
  */
 @import '@halogenhq/react/app.css';
+@import 'leaflet/dist/leaflet.css';
 
 /* Quét toàn bộ trang custom và component React để Tailwind biên dịch đủ utility classes. */
 @source '../../js/pages/Admin';

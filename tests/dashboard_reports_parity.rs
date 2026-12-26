@@ -2,14 +2,15 @@ use app::actions::km_cycles::update_cycle_limit;
 use app::actions::roles;
 use app::admin::widgets::{
     BillingOverviewStatsWidget, CargoVolumeChartWidget, DispatchAlertWidget, DocumentExpiryAlertWidget,
-    ExternalRevenueChartWidget, ExternalVehicleChartWidget, KmTrendChartWidget, OperationalStatsWidget,
-    OperationsKpiTrendChartWidget, OrderAreaChartWidget, OrderTypeChartWidget, TopCustomerBillingWidget,
-    TripTrendChartWidget, VehicleKmOverChartWidget, VehicleKmOverCostTrendChartWidget, VehicleStatusChartWidget,
-    WorkHoursTrendChartWidget,
+    ExternalMonthlyRevenueChartWidget, ExternalRevenueChartWidget, ExternalVehicleChartWidget, KmTrendChartWidget,
+    OperationalStatsWidget, OperationsKpiTrendChartWidget, OrderAreaChartWidget, OrderTypeChartWidget,
+    TopCustomerBillingWidget, TripTrendChartWidget, VehicleKmOverChartWidget, VehicleKmOverCostTrendChartWidget,
+    VehicleStatusChartWidget, WorkHoursTrendChartWidget,
 };
 use app::models::{
-    CheckpointType, Driver, DriverShift, Role, ShiftType, Trip, TripCharge, TripCheckpoint, TripKmReport, TripLeg,
-    TripStatus, User, Vehicle, VehicleKmCycle, VehicleOwner, VehiclePosition,
+    Area, CheckpointType, Customer, Driver, DriverShift, Order, OrderType, Role, ShiftType, Trip, TripCharge,
+    TripCheckpoint, TripKmReport, TripLeg, TripStatus, User, Vehicle, VehicleAvailability, VehicleKmCycle,
+    VehicleOwner, VehicleOwnership, VehiclePosition,
 };
 use app::seeders;
 use app::testing::on_own_database;
@@ -109,7 +110,7 @@ async fn dashboard_filter_switches_between_this_month_and_last_month_at_one_am_v
 }
 
 #[laravel::test]
-async fn dashboard_shows_all_17_widgets_and_hides_all_four_billing_widgets_from_dispatcher(
+async fn dashboard_shows_all_18_widgets_and_hides_all_five_billing_widgets_from_dispatcher(
     app: Application,
 ) -> laravel::Result<()> {
     seeders::roles().await?;
@@ -132,6 +133,7 @@ async fn dashboard_shows_all_17_widgets_and_hides_all_four_billing_widgets_from_
         page.assert_widget_visible::<OperationsKpiTrendChartWidget>(),
         page.assert_widget_visible::<BillingOverviewStatsWidget>(),
         page.assert_widget_visible::<ExternalRevenueChartWidget>(),
+        page.assert_widget_visible::<ExternalMonthlyRevenueChartWidget>(),
         page.assert_widget_visible::<VehicleKmOverCostTrendChartWidget>(),
         page.assert_widget_visible::<TopCustomerBillingWidget>(),
     ] {}
@@ -147,6 +149,7 @@ async fn dashboard_shows_all_17_widgets_and_hides_all_four_billing_widgets_from_
     dispatcher_page.assert_widget_visible::<OperationalStatsWidget>();
     dispatcher_page.assert_widget_hidden::<BillingOverviewStatsWidget>();
     dispatcher_page.assert_widget_hidden::<ExternalRevenueChartWidget>();
+    dispatcher_page.assert_widget_hidden::<ExternalMonthlyRevenueChartWidget>();
     dispatcher_page.assert_widget_hidden::<VehicleKmOverCostTrendChartWidget>();
     dispatcher_page.assert_widget_hidden::<TopCustomerBillingWidget>();
 
@@ -154,10 +157,12 @@ async fn dashboard_shows_all_17_widgets_and_hides_all_four_billing_widgets_from_
     for forbidden in [
         "widget:billing-overview-stats-widget",
         "widget:external-revenue-chart-widget",
+        "widget:external-monthly-revenue-chart-widget",
         "widget:vehicle-km-over-cost-trend-chart-widget",
         "widget:top-customer-billing-widget",
         "Doanh thu vận chuyển",
         "Doanh thu theo ngày",
+        "So sánh cước Hàng ngoài theo tháng",
         "Tiền vượt KM theo tháng",
         "Khách hàng doanh thu cao nhất",
     ] {
@@ -412,6 +417,179 @@ async fn driver_duty_report_includes_summary_widget_metrics(app: Application) ->
 }
 
 #[laravel::test]
+async fn billing_widget_reads_trip_charges_total_and_revenue_charts_use_it(app: Application) -> laravel::Result<()> {
+    seeders::roles().await?;
+    let admin = super_admin().await?;
+    app.travel_to(at("2026-12-10T09:00:00+07:00"));
+    let vehicle = Vehicle::factory().create().await?;
+    let area = Area::factory().create().await?;
+    let customer = Customer::factory().create().await?;
+
+    for _ in 0..2 {
+        let order = create!(Order::factory() {
+            area: &area,
+            customer: &customer,
+            order_type: OrderType::External,
+            chargeable_weight: Some(dec("1000")),
+            planned_loading_at: Some(at("2026-12-05T08:00:00+07:00")),
+        })
+        .await?;
+        let trip = create!(Trip::factory() {
+            order: &order,
+            vehicle: &vehicle,
+            status: TripStatus::Completed,
+            started_at: at("2026-12-05T08:00:00+07:00"),
+            delivered_at: at("2026-12-05T10:00:00+07:00"),
+            completed_at: at("2026-12-05T10:00:00+07:00"),
+        })
+        .await?;
+        create!(TripCharge::factory() {
+            trip: &trip,
+            customer: &customer,
+            base_price: Some(dec("1750000")),
+            adjusted_price: Some(dec("1750000")),
+            subtotal: dec("1750000"),
+            total: dec("1750000"),
+        })
+        .await?;
+    }
+
+    let cancelled_order = create!(Order::factory() {
+        area: &area,
+        customer: &customer,
+        order_type: OrderType::External,
+        chargeable_weight: Some(dec("1000")),
+        planned_loading_at: Some(at("2026-12-06T08:00:00+07:00")),
+    })
+    .await?;
+    let cancelled_trip = create!(Trip::factory() {
+        order: &cancelled_order,
+        vehicle: &vehicle,
+        status: TripStatus::Cancelled,
+        cancelled_at: Some(at("2026-12-06T08:30:00+07:00")),
+    })
+    .await?;
+    create!(TripCharge::factory() {
+        trip: &cancelled_trip,
+        customer: &customer,
+        base_price: Some(dec("999000")),
+        adjusted_price: Some(dec("999000")),
+        subtotal: dec("999000"),
+        total: dec("999000"),
+    })
+    .await?;
+
+    let page = app.get("/admin").acting_as(&admin).await.assert_ok().assert_halogen();
+
+    let billing = serde_json::to_value(page.widget_data::<BillingOverviewStatsWidget>().await)?;
+    assert_eq!(stat_value(&billing, "Tổng cước Hàng ngoài"), json!("3.500.000 đ"));
+    assert_eq!(stat_value(&billing, "Đơn thiếu giá / tải trọng"), json!(0));
+    assert_eq!(stat_value(&billing, "Chưa khoá bảng kê"), json!(2));
+    assert_eq!(stat_value(&billing, "Đã khoá bảng kê"), json!(0));
+
+    let daily = serde_json::to_value(page.widget_data::<ExternalRevenueChartWidget>().await)?;
+    assert_eq!(daily["labels"], json!(["2026-12-05"]));
+    assert_eq!(daily["datasets"][0]["data"], json!([3_500_000.0]));
+
+    let monthly = serde_json::to_value(page.widget_data::<ExternalMonthlyRevenueChartWidget>().await)?;
+    assert_eq!(monthly["labels"][2], json!("T12/2026"));
+    assert_eq!(monthly["datasets"][0]["data"][2], json!(3_500_000.0));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn operational_stats_show_company_fleet_ready_drivers_and_today_orders(app: Application) -> laravel::Result<()> {
+    seeders::roles().await?;
+    let admin = super_admin().await?;
+    app.travel_to(at("2026-12-26T10:00:00+07:00"));
+
+    create!(Vehicle::factory() {
+        plate_number: "29C-30001",
+        availability: VehicleAvailability::Available,
+    })
+    .await?;
+    let working_vehicle = create!(Vehicle::factory() {
+        plate_number: "29C-30002",
+        availability: VehicleAvailability::Available,
+    })
+    .await?;
+    create!(Vehicle::factory() {
+        plate_number: "29C-30003",
+        ownership: VehicleOwnership::Rent,
+    })
+    .await?;
+
+    let area = Area::factory().create().await?;
+    let customer = Customer::factory().create().await?;
+    let active_order = create!(Order::factory() {
+        area: &area,
+        customer: &customer,
+        order_type: OrderType::External,
+    })
+    .await?;
+    create!(Trip::factory() {
+        order: &active_order,
+        vehicle: &working_vehicle,
+        status: TripStatus::Started,
+        started_at: at("2026-12-26T09:30:00+07:00"),
+    })
+    .await?;
+    let done_order = create!(Order::factory() {
+        area: &area,
+        customer: &customer,
+        order_type: OrderType::External,
+    })
+    .await?;
+    create!(Trip::factory() {
+        order: &done_order,
+        vehicle: &working_vehicle,
+        status: TripStatus::Completed,
+        started_at: at("2026-12-26T08:00:00+07:00"),
+        delivered_at: at("2026-12-26T08:30:00+07:00"),
+        completed_at: at("2026-12-26T09:00:00+07:00"),
+    })
+    .await?;
+
+    let active_driver_user = create!(User::factory() {
+        name: "Tài xế trong ca",
+        phone: Some("0909123456"),
+        is_active: true,
+    })
+    .await?;
+    let active_driver = create!(Driver::factory() { user: &active_driver_user }).await?;
+    create!(DriverShift::factory() {
+        driver: &active_driver,
+        shift_type: ShiftType::Full,
+        started_at: at("2026-12-26T08:00:00+07:00"),
+    })
+    .await?;
+    let idle_driver_user = create!(User::factory() {
+        name: "Tài xế chờ ca",
+        is_active: true,
+    })
+    .await?;
+    create!(Driver::factory() { user: &idle_driver_user }).await?;
+    let inactive_driver_user = create!(User::factory() {
+        name: "Tài xế nghỉ việc",
+        is_active: false,
+    })
+    .await?;
+    create!(Driver::factory() { user: &inactive_driver_user }).await?;
+
+    let page = app.get("/admin").acting_as(&admin).await.assert_ok().assert_halogen();
+    let data = serde_json::to_value(page.widget_data::<OperationalStatsWidget>().await)?;
+    assert_eq!(stat_value(&data, "Xe công ty sẵn sàng"), json!("1 / 2"));
+    assert_eq!(stat_value(&data, "Tài xế trong ca"), json!("1 / 2"));
+    assert_eq!(stat_value(&data, "Đơn hàng đang xử lý"), json!(1));
+    assert_eq!(stat_value(&data, "Hoàn thành hôm nay"), json!(1));
+    assert_eq!(stat_value(&data, "Chuyến xe hôm nay"), json!(2));
+    assert_eq!(stat_value(&data, "Chuyến hôm nay"), json!(2));
+
+    Ok(())
+}
+
+#[laravel::test]
 async fn google_map_stats_overview_counts_moving_stale_gps_and_active_trips(app: Application) -> laravel::Result<()> {
     seeders::roles().await?;
     app.travel_to(at("2026-12-26T10:00:00+07:00"));
@@ -441,6 +619,11 @@ async fn google_map_stats_overview_counts_moving_stale_gps_and_active_trips(app:
         recorded_at: at("2026-12-26T09:35:00+07:00"),
     })
     .await?;
+    create!(Vehicle::factory() {
+        plate_number: "29C-33333",
+        ownership: VehicleOwnership::Rent,
+    })
+    .await?;
 
     app.get("/admin/google-map-tracking")
         .acting_as(&dispatcher)
@@ -448,10 +631,28 @@ async fn google_map_stats_overview_counts_moving_stale_gps_and_active_trips(app:
         .assert_ok()
         .assert_inertia()
         .component("Admin/GoogleMapTracking")
+        .equals("fleet_scope", "company")
         .equals("stats.moving_vehicles", 1)
         .equals("stats.stopped_vehicles", 1)
         .equals("stats.stale_gps_vehicles", 1)
-        .equals("stats.active_trips", 1);
+        .equals("stats.active_trips", 1)
+        .equals("stats.total_vehicles", 2)
+        .equals("stats.running_count", 1)
+        .equals("stats.available_count", 1)
+        .equals("stats.maintenance_count", 0)
+        .equals("stats.off_count", 0)
+        .satisfies("vehicles", |vehicles: Vec<Value>| {
+            vehicles.len() == 2 && vehicles.iter().all(|vehicle| vehicle["plate_number"] != "29C-33333")
+        });
+
+    app.get("/admin/google-map-tracking?ownership=all")
+        .acting_as(&dispatcher)
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .component("Admin/GoogleMapTracking")
+        .equals("fleet_scope", "all")
+        .equals("stats.total_vehicles", 3);
 
     Ok(())
 }
