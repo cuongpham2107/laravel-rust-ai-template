@@ -468,7 +468,7 @@ async fn raise_odometer(vehicle_id: u64, km: Decimal) -> laravel::Result<()> {
     Ok(())
 }
 
-async fn recompute_trip(trip: &Trip) -> laravel::Result<()> {
+pub(crate) async fn recompute_trip(trip: &Trip) -> laravel::Result<()> {
     let marks = TripCheckpoint::query()
         .filter(TripCheckpoint::trip_id.eq(trip.id))
         .get()

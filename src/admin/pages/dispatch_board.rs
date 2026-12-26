@@ -1304,15 +1304,18 @@ impl PageHandler<VehicleDispatchBoard> for CreateEmptyTripHandler {
     async fn handle(user: &User, input: CreateEmptyTripInput) -> Result<Value> {
         let trip = special_trips::create_special_trip(
             NewSpecialTrip {
-                kind: crate::models::TripKind::Empty,
+                kind: special_trips::SpecialTripKind::Empty,
                 vehicle_id: input.vehicle_id,
                 driver_id: input.driver_id,
-                start_location_id: input.start_location_id,
-                start_address: input.start_address,
-                end_location_id: input.end_location_id,
-                end_address: input.end_address,
+                start: (input.start_location_id.is_some() || input.start_address.is_some()).then(|| NewStop {
+                    location_id: input.start_location_id,
+                    address: input.start_address,
+                }),
+                end: (input.end_location_id.is_some() || input.end_address.is_some()).then(|| NewStop {
+                    location_id: input.end_location_id,
+                    address: input.end_address,
+                }),
                 note: input.note,
-                planned_at: None,
             },
             user,
         )

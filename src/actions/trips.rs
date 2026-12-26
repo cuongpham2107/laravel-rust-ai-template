@@ -28,6 +28,10 @@ pub enum TripStatusError {
 
 /// Hàm duy nhất ghi `trips.status` sau khi chuyến đã tạo.
 pub async fn change_status(trip_id: u64, to: TripStatus, at: Timestamp) -> laravel::Result<Trip> {
+    Box::pin(change_status_inner(trip_id, to, at)).await
+}
+
+async fn change_status_inner(trip_id: u64, to: TripStatus, at: Timestamp) -> laravel::Result<Trip> {
     if i64::try_from(trip_id).is_err() {
         return Err(ModelNotFound {
             model: "Trip",

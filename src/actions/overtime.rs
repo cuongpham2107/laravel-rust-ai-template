@@ -3,31 +3,39 @@ use laravel::errors::Status;
 use laravel::model::{ModelNotFound, create, update};
 use laravel::time::civil::Date;
 
-use crate::models::{Driver, OvertimeRegistration, OvertimeStatus, ShiftType, User};
+use crate::models::{OvertimeRegistration, OvertimeStatus, ShiftType, User};
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error, Status)]
 pub enum OvertimeError {
-    #[error("Bạn không thể tự duyệt đơn tăng ca của mình.")]
-    #[status(403)]
-    Forbidden,
-
-    #[error("Lái xe đã đăng ký ca này trong ngày.")]
+    #[error("Lái xe đã đăng ký tăng ca cho ngày và loại ca này.")]
     #[status(409)]
     AlreadyRegistered,
 
     #[error("Đơn tăng ca đã được xử lý.")]
     #[status(409)]
     AlreadyReviewed,
+
+    #[error("Không có quyền duyệt đơn tăng ca này.")]
+    #[status(403)]
+    Forbidden,
 }
 
-/// Lái xe đăng ký tăng ca cho chính mình.
+/// Đăng ký tăng ca cho lái xe.
 pub async fn register(
     driver_id: u64,
     shift_type: ShiftType,
     date: Date,
     notes: Option<String>,
 ) -> laravel::Result<OvertimeRegistration> {
-    let outcome = create!(OvertimeRegistration {
+    if i64::try_from(driver_id).is_err() {
+        return Err(ModelNotFound {
+            model: "Driver",
+            key: Some(driver_id.to_string()),
+        }
+        .into());
+    }
+
+    let created = create!(OvertimeRegistration {
         driver_id: driver_id,
         shift_type: shift_type,
         overtime_date: date,
@@ -35,44 +43,25 @@ pub async fn register(
     })
     .await;
 
-    match outcome {
+    match created {
         Ok(registration) => Ok(registration),
-        Err(error) if is_constraint(&error, "overtime_registrations_once_unique") => {
-            Err(OvertimeError::AlreadyRegistered.into())
-        }
+        Err(error) if is_duplicate_registration(&error) => Err(OvertimeError::AlreadyRegistered.into()),
         Err(error) => Err(error),
     }
 }
 
-/// Điều hành duyệt hoặc từ chối một đơn tăng ca đang chờ; mỗi đơn chỉ xử lý một lần.
-pub async fn review(
-    registration_id: u64,
-    approve: bool,
-    reviewer: &User,
-) -> laravel::Result<OvertimeRegistration> {
-    if i64::try_from(registration_id).is_err() {
-        return Err(ModelNotFound {
-            model: "OvertimeRegistration",
-            key: Some(registration_id.to_string()),
-        }
-        .into());
-    }
-
+/// Duyệt hoặc từ chối đơn tăng ca đang chờ; lái xe không được tự duyệt đơn của mình.
+pub async fn review(registration_id: u64, approve: bool, reviewer: &User) -> laravel::Result<OvertimeRegistration> {
     db::transaction(async |_| {
         let mut registration = OvertimeRegistration::query()
             .lock_for_update()
+            .with(OvertimeRegistration::driver)
             .find_or_fail(registration_id)
             .await?;
 
-        let reviewing_own = Driver::query()
-            .filter(Driver::id.eq(registration.driver_id))
-            .filter(Driver::user_id.eq(reviewer.id))
-            .exists()
-            .await?;
-        if reviewing_own {
+        if registration.driver.user_id == reviewer.id {
             return Err(OvertimeError::Forbidden.into());
         }
-
         if registration.status != OvertimeStatus::Pending {
             return Err(OvertimeError::AlreadyReviewed.into());
         }
@@ -85,7 +74,7 @@ pub async fn review(
         update!(registration {
             status: status,
             confirmed_at: laravel::now().timestamp(),
-            confirmed_by: Some(reviewer.id),
+            confirmed_by: reviewer.id,
         })
         .await?;
 
@@ -94,10 +83,10 @@ pub async fn review(
     .await
 }
 
-fn is_constraint(error: &laravel::Error, expected: &str) -> bool {
+fn is_duplicate_registration(error: &laravel::Error) -> bool {
     error
         .downcast_ref::<DatabaseError>()
         .and_then(|db_error| db_error.as_server_error())
         .and_then(|server_error| server_error.constraint.as_deref())
-        == Some(expected)
+        == Some("overtime_registrations_once_unique")
 }

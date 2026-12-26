@@ -66,9 +66,11 @@ impl OrderStatus {
 /// `Hhhk` là đơn hàng hóa hàng không, `External` là đơn hàng ngoài.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Enum, halogen::HasLabel, halogen::HasOptions)]
 pub enum OrderType {
+    #[label("HHHK")]
     #[serde(rename = "HHHK")]
     #[label("HHHK")]
     Hhhk,
+    #[label("Hàng ngoài")]
     #[serde(rename = "external")]
     #[label("Hàng ngoài")]
     External,
@@ -78,9 +80,9 @@ pub enum OrderType {
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Enum, halogen::HasLabel, halogen::HasOptions)]
 #[serde(rename_all = "UPPERCASE")]
 pub enum CargoType {
-    #[label("Hàng thường")]
+    #[label("GCR (Hàng thường)")]
     Gcr,
-    #[label("Hàng nguy hiểm")]
+    #[label("DGR (Hàng nguy hiểm)")]
     Dgr,
 }
 

@@ -193,7 +193,7 @@ impl halogen::Action<TripResource> for EditTripCheckpoint {
         apply_checkpoint_edits(
             trip.id,
             CheckpointEdits {
-                updates: vec![CheckpointEdit {
+                edits: vec![CheckpointEdit {
                     checkpoint_id: input.checkpoint_id,
                     adjusted_at: input.adjusted_at,
                     km_reading: input.km_reading,
@@ -248,7 +248,7 @@ impl halogen::Action<TripResource> for DeleteTripCheckpoint {
         apply_checkpoint_edits(
             trip.id,
             CheckpointEdits {
-                updates: Vec::new(),
+                edits: Vec::new(),
                 deletes: vec![input.checkpoint_id],
             },
             user,

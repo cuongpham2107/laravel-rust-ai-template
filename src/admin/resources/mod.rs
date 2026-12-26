@@ -1,15 +1,85 @@
+mod areas;
+mod customers;
+mod documents;
+mod drivers;
 mod driver_shifts;
+mod fee_rates;
+mod fee_types;
+mod freight_rates;
+mod locations;
 mod orders;
 mod overtime_registrations;
 mod roles;
+mod route_travel_times;
 mod staff_accounts;
 mod trips;
 mod vehicle_maintenance_jobs;
+mod vehicles;
+mod waiting_fee_rates;
+mod zones;
 
+use halogen::{Notification, Panel, Status};
+
+use crate::models::User;
+use crate::services::imports::ImportReport;
+
+pub use crate::actions::pricing_admin::{FeeRatePlaceRow, WaitingFeeTierRow};
+pub use areas::AreaResource;
+pub use customers::{CustomerInput, CustomerResource};
+pub use documents::{DocumentResource, ImportDocumentsAction, ImportDocumentsInput};
 pub use driver_shifts::DriverShiftResource;
+pub use drivers::{DriverInput, DriverResource};
+pub use fee_rates::{FeeRateInput, FeeRateResource};
+pub use fee_types::FeeTypeResource;
+pub use freight_rates::{FreightRateInput, FreightRateResource, ImportFreightRatesAction, ImportFreightRatesInput};
+pub use locations::LocationResource;
 pub use orders::OrderResource;
 pub use overtime_registrations::OvertimeRegistrationResource;
 pub use roles::RoleResource;
+pub use route_travel_times::{ImportRouteTravelTimesAction, ImportRouteTravelTimesInput, RouteTravelTimeResource};
 pub use staff_accounts::StaffAccountResource;
 pub use trips::TripResource;
 pub use vehicle_maintenance_jobs::VehicleMaintenanceJobResource;
+pub use vehicles::{CreateVehicleOwner, VehicleResource};
+pub use waiting_fee_rates::{WaitingFeeRateInput, WaitingFeeRateResource};
+pub use zones::ZoneResource;
+
+/// Tạo thông báo flash tóm tắt kết quả nhập Excel kèm danh sách lỗi theo dòng.
+pub(crate) fn import_notification(subject: &str, report: ImportReport) -> Notification {
+    let status = if report.errors.is_empty() {
+        Status::Success
+    } else {
+        Status::Warning
+    };
+    let mut notification = Notification::new(format!("{subject}: {} dòng thành công", report.succeeded)).status(status);
+    if !report.errors.is_empty() {
+        let mut lines: Vec<String> = report
+            .errors
+            .iter()
+            .take(10)
+            .map(|error| format!("Dòng {}: {}", error.row_number, error.message))
+            .collect();
+        if report.errors.len() > 10 {
+            lines.push(format!("… và {} lỗi khác", report.errors.len() - 10));
+        }
+        notification = notification.body(lines.join("\n"));
+    }
+    notification
+}
+
+/// Đăng ký 7 resource danh mục nền tảng và 5 resource bảng giá/định mức vào Halogen panel.
+pub fn register_master_and_pricing(panel: Panel<User, halogen::Admin>) -> Panel<User, halogen::Admin> {
+    panel
+        .resource::<AreaResource>()
+        .resource::<ZoneResource>()
+        .resource::<LocationResource>()
+        .resource::<CustomerResource>()
+        .resource::<VehicleResource>()
+        .resource::<DocumentResource>()
+        .resource::<DriverResource>()
+        .resource::<FreightRateResource>()
+        .resource::<WaitingFeeRateResource>()
+        .resource::<FeeTypeResource>()
+        .resource::<FeeRateResource>()
+        .resource::<RouteTravelTimeResource>()
+}

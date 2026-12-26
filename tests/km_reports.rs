@@ -59,92 +59,96 @@ struct SixMarkTrip {
 }
 
 async fn create_six_mark_completed_trip() -> laravel::Result<SixMarkTrip> {
-    let order = Order::factory().create().await?;
-    let pickup = create!(RouteStop::factory() { order: &order, kind: StopKind::Pickup, sequence: 1_i16 }).await?;
-    let delivery = create!(RouteStop::factory() { order: &order, kind: StopKind::Delivery, sequence: 1_i16 }).await?;
-    let vehicle =
-        create!(Vehicle::factory() { ownership: VehicleOwnership::Company, odometer_km: km(108_000) }).await?;
-    let user = create!(User::factory() { is_active: true }).await?;
-    let driver = create!(Driver::factory() { user: &user, vehicle: &vehicle }).await?;
-    let trip = create!(Trip::factory() { order: &order, vehicle: &vehicle, driver: &driver }).await?;
-    shifts::open(OpenShift {
-        driver_id: driver.id,
-        shift_type: ShiftType::Full,
-        vehicle_id: Some(vehicle.id),
-        lat: None,
-        lng: None,
-    })
-    .await?;
-
-    let started_cp = checkpoints::record(mark(
-        trip.id,
-        driver.id,
-        CheckpointType::Started,
-        None,
-        Some(km(108_000)),
-        at("2026-10-21T08:00:00+07:00"),
-    ))
-    .await?;
-    let arrived_pickup_cp = checkpoints::record(mark(
-        trip.id,
-        driver.id,
-        CheckpointType::ArrivedPickup,
-        Some(pickup.id),
-        Some(km(108_020)),
-        at("2026-10-21T08:10:00+07:00"),
-    ))
-    .await?;
-    let left_pickup_cp = checkpoints::record(mark(
-        trip.id,
-        driver.id,
-        CheckpointType::LeftPickup,
-        Some(pickup.id),
-        Some(km(108_020)),
-        at("2026-10-21T08:20:00+07:00"),
-    ))
-    .await?;
-    let arrived_delivery_cp = checkpoints::record(mark(
-        trip.id,
-        driver.id,
-        CheckpointType::ArrivedDelivery,
-        Some(delivery.id),
-        Some(km(108_080)),
-        at("2026-10-21T09:00:00+07:00"),
-    ))
-    .await?;
-    let completed_cp = checkpoints::record(mark(
-        trip.id,
-        driver.id,
-        CheckpointType::Completed,
-        Some(delivery.id),
-        Some(km(108_080)),
-        at("2026-10-21T09:10:00+07:00"),
-    ))
-    .await?;
-    checkpoints::complete(
-        trip.id,
-        driver.id,
-        km(108_090),
-        Some(at("2026-10-21T09:20:00+07:00")),
-        Vec::new(),
-    )
-    .await?;
-    let end_cp = TripCheckpoint::query()
-        .filter(TripCheckpoint::trip_id.eq(trip.id))
-        .filter(TripCheckpoint::checkpoint_type.eq(CheckpointType::End))
-        .first_or_fail()
+    Box::pin(async {
+        let order = Order::factory().create().await?;
+        let pickup = create!(RouteStop::factory() { order: &order, kind: StopKind::Pickup, sequence: 1_i16 }).await?;
+        let delivery =
+            create!(RouteStop::factory() { order: &order, kind: StopKind::Delivery, sequence: 1_i16 }).await?;
+        let vehicle =
+            create!(Vehicle::factory() { ownership: VehicleOwnership::Company, odometer_km: km(108_000) }).await?;
+        let user = create!(User::factory() { is_active: true }).await?;
+        let driver = create!(Driver::factory() { user: &user, vehicle: &vehicle }).await?;
+        let trip = create!(Trip::factory() { order: &order, vehicle: &vehicle, driver: &driver }).await?;
+        shifts::open(OpenShift {
+            driver_id: driver.id,
+            shift_type: ShiftType::Full,
+            vehicle_id: Some(vehicle.id),
+            lat: None,
+            lng: None,
+        })
         .await?;
 
-    Ok(SixMarkTrip {
-        trip: Trip::find_or_fail(trip.id).await?,
-        driver,
-        started_cp,
-        arrived_pickup_cp,
-        left_pickup_cp,
-        arrived_delivery_cp,
-        completed_cp,
-        end_cp,
+        let started_cp = checkpoints::record(mark(
+            trip.id,
+            driver.id,
+            CheckpointType::Started,
+            None,
+            Some(km(108_000)),
+            at("2026-10-21T08:00:00+07:00"),
+        ))
+        .await?;
+        let arrived_pickup_cp = checkpoints::record(mark(
+            trip.id,
+            driver.id,
+            CheckpointType::ArrivedPickup,
+            Some(pickup.id),
+            Some(km(108_020)),
+            at("2026-10-21T08:10:00+07:00"),
+        ))
+        .await?;
+        let left_pickup_cp = checkpoints::record(mark(
+            trip.id,
+            driver.id,
+            CheckpointType::LeftPickup,
+            Some(pickup.id),
+            Some(km(108_020)),
+            at("2026-10-21T08:20:00+07:00"),
+        ))
+        .await?;
+        let arrived_delivery_cp = checkpoints::record(mark(
+            trip.id,
+            driver.id,
+            CheckpointType::ArrivedDelivery,
+            Some(delivery.id),
+            Some(km(108_080)),
+            at("2026-10-21T09:00:00+07:00"),
+        ))
+        .await?;
+        let completed_cp = checkpoints::record(mark(
+            trip.id,
+            driver.id,
+            CheckpointType::Completed,
+            Some(delivery.id),
+            Some(km(108_080)),
+            at("2026-10-21T09:10:00+07:00"),
+        ))
+        .await?;
+        checkpoints::complete(
+            trip.id,
+            driver.id,
+            km(108_090),
+            Some(at("2026-10-21T09:20:00+07:00")),
+            Vec::new(),
+        )
+        .await?;
+        let end_cp = TripCheckpoint::query()
+            .filter(TripCheckpoint::trip_id.eq(trip.id))
+            .filter(TripCheckpoint::checkpoint_type.eq(CheckpointType::End))
+            .first_or_fail()
+            .await?;
+
+        Ok(SixMarkTrip {
+            trip: Trip::find_or_fail(trip.id).await?,
+            driver,
+            started_cp,
+            arrived_pickup_cp,
+            left_pickup_cp,
+            arrived_delivery_cp,
+            completed_cp,
+            end_cp,
+        })
     })
+    .await
 }
 
 // ---- Lái xe báo sai số km và tạm dừng chuyến ----
@@ -372,7 +376,7 @@ async fn resolving_a_mid_trip_report_updates_checkpoints_and_recalculates_legs(
     let dispatcher = User::factory().create().await?;
 
     // Case 1: repair arrived_pickup & left_pickup from 108.020 -> 108.030 => loaded 50, total 90.
-    let setup_1 = create_six_mark_completed_trip().await?;
+    let setup_1 = Box::pin(create_six_mark_completed_trip()).await?;
     let report_1 = km_reports::report(NewKmReport {
         trip_id: setup_1.trip.id,
         driver_id: setup_1.driver.id,
@@ -410,7 +414,7 @@ async fn resolving_a_mid_trip_report_updates_checkpoints_and_recalculates_legs(
     assert_eq!((leg_1.loaded_km, leg_1.total_km), (km(50), km(90)));
 
     // Case 2: repair started 108.000 -> 107.990 => loaded 60, total 100.
-    let setup_2 = create_six_mark_completed_trip().await?;
+    let setup_2 = Box::pin(create_six_mark_completed_trip()).await?;
     let report_2 = km_reports::report(NewKmReport {
         trip_id: setup_2.trip.id,
         driver_id: setup_2.driver.id,
@@ -441,7 +445,7 @@ async fn resolving_a_mid_trip_report_updates_checkpoints_and_recalculates_legs(
     assert_eq!((leg_2.loaded_km, leg_2.total_km), (km(60), km(100)));
 
     // Case 3: repair arrived_delivery & completed 108.080 -> 108.070 => loaded 50, total 90.
-    let setup_3 = create_six_mark_completed_trip().await?;
+    let setup_3 = Box::pin(create_six_mark_completed_trip()).await?;
     let report_3 = km_reports::report(NewKmReport {
         trip_id: setup_3.trip.id,
         driver_id: setup_3.driver.id,
@@ -478,7 +482,7 @@ async fn resolving_a_mid_trip_report_updates_checkpoints_and_recalculates_legs(
     assert_eq!((leg_3.loaded_km, leg_3.total_km), (km(50), km(90)));
 
     // Case 4: repair end 108.090 -> 108.120 => loaded 60, total 120.
-    let setup_4 = create_six_mark_completed_trip().await?;
+    let setup_4 = Box::pin(create_six_mark_completed_trip()).await?;
     let report_4 = km_reports::report(NewKmReport {
         trip_id: setup_4.trip.id,
         driver_id: setup_4.driver.id,
@@ -509,7 +513,7 @@ async fn resolving_a_mid_trip_report_updates_checkpoints_and_recalculates_legs(
     assert_eq!((leg_4.loaded_km, leg_4.total_km), (km(60), km(120)));
 
     // Case 5: repair arrived_pickup 108.010, left_pickup 108.025, completed 108.085 => loaded 75, total 90.
-    let setup_5 = create_six_mark_completed_trip().await?;
+    let setup_5 = Box::pin(create_six_mark_completed_trip()).await?;
     let report_5 = km_reports::report(NewKmReport {
         trip_id: setup_5.trip.id,
         driver_id: setup_5.driver.id,

@@ -1,162 +1,234 @@
+use std::collections::{HashMap, HashSet};
+
 use laravel::db;
 use laravel::errors::Status;
-use laravel::model::{ModelNotFound, update};
+use laravel::model::update;
 use laravel::numeric::Decimal;
 use laravel::time::Timestamp;
 
-use crate::actions::trips;
-use crate::models::{
-    KmReportStatus, Order, RouteStop, StopKind, Trip, TripCheckpoint, TripKmReport, TripStatus, User,
-};
+use crate::actions::checkpoints;
+use crate::actions::km_reports;
+use crate::models::{KmReportStatus, Trip, TripCheckpoint, TripKmReport, User, Vehicle};
+use crate::support::km::KmError;
 
-/// Một bản sửa mốc lịch sử: đổi giờ hiệu lực và/hoặc số km đọc.
+/// Một mốc cần sửa giờ kế toán hoặc số km; trường `None` giữ nguyên giá trị cũ.
 pub struct CheckpointEdit {
     pub checkpoint_id: u64,
     pub adjusted_at: Option<Timestamp>,
     pub km_reading: Option<Decimal>,
 }
 
-/// Danh sách mốc cần sửa và xóa trong một lần lưu.
+impl CheckpointEdit {
+    #[must_use]
+    pub fn new(checkpoint_id: u64) -> Self {
+        Self {
+            checkpoint_id,
+            adjusted_at: None,
+            km_reading: None,
+        }
+    }
+
+    #[must_use]
+    pub fn adjusted_at(mut self, adjusted_at: Timestamp) -> Self {
+        self.adjusted_at = Some(adjusted_at);
+        self
+    }
+
+    #[must_use]
+    pub fn km_reading(mut self, km_reading: Decimal) -> Self {
+        self.km_reading = Some(km_reading);
+        self
+    }
+}
+
+pub type CheckpointUpdate = CheckpointEdit;
+
+/// Danh sách sửa và xóa mốc lịch sử của một chuyến do điều hành gửi lên.
+#[derive(Default)]
 pub struct CheckpointEdits {
-    pub updates: Vec<CheckpointEdit>,
+    pub edits: Vec<CheckpointEdit>,
     pub deletes: Vec<u64>,
+}
+
+impl CheckpointEdits {
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    #[must_use]
+    pub fn edit(mut self, edit: CheckpointEdit) -> Self {
+        self.edits.push(edit);
+        self
+    }
+
+    #[must_use]
+    pub fn delete(mut self, checkpoint_id: u64) -> Self {
+        self.deletes.push(checkpoint_id);
+        self
+    }
 }
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error, Status)]
 pub enum CheckpointEditError {
-    #[error("Không tìm thấy mốc hành trình.")]
-    #[status(404)]
-    CheckpointNotFound,
-
-    #[error("Không thể xóa mốc của chuyến đã hoàn thành hoặc đã hủy.")]
-    #[status(409)]
-    TripClosed,
-
-    #[error("Thứ tự thời gian của các mốc bị ngược.")]
+    #[error("Mốc không thuộc chuyến này.")]
     #[status(422)]
-    TimeOrderViolation,
+    CheckpointNotInTrip,
+
+    #[error("Một mốc không thể vừa sửa vừa xóa.")]
+    #[status(422)]
+    ConflictingEdit,
+
+    #[error("Số km không được âm.")]
+    #[status(422)]
+    NegativeKm,
+
+    #[error("Thời gian mốc bị ngược so với mốc trước.")]
+    #[status(422)]
+    TimeWentBackwards,
 
     #[error("Số km các mốc bị ngược từ {from} xuống {to}.")]
     #[status(422)]
     KmOrderViolation { from: Decimal, to: Decimal },
 
-    #[error("Không thể lùi bước chuyến từ {from:?} sang {to:?}.")]
-    #[status(409)]
-    StatusTransition { from: TripStatus, to: TripStatus },
+    #[error("{message}")]
+    #[status(422)]
+    InvalidChain { message: String },
 }
 
-/// Điều hành sửa giờ hiệu lực/km hoặc xóa mốc lịch sử, kiểm tra chuỗi mốc và tính lại bước chuyến,
-/// chặng lái, đóng báo sai km đang chờ.
-pub async fn apply_checkpoint_edits(
-    trip_id: u64,
-    edits: CheckpointEdits,
-    editor: &User,
-) -> laravel::Result<Trip> {
-    if i64::try_from(trip_id).is_err() {
-        return Err(ModelNotFound {
-            model: "Trip",
-            key: Some(trip_id.to_string()),
-        }
-        .into());
-    }
+/// Điều hành sửa giờ/km hoặc xóa mốc lịch sử, kiểm tra chuỗi mốc/km hợp lệ rồi tính lại bước
+/// chuyến và chặng lái.
+pub async fn apply_checkpoint_edits(trip_id: u64, edits: CheckpointEdits, editor: &User) -> laravel::Result<Trip> {
+    apply_edits(trip_id, edits, editor).await
+}
 
+pub async fn apply_edits(trip_id: u64, edits: CheckpointEdits, editor: &User) -> laravel::Result<Trip> {
     db::transaction_with_attempts(3, async |_| {
-        let mut trip = Trip::query().lock_for_update().find_or_fail(trip_id).await?;
-        let closed = matches!(trip.status, TripStatus::Completed | TripStatus::Cancelled);
-        if closed && !edits.deletes.is_empty() {
-            return Err(CheckpointEditError::TripClosed.into());
-        }
+        let trip = Trip::query().lock_for_update().find_or_fail(trip_id).await?;
+        let mut vehicle = Vehicle::query().lock_for_update().find_or_fail(trip.vehicle_id).await?;
 
-        let checkpoints = TripCheckpoint::query()
+        let mut checkpoints = TripCheckpoint::query()
             .filter(TripCheckpoint::trip_id.eq(trip.id))
+            .order_by(TripCheckpoint::occurred_at.asc())
+            .order_by(TripCheckpoint::id.asc())
             .lock_for_update()
             .get()
             .await?;
-        let ids = checkpoints.iter().map(|checkpoint| checkpoint.id).collect::<Vec<_>>();
-
-        for edit in &edits.updates {
-            if !ids.contains(&edit.checkpoint_id) {
-                return Err(CheckpointEditError::CheckpointNotFound.into());
+        let original_checkpoints = checkpoints.clone();
+        let mut index_by_id: HashMap<u64, usize> = checkpoints
+            .iter()
+            .enumerate()
+            .map(|(index, checkpoint)| (checkpoint.id, index))
+            .collect();
+        let deleted_ids: HashSet<u64> = edits.deletes.iter().copied().collect();
+        for checkpoint_id in &deleted_ids {
+            if !index_by_id.contains_key(checkpoint_id) {
+                return Err(CheckpointEditError::CheckpointNotInTrip.into());
             }
         }
-        for checkpoint_id in &edits.deletes {
-            if !ids.contains(checkpoint_id) {
-                return Err(CheckpointEditError::CheckpointNotFound.into());
+
+        for edit in &edits.edits {
+            if deleted_ids.contains(&edit.checkpoint_id) {
+                return Err(CheckpointEditError::ConflictingEdit.into());
+            }
+            let Some(index) = index_by_id.get(&edit.checkpoint_id).copied() else {
+                return Err(CheckpointEditError::CheckpointNotInTrip.into());
+            };
+            let checkpoint = &mut checkpoints[index];
+            if let Some(adjusted_at) = edit.adjusted_at {
+                checkpoint.adjusted_at = Some(adjusted_at);
+            }
+            if let Some(km_reading) = edit.km_reading.clone() {
+                if km_reading < Decimal::from(0) {
+                    return Err(CheckpointEditError::NegativeKm.into());
+                }
+                checkpoint.km_reading = Some(km_reading);
             }
         }
 
-        for edit in &edits.updates {
-            let mut checkpoint = TripCheckpoint::query()
-                .lock_for_update()
-                .find_or_fail(edit.checkpoint_id)
-                .await?;
-            let adjusted_at = edit.adjusted_at.or(checkpoint.adjusted_at);
-            let km_reading = edit
-                .km_reading
-                .clone()
-                .or_else(|| checkpoint.km_reading.clone());
-            update!(checkpoint {
+        let removed = if deleted_ids.is_empty() {
+            Vec::new()
+        } else {
+            let mut removed = Vec::new();
+            checkpoints.retain(|checkpoint| {
+                if deleted_ids.contains(&checkpoint.id) {
+                    removed.push(checkpoint.clone());
+                    false
+                } else {
+                    true
+                }
+            });
+            removed
+        };
+        index_by_id.clear();
+
+        validate_time_order(&checkpoints)?;
+
+        let mut reports = TripKmReport::query()
+            .filter(TripKmReport::trip_id.eq(trip.id))
+            .lock_for_update()
+            .get()
+            .await?;
+        for report in &mut reports {
+            let references_deleted = report
+                .checkpoint_id
+                .is_some_and(|checkpoint_id| deleted_ids.contains(&checkpoint_id));
+            let is_pending = report.status == KmReportStatus::Pending;
+            if !references_deleted && !is_pending {
+                continue;
+            }
+
+            let mut save = report.update();
+            if references_deleted {
+                save = save.checkpoint_id(None::<u64>);
+            }
+            if is_pending {
+                save = save
+                    .status(KmReportStatus::Resolved)
+                    .admin_note(Some("Đã sửa mốc qua màn hình điều hành".to_owned()))
+                    .resolved_by(editor.id)
+                    .resolved_at(laravel::now());
+            }
+            save.await?;
+        }
+
+        for checkpoint in &removed {
+            checkpoint.clone().delete().await?;
+        }
+        for updated in &checkpoints {
+            let Some(mut original) = original_checkpoints
+                .iter()
+                .find(|checkpoint| checkpoint.id == updated.id)
+                .cloned()
+            else {
+                continue;
+            };
+            let adjusted_at = updated.adjusted_at;
+            let km_reading = updated.km_reading.clone();
+            update!(original {
                 adjusted_at: adjusted_at,
                 km_reading: km_reading,
             })
             .await?;
         }
-        for checkpoint_id in &edits.deletes {
-            let checkpoint = TripCheckpoint::find_or_fail(*checkpoint_id).await?;
-            checkpoint.delete().await?;
-        }
 
-        let mut remaining = TripCheckpoint::query()
-            .filter(TripCheckpoint::trip_id.eq(trip.id))
-            .get()
-            .await?;
-        remaining.sort_by_key(|checkpoint| {
-            (
-                checkpoint.adjusted_at.unwrap_or(checkpoint.occurred_at),
-                checkpoint.id,
-            )
-        });
-        validate_time_order(&remaining)?;
-        validate_km_order(&remaining)?;
-
-        if !closed {
-            let target = if remaining.is_empty() {
-                TripStatus::Pending
-            } else {
-                let pickup_stops = stop_count(&trip, StopKind::Pickup).await?;
-                let delivery_stops = stop_count(&trip, StopKind::Delivery).await?;
-                trips::derive_status(trip.kind, pickup_stops, delivery_stops, &remaining)
-            };
-            if target != trip.status {
-                if !trip.status.can_become(target, trip.kind) {
-                    return Err(CheckpointEditError::StatusTransition {
-                        from: trip.status,
-                        to: target,
-                    }
-                    .into());
-                }
-                trip = Box::pin(trips::change_status(trip.id, target, laravel::now().timestamp())).await?;
+        if let Err(error) = checkpoints::recompute_trip(&trip).await {
+            if let Some(km_error) = error.downcast_ref::<KmError>() {
+                return Err(map_km_error(km_error).into());
             }
+            return Err(error);
         }
 
-        Box::pin(trips::sync_legs(trip.id)).await?;
-
-        let pending_reports = TripKmReport::query()
-            .filter(TripKmReport::trip_id.eq(trip.id))
-            .filter(TripKmReport::status.eq(KmReportStatus::Pending))
-            .get()
-            .await?;
-        for mut report in pending_reports {
-            update!(report {
-                status: KmReportStatus::Resolved,
-                admin_note: Some("Điều chỉnh mốc trực tiếp".to_owned()),
-                resolved_by: Some(editor.id),
-                resolved_at: laravel::now().timestamp(),
-            })
-            .await?;
+        if km_reports::is_latest_vehicle_trip(&trip).await?
+            && let Some(max_km) = checkpoints
+                .iter()
+                .filter_map(|checkpoint| checkpoint.km_reading.clone())
+                .max()
+        {
+            update!(vehicle { odometer_km: max_km }).await?;
         }
 
-        Ok(trip)
+        Trip::find_or_fail(trip.id).await
     })
     .await
 }
@@ -168,7 +240,7 @@ fn validate_time_order(checkpoints: &[TripCheckpoint]) -> laravel::Result<()> {
         if let Some(previous) = previous
             && at < previous
         {
-            return Err(CheckpointEditError::TimeOrderViolation.into());
+            return Err(CheckpointEditError::TimeWentBackwards.into());
         }
         previous = Some(at);
     }
@@ -176,35 +248,14 @@ fn validate_time_order(checkpoints: &[TripCheckpoint]) -> laravel::Result<()> {
     Ok(())
 }
 
-fn validate_km_order(checkpoints: &[TripCheckpoint]) -> laravel::Result<()> {
-    let mut previous: Option<&Decimal> = None;
-    for checkpoint in checkpoints {
-        if let Some(km) = &checkpoint.km_reading {
-            if let Some(prev) = previous
-                && km < prev
-            {
-                return Err(CheckpointEditError::KmOrderViolation {
-                    from: prev.clone(),
-                    to: km.clone(),
-                }
-                .into());
-            }
-            previous = Some(km);
-        }
+fn map_km_error(error: &KmError) -> CheckpointEditError {
+    match error {
+        KmError::KmWentBackwards { from, to } => CheckpointEditError::KmOrderViolation {
+            from: from.clone(),
+            to: to.clone(),
+        },
+        other => CheckpointEditError::InvalidChain {
+            message: other.to_string(),
+        },
     }
-
-    Ok(())
-}
-
-async fn stop_count(trip: &Trip, kind: StopKind) -> laravel::Result<usize> {
-    let Some(order_id) = trip.order_id else {
-        return Ok(0);
-    };
-    let _ = Order::find(order_id).await?;
-    let count = RouteStop::query()
-        .filter(RouteStop::order_id.eq(order_id))
-        .filter(RouteStop::kind.eq(kind))
-        .count()
-        .await?;
-    Ok(usize::try_from(count).unwrap_or(0))
 }
