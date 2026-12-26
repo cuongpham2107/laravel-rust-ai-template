@@ -25,6 +25,7 @@
         "@types/react-dom": "^19.3.0",
         "@vis.gl/react-google-maps": "^1.10.2",
         "@vitejs/plugin-react": "^6.1.1",
+        "leaflet": "^1.9.4",
         "react": "^19.3.0",
         "react-dom": "^19.3.0",
         "recharts": "^3.11.3",
@@ -35,6 +36,7 @@
     "devDependencies": {
         "@e2e-dev/core": "^0.26.1",
         "@e2e-dev/web": "^0.17.2",
+        "@types/leaflet": "^1.9.23",
         "@types/node": "^22.13.5",
         "concurrently": "^10.0.6",
         "e2e": "^0.26.1",
