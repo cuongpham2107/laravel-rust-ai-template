@@ -1,6 +1,7 @@
 pub mod db_errors;
 pub mod pages;
 pub mod resources;
+pub mod widgets;
 
 use halogen::custom::CustomPage;
 use halogen::i18n::Label;
@@ -69,7 +70,7 @@ impl Dashboard for AdminDashboard {
     type Filters = ();
 
     fn widgets(widgets: Widgets<User, ()>) -> Widgets<User, ()> {
-        widgets
+        pages::dashboard::widgets(widgets)
     }
 }
 
@@ -279,13 +280,6 @@ pub fn panel() -> Panel<User, Admin> {
                 .visible_for(TripSettlementPolicy::view_any),
         )
         .navigation_item(
-            NavigationItem::new("Nhật ký hoạt động")
-                .url("/admin/activity-log")
-                .icon(Icon::Activity)
-                .group(AdminNavGroup::Activities)
-                .visible_for(AdminPolicy::view_activity_log),
-        )
-        .navigation_item(
             NavigationItem::new("Bản đồ trực tiếp")
                 .url("/admin/google-map-tracking")
                 .icon(Icon::MapPin)
@@ -296,6 +290,6 @@ pub fn panel() -> Panel<User, Admin> {
             route.get("/login", show_login);
             route.post("/login", login);
         });
-
-    pages::register_billing_page(panel)
+    let panel = pages::register_billing_page(panel);
+    pages::reports::register_dashboard_reports_and_maps(panel)
 }

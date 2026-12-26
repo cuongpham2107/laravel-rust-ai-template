@@ -20,6 +20,10 @@ pub struct TmsConfig {
     #[env("OSRM_BASE_URL", default = "https://router.project-osrm.org")]
     pub osrm_base_url: String,
 
+    /// Khóa công khai Google Maps cho trình duyệt (không phải khóa server hay EUP).
+    #[env("GOOGLE_MAPS_BROWSER_KEY", default = "")]
+    pub google_maps_browser_key: String,
+
     /// Chỉ ghi cảnh báo khi tắt; bật mới từ chối lưu mốc ngoài bán kính.
     #[env("TMS_ENFORCE_GEOFENCE", default = false)]
     pub enforce_geofence: bool,

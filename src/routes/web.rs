@@ -2,7 +2,7 @@ use laravel::http::middleware::{Throttle, ValidateSignature};
 use laravel::prelude::*;
 
 use crate::http::handlers::api;
-use crate::http::handlers::{tracking, welcome};
+use crate::http::handlers::{public_tracking, tracking, welcome};
 use crate::http::middleware::validate_tracking_signature;
 
 pub fn routes(route: &mut Router) {
@@ -22,10 +22,10 @@ pub fn routes(route: &mut Router) {
             Throttle::per_minute(120).bucket("signed-tracking"),
         ))
         .group(|route| {
-            route.get("/theo-doi/{trip}", api::public_tracking::show_trip);
-            route.get("/theo-doi/{trip}/vi-tri", api::public_tracking::trip_position);
-            route.get("/vi-tri-xe/{vehicle}", api::public_tracking::show_vehicle);
-            route.get("/vi-tri-xe/{vehicle}/vi-tri", api::public_tracking::vehicle_position);
+            route.get("/theo-doi/{trip}", public_tracking::show_trip);
+            route.get("/theo-doi/{trip}/vi-tri", public_tracking::trip_position);
+            route.get("/vi-tri-xe/{vehicle}", public_tracking::show_vehicle);
+            route.get("/vi-tri-xe/{vehicle}/vi-tri", public_tracking::vehicle_position);
         });
 
     route.fallback(async || laravel::abort(404));

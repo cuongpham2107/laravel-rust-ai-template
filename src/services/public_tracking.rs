@@ -100,6 +100,27 @@ pub async fn lookup_vehicles(raw_search: &str, limit: usize) -> laravel::Result<
         .get()
         .await?;
 
+    build_vehicle_cards(vehicles).await
+}
+
+/// Toàn bộ xe đang hoạt động kèm vị trí GPS mới nhất cho màn hình theo dõi đội xe.
+pub async fn fleet_vehicles() -> laravel::Result<Vec<PublicVehicleCard>> {
+    let vehicles = Vehicle::query()
+        .filter(Vehicle::is_not_deleted() & Vehicle::is_active.eq(true))
+        .order_by(Vehicle::plate_number.asc())
+        .order_by(Vehicle::id.asc())
+        .get()
+        .await?;
+
+    build_vehicle_cards(vehicles).await
+}
+
+async fn build_vehicle_cards(vehicles: Vec<Vehicle>) -> laravel::Result<Vec<PublicVehicleCard>> {
+    if vehicles.is_empty() {
+        return Ok(Vec::new());
+    }
+    let vehicle_ids: Vec<u64> = vehicles.iter().map(|vehicle| vehicle.id).collect();
+
     let positions: HashMap<u64, VehiclePosition> = VehiclePosition::query()
         .filter(VehiclePosition::vehicle_id.is_in(&vehicle_ids))
         .get()

@@ -1,3 +1,4 @@
+mod activity_logs;
 mod areas;
 mod customers;
 mod documents;
@@ -24,6 +25,7 @@ use crate::models::User;
 use crate::services::imports::ImportReport;
 
 pub use crate::actions::pricing_admin::{FeeRatePlaceRow, WaitingFeeTierRow};
+pub use activity_logs::ActivityLogResource;
 pub use areas::AreaResource;
 pub use customers::{CustomerInput, CustomerResource};
 pub use documents::{DocumentResource, ImportDocumentsAction, ImportDocumentsInput};
