@@ -6,8 +6,6 @@ import {
     Button,
     Card,
     CardContent,
-    CardHeader,
-    CardTitle,
     Dialog,
     DialogContent,
     DialogDescription,
@@ -64,6 +62,13 @@ interface TripBillingRow {
     invoice_date: string | null;
     settled_at: string | null;
     voided_count: number;
+    journey: string | null;
+    cargo_name: string | null;
+    time_a: string | null;
+    time_b: string | null;
+    time_c: string | null;
+    time_d: string | null;
+    total_km: string;
 }
 
 interface BillingSummary {
@@ -72,6 +77,31 @@ interface BillingSummary {
     settled_count: number;
     voided_count: number;
     total_amount: string;
+    total_km: string;
+}
+
+interface TripStatisticsPagination {
+    current_page: number;
+    per_page: number;
+    total: number;
+    last_page: number;
+    from: number;
+    to: number;
+}
+
+interface AreaCount {
+    id: number;
+    code: string;
+    label: string;
+    count: number;
+}
+
+interface TripCheckpointTimes {
+    trip_id: number;
+    time_a: string | null;
+    time_b: string | null;
+    time_c: string | null;
+    time_d: string | null;
 }
 
 interface CustomerOption {
@@ -136,6 +166,10 @@ export interface TripStatisticsProps {
     filters: ActiveFilters;
     rows: TripBillingRow[];
     summary: BillingSummary;
+    pagination: TripStatisticsPagination;
+    tab_counts: Record<string, number>;
+    area_counts: AreaCount[];
+    checkpoint_times: TripCheckpointTimes[];
     options: {
         customers: CustomerOption[];
         areas: OptionItem[];
@@ -432,6 +466,32 @@ function formatVnd(raw: string | number | null | undefined): string {
     return `${new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 0 }).format(num)} đ`;
 }
 
+function formatKm(raw: string | number | null | undefined): string {
+    const num = Number(raw ?? 0);
+    if (!Number.isFinite(num)) return String(raw ?? '0');
+    return `${num.toLocaleString('vi-VN', { maximumFractionDigits: 1 })} km`;
+}
+
+function shortDateTime(value: string | null): string {
+    if (!value) return '—';
+    const time = /T(\d{2}:\d{2})/.exec(value)?.[1] ?? /(\d{2}:\d{2})/.exec(value)?.[1] ?? '';
+    const dateMatch = /(\d{4})-(\d{2})-(\d{2})/.exec(value);
+    const date = dateMatch ? `${dateMatch[3]}/${dateMatch[2]}` : '';
+    return [time, date].filter(Boolean).join(' ') || value;
+}
+
+function paginationPages(current: number, last: number): Array<number | null> {
+    const pages = [
+        ...new Set([1, last, current - 1, current, current + 1].filter((page) => page >= 1 && page <= last)),
+    ].sort((a, b) => a - b);
+    const result: Array<number | null> = [];
+    pages.forEach((page, index) => {
+        if (index > 0 && page - pages[index - 1] > 1) result.push(null);
+        result.push(page);
+    });
+    return result;
+}
+
 function settlementStatusBadge(status: TripBillingRow['settlement_status']) {
     if (status === 'settled') {
         return <StatusBadge color="success">Đã chốt</StatusBadge>;
@@ -574,25 +634,72 @@ export default function TripStatistics({ props }: CustomPageProps<TripStatistics
         router.reload({ only: ['props'] });
     }
 
-    function applyFilters(event: FormEvent) {
-        event.preventDefault();
-        const params: Record<string, string> = {
-            preset,
-            settlement_status: settlementStatus,
+    function buildFilterParams(overrides: Record<string, string | number | undefined> = {}): Record<string, string> {
+        const pick = (key: string, fallback: string): string => {
+            if (key in overrides) {
+                const value = overrides[key];
+                return value === undefined ? '' : String(value);
+            }
+            return fallback;
         };
-        if (preset === 'custom') {
-            if (dateFrom) params.date_from = dateFrom;
-            if (dateTo) params.date_to = dateTo;
+        const nextPreset = pick('preset', preset) || 'this_month';
+        const params: Record<string, string> = {
+            preset: nextPreset,
+            settlement_status: pick('settlement_status', settlementStatus),
+            page: pick('page', '1') || '1',
+            per_page: pick('per_page', String(props.pagination.per_page)) || '50',
+        };
+        if (nextPreset === 'custom') {
+            const from = pick('date_from', dateFrom);
+            const to = pick('date_to', dateTo);
+            if (from) params.date_from = from;
+            if (to) params.date_to = to;
         }
-        if (customerId) params.customer_id = customerId;
-        if (areaId) params.area_id = areaId;
-        if (orderType) params.order_type = orderType;
-        if (search.trim()) params.search = search.trim();
+        const customer = pick('customer_id', customerId);
+        if (customer) params.customer_id = customer;
+        const area = pick('area_id', areaId);
+        if (area) params.area_id = area;
+        const kind = pick('order_type', orderType);
+        if (kind) params.order_type = kind;
+        const keyword = pick('search', search).trim();
+        if (keyword) params.search = keyword;
+        return params;
+    }
 
-        router.get('/admin/trip-statistics', params, {
+    function navigateFilters(overrides: Record<string, string | number | undefined> = {}) {
+        router.get('/admin/trip-statistics', buildFilterParams(overrides), {
             preserveState: true,
             replace: true,
         });
+    }
+
+    function applyFilters(event: FormEvent) {
+        event.preventDefault();
+        navigateFilters({ page: 1 });
+    }
+
+    function selectPreset(nextPreset: string) {
+        setPreset(nextPreset);
+        if (nextPreset === 'custom') return;
+        navigateFilters({ preset: nextPreset, page: 1 });
+    }
+
+    function selectOrderType(nextType: string) {
+        setOrderType(nextType);
+        navigateFilters({ order_type: nextType, page: 1 });
+    }
+
+    function selectArea(nextAreaId: string) {
+        setAreaId(nextAreaId);
+        navigateFilters({ area_id: nextAreaId, page: 1 });
+    }
+
+    function goToPage(page: number) {
+        navigateFilters({ page });
+    }
+
+    function changePerPage(value: number) {
+        navigateFilters({ per_page: value, page: 1 });
     }
 
     function toggleSelectAll(checked: boolean) {
@@ -1197,7 +1304,7 @@ export default function TripStatistics({ props }: CustomPageProps<TripStatistics
     const allSelected = props.rows.length > 0 && selectedTripIds.length === props.rows.length;
 
     return (
-        <div className="space-y-6">
+        <div className="space-y-5">
             {bannerError && (
                 <Alert variant="destructive">
                     <AlertTitle>Thông báo nghiệp vụ</AlertTitle>
@@ -1205,63 +1312,109 @@ export default function TripStatistics({ props }: CustomPageProps<TripStatistics
                 </Alert>
             )}
 
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                <Card>
-                    <CardHeader className="pb-2">
-                        <CardTitle className="text-sm font-medium text-muted-foreground">Tổng số chuyến</CardTitle>
-                    </CardHeader>
-                    <CardContent>
-                        <div className="text-2xl font-bold">{props.summary.total_trips}</div>
-                    </CardContent>
-                </Card>
-                <Card>
-                    <CardHeader className="pb-2">
-                        <CardTitle className="text-sm font-medium text-muted-foreground">Chưa chốt</CardTitle>
-                    </CardHeader>
-                    <CardContent>
-                        <div className="text-2xl font-bold">{props.summary.unsettled_count}</div>
-                    </CardContent>
-                </Card>
-                <Card>
-                    <CardHeader className="pb-2">
-                        <CardTitle className="text-sm font-medium text-muted-foreground">Đã chốt</CardTitle>
-                    </CardHeader>
-                    <CardContent>
-                        <div className="text-2xl font-bold">{props.summary.settled_count}</div>
-                    </CardContent>
-                </Card>
-                <Card>
-                    <CardHeader className="pb-2">
-                        <CardTitle className="text-sm font-medium text-muted-foreground">Tổng tiền</CardTitle>
-                    </CardHeader>
-                    <CardContent>
-                        <div className="text-2xl font-bold">{formatVnd(props.summary.total_amount)}</div>
-                    </CardContent>
-                </Card>
-            </div>
-
             <Card>
-                <CardHeader>
-                    <CardTitle className="text-base">Bộ lọc & Thao tác kế toán</CardTitle>
-                </CardHeader>
-                <CardContent className="space-y-4">
-                    <form onSubmit={applyFilters} className="grid gap-3 md:grid-cols-4 lg:grid-cols-7">
-                        <div>
-                            <Label htmlFor="filter-preset">Khoảng thời gian</Label>
-                            <select
-                                id="filter-preset"
-                                className={SELECT_CLASS}
-                                value={preset}
-                                onChange={(e) => setPreset(e.target.value)}
-                            >
-                                <option value="this_month">Tháng này</option>
-                                <option value="today">Hôm nay</option>
-                                <option value="last_month">Tháng trước</option>
-                                <option value="all">Tất cả</option>
-                                <option value="custom">Tùy chọn</option>
-                            </select>
+                <CardContent className="space-y-3 p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                            {[
+                                { key: 'today', label: 'Hôm nay' },
+                                { key: 'yesterday', label: 'Hôm qua' },
+                                { key: 'last7days', label: '7 ngày qua' },
+                                { key: 'this_month', label: 'Tháng này' },
+                                { key: 'last_month', label: 'Tháng trước' },
+                                { key: 'custom', label: 'Chọn ngày' },
+                            ].map((item) => (
+                                <button
+                                    key={item.key}
+                                    type="button"
+                                    onClick={() => selectPreset(item.key)}
+                                    className={`rounded-full px-3 py-1 text-xs font-medium transition ${
+                                        preset === item.key
+                                            ? 'bg-primary text-primary-foreground shadow-xs'
+                                            : 'border border-border bg-background text-muted-foreground hover:text-foreground'
+                                    }`}
+                                >
+                                    {item.label}
+                                </button>
+                            ))}
                         </div>
+                        <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
+                            <span>
+                                <b className="font-semibold text-foreground">
+                                    {props.summary.total_trips.toLocaleString('vi-VN')}
+                                </b>{' '}
+                                chuyến
+                            </span>
+                            <span>
+                                <b className="font-semibold text-foreground">{formatKm(props.summary.total_km)}</b>
+                            </span>
+                            <span>
+                                Chưa chốt:{' '}
+                                <b className="font-semibold text-foreground">{props.summary.unsettled_count}</b>
+                            </span>
+                            <span>
+                                Tổng cước:{' '}
+                                <b className="font-semibold text-sky-700">{formatVnd(props.summary.total_amount)}</b>
+                            </span>
+                        </div>
+                    </div>
 
+                    <div className="flex flex-wrap items-center gap-2 border-t pt-3">
+                        {[
+                            { key: 'HHHK', label: 'HHHK (Hàng không)', count: props.tab_counts.HHHK ?? 0 },
+                            { key: 'external', label: 'Hàng ngoài', count: props.tab_counts.external ?? 0 },
+                            { key: 'empty', label: 'Xe không hàng', count: props.tab_counts.empty ?? 0 },
+                        ].map((tab) => (
+                            <button
+                                key={tab.key}
+                                type="button"
+                                onClick={() => selectOrderType(tab.key)}
+                                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                                    orderType === tab.key
+                                        ? 'bg-slate-800 text-white shadow-xs'
+                                        : 'bg-muted/60 text-muted-foreground hover:text-foreground'
+                                }`}
+                            >
+                                <span>{tab.label}</span>
+                                <span
+                                    className={`rounded-full px-1.5 py-0.5 text-[10px] leading-none ${
+                                        orderType === tab.key ? 'bg-white/20' : 'bg-background'
+                                    }`}
+                                >
+                                    {tab.count.toLocaleString('vi-VN')}
+                                </span>
+                            </button>
+                        ))}
+                    </div>
+
+                    {props.area_counts.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-2 text-xs">
+                            <span className="text-muted-foreground">Khu vực:</span>
+                            {props.area_counts.map((area) => {
+                                const active = areaId === String(area.id);
+                                return (
+                                    <button
+                                        key={area.id}
+                                        type="button"
+                                        title={active ? 'Bỏ lọc khu vực' : `Chỉ hiện chuyến khu vực ${area.label}`}
+                                        onClick={() => selectArea(active ? '' : String(area.id))}
+                                        className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium transition ${
+                                            active
+                                                ? 'bg-sky-100 text-sky-800 ring-1 ring-sky-500'
+                                                : 'bg-muted/60 text-muted-foreground hover:text-foreground'
+                                        }`}
+                                    >
+                                        <span>{area.label}</span>
+                                        <span className="rounded-full bg-background px-1.5 py-0.5 text-[10px] leading-none text-muted-foreground">
+                                            {area.count}
+                                        </span>
+                                    </button>
+                                );
+                            })}
+                        </div>
+                    )}
+
+                    <form onSubmit={applyFilters} className="grid gap-2 border-t pt-3 md:grid-cols-3 lg:grid-cols-6">
                         {preset === 'custom' && (
                             <>
                                 <div>
@@ -1316,20 +1469,6 @@ export default function TripStatistics({ props }: CustomPageProps<TripStatistics
                                         {a.name}
                                     </option>
                                 ))}
-                            </select>
-                        </div>
-
-                        <div>
-                            <Label htmlFor="filter-order-type">Loại đơn</Label>
-                            <select
-                                id="filter-order-type"
-                                className={SELECT_CLASS}
-                                value={orderType}
-                                onChange={(e) => setOrderType(e.target.value)}
-                            >
-                                <option value="">Tất cả loại đơn</option>
-                                <option value="HHHK">HHHK</option>
-                                <option value="external">Hàng ngoài</option>
                             </select>
                         </div>
 
@@ -1469,92 +1608,158 @@ export default function TripStatistics({ props }: CustomPageProps<TripStatistics
             <Card>
                 <CardContent className="p-0">
                     <div className="overflow-x-auto">
-                        <table className="w-full border-collapse text-sm">
+                        <table className="w-full min-w-[1400px] border-collapse text-xs">
                             <thead>
-                                <tr className="border-b bg-muted/40 text-left">
-                                    <th className="sticky left-0 z-20 bg-muted/40 px-3 py-2.5">
-                                        <input
-                                            type="checkbox"
-                                            aria-label="Chọn tất cả chuyến"
-                                            checked={allSelected}
-                                            onChange={(e) => toggleSelectAll(e.target.checked)}
-                                        />
+                                <tr className="bg-slate-800 text-[10px] font-bold uppercase tracking-wide text-white">
+                                    <th colSpan={7} className="border-r border-white/20 px-2 py-1.5 text-center">
+                                        1. THÔNG TIN CHUYẾN &amp; HÀNH TRÌNH
                                     </th>
-                                    <th className="sticky left-9 z-20 bg-muted/40 px-3 py-2.5 font-medium">
-                                        Mã đơn / Chuyến
+                                    <th colSpan={4} className="border-r border-white/20 px-2 py-1.5 text-center">
+                                        2. 4 MỐC THỜI GIAN THỰC TẾ
                                     </th>
-                                    <th className="px-3 py-2.5 font-medium">Ngày chạy</th>
-                                    <th className="px-3 py-2.5 font-medium">Biển số</th>
-                                    <th className="px-3 py-2.5 font-medium">Khách hàng</th>
-                                    <th className="px-3 py-2.5 font-medium">Khu vực</th>
-                                    <th className="px-3 py-2.5 text-right font-medium">Cước gốc</th>
-                                    <th className="px-3 py-2.5 text-right font-medium">Sau NL</th>
-                                    <th className="px-3 py-2.5 text-right font-medium">Phí chờ</th>
-                                    <th className="px-3 py-2.5 text-right font-medium">Phí khác</th>
-                                    <th className="px-3 py-2.5 text-right font-medium">VAT</th>
-                                    <th className="px-3 py-2.5 text-right font-medium">Tổng cộng</th>
-                                    <th className="px-3 py-2.5 font-medium">Trạng thái chốt</th>
-                                    <th className="px-3 py-2.5 font-medium">Hóa đơn</th>
-                                    <th className="px-3 py-2.5 text-right font-medium">Thao tác</th>
+                                    <th colSpan={9} className="px-2 py-1.5 text-center">
+                                        3. CƯỚC &amp; CHỐT BẢNG KÊ
+                                    </th>
+                                </tr>
+                                <tr className="whitespace-nowrap border-b bg-muted/50 text-left text-[11px] font-semibold uppercase tracking-wide">
+                                    <th className="px-2 py-1.5">
+                                        <label className="inline-flex items-center gap-1.5">
+                                            <input
+                                                type="checkbox"
+                                                aria-label="Chọn tất cả chuyến"
+                                                checked={allSelected}
+                                                onChange={(e) => toggleSelectAll(e.target.checked)}
+                                            />
+                                            <span>STT</span>
+                                        </label>
+                                    </th>
+                                    <th className="px-2 py-1.5">Mã đơn / Chuyến</th>
+                                    <th className="px-2 py-1.5">BSX</th>
+                                    <th className="px-2 py-1.5">Ngày</th>
+                                    <th className="px-2 py-1.5">Hành trình</th>
+                                    <th className="px-2 py-1.5 text-center">Khu vực</th>
+                                    <th className="px-2 py-1.5">Khách hàng</th>
+                                    <th className="px-2 py-1.5 text-center">TG đóng hàng (A)</th>
+                                    <th className="px-2 py-1.5 text-center">TG xe chạy (B)</th>
+                                    <th className="px-2 py-1.5 text-center">TG đến (C)</th>
+                                    <th className="px-2 py-1.5 text-center">TG hạ hàng (D)</th>
+                                    <th className="px-2 py-1.5 text-right">Cước gốc</th>
+                                    <th className="px-2 py-1.5 text-right">Sau NL</th>
+                                    <th className="px-2 py-1.5 text-right">Phí chờ</th>
+                                    <th className="px-2 py-1.5 text-right">Phí khác</th>
+                                    <th className="px-2 py-1.5 text-right">VAT</th>
+                                    <th className="px-2 py-1.5 text-right">Tổng cộng</th>
+                                    <th className="px-2 py-1.5">Trạng thái chốt</th>
+                                    <th className="px-2 py-1.5">Hóa đơn</th>
+                                    <th className="px-2 py-1.5 text-right">Thao tác</th>
                                 </tr>
                             </thead>
                             <tbody>
                                 {props.rows.length === 0 ? (
                                     <tr>
-                                        <td colSpan={15} className="px-4 py-8 text-center text-muted-foreground">
+                                        <td colSpan={20} className="px-4 py-8 text-center text-muted-foreground">
                                             Không có chuyến nào khớp bộ lọc hiện tại.
                                         </td>
                                     </tr>
                                 ) : (
-                                    props.rows.map((row) => (
+                                    props.rows.map((row, index) => (
                                         <tr key={row.trip_id} className="border-b hover:bg-muted/20">
-                                            <td className="sticky left-0 z-10 bg-card px-3 py-2">
-                                                <input
-                                                    type="checkbox"
-                                                    aria-label={`Chọn chuyến ${row.order_code ?? row.trip_code}`}
-                                                    checked={selectedTripIds.includes(row.trip_id)}
-                                                    onChange={(e) => toggleRow(row.trip_id, e.target.checked)}
-                                                />
+                                            <td className="px-2 py-1.5 whitespace-nowrap">
+                                                <div className="flex items-center gap-1.5">
+                                                    <input
+                                                        type="checkbox"
+                                                        aria-label={`Chọn chuyến ${row.order_code ?? row.trip_code}`}
+                                                        checked={selectedTripIds.includes(row.trip_id)}
+                                                        onChange={(e) => toggleRow(row.trip_id, e.target.checked)}
+                                                    />
+                                                    <span className="font-mono text-muted-foreground">
+                                                        {props.pagination.from + index}
+                                                    </span>
+                                                </div>
                                             </td>
-                                            <td className="sticky left-9 z-10 bg-card px-3 py-2 font-medium">
+                                            <td className="px-2 py-1.5 font-medium whitespace-nowrap">
                                                 <div>{row.order_code ?? row.trip_code}</div>
-                                                <div className="text-xs text-muted-foreground">{row.trip_code}</div>
-                                            </td>
-                                            <td className="px-3 py-2 whitespace-nowrap">{row.run_date ?? '-'}</td>
-                                            <td className="px-3 py-2 whitespace-nowrap">{row.plate_number ?? '-'}</td>
-                                            <td className="px-3 py-2">{row.customer_name}</td>
-                                            <td className="px-3 py-2">{row.area_name ?? '-'}</td>
-                                            <td className="px-3 py-2 text-right whitespace-nowrap">
-                                                {row.base_price ? formatVnd(row.base_price) : '-'}
-                                            </td>
-                                            <td className="px-3 py-2 text-right whitespace-nowrap">
-                                                {row.adjusted_price ? formatVnd(row.adjusted_price) : '-'}
-                                            </td>
-                                            <td className="px-3 py-2 text-right whitespace-nowrap">
-                                                <div>{formatVnd(row.waiting_fee)}</div>
-                                                {row.missing_waiting_mode_count > 0 && !row.is_settled && (
-                                                    <span className="text-xs text-amber-600">Thiếu kiểu chờ</span>
+                                                {row.order_code && (
+                                                    <div className="text-[10px] text-muted-foreground">
+                                                        {row.trip_code}
+                                                    </div>
                                                 )}
                                             </td>
-                                            <td className="px-3 py-2 text-right whitespace-nowrap">
+                                            <td className="px-2 py-1.5 font-mono whitespace-nowrap">
+                                                {row.plate_number ?? '—'}
+                                            </td>
+                                            <td className="px-2 py-1.5 whitespace-nowrap">{row.run_date ?? '—'}</td>
+                                            <td className="max-w-48 truncate px-2 py-1.5" title={row.journey ?? ''}>
+                                                {row.journey ?? '—'}
+                                            </td>
+                                            <td className="px-2 py-1.5 text-center">
+                                                {row.area_name ? (
+                                                    <StatusBadge color="info">{row.area_name}</StatusBadge>
+                                                ) : (
+                                                    '—'
+                                                )}
+                                            </td>
+                                            <td
+                                                className="max-w-36 truncate px-2 py-1.5 font-medium"
+                                                title={row.customer_name}
+                                            >
+                                                {row.customer_name || '—'}
+                                            </td>
+                                            <td
+                                                className="px-2 py-1.5 text-center font-mono text-[11px] whitespace-nowrap"
+                                                title={row.time_a ?? ''}
+                                            >
+                                                {shortDateTime(row.time_a)}
+                                            </td>
+                                            <td
+                                                className="px-2 py-1.5 text-center font-mono text-[11px] whitespace-nowrap"
+                                                title={row.time_b ?? ''}
+                                            >
+                                                {shortDateTime(row.time_b)}
+                                            </td>
+                                            <td
+                                                className="px-2 py-1.5 text-center font-mono text-[11px] whitespace-nowrap"
+                                                title={row.time_c ?? ''}
+                                            >
+                                                {shortDateTime(row.time_c)}
+                                            </td>
+                                            <td
+                                                className="px-2 py-1.5 text-center font-mono text-[11px] whitespace-nowrap"
+                                                title={row.time_d ?? ''}
+                                            >
+                                                {shortDateTime(row.time_d)}
+                                            </td>
+                                            <td className="px-2 py-1.5 text-right font-mono whitespace-nowrap">
+                                                {row.base_price ? formatVnd(row.base_price) : '—'}
+                                            </td>
+                                            <td className="px-2 py-1.5 text-right font-mono whitespace-nowrap">
+                                                {row.adjusted_price ? formatVnd(row.adjusted_price) : '—'}
+                                            </td>
+                                            <td className="px-2 py-1.5 text-right font-mono whitespace-nowrap">
+                                                <div>{formatVnd(row.waiting_fee)}</div>
+                                                {row.missing_waiting_mode_count > 0 && !row.is_settled && (
+                                                    <span className="text-[10px] text-amber-600">Thiếu kiểu chờ</span>
+                                                )}
+                                            </td>
+                                            <td className="px-2 py-1.5 text-right font-mono whitespace-nowrap">
                                                 {formatVnd(row.other_fees_total)}
                                             </td>
-                                            <td className="px-3 py-2 text-right whitespace-nowrap">
+                                            <td className="px-2 py-1.5 text-right font-mono whitespace-nowrap">
                                                 {formatVnd(row.vat_amount)}
                                             </td>
-                                            <td className="px-3 py-2 text-right font-semibold whitespace-nowrap">
+                                            <td className="px-2 py-1.5 text-right font-mono font-bold whitespace-nowrap">
                                                 {formatVnd(row.total)}
                                             </td>
-                                            <td className="px-3 py-2 whitespace-nowrap">
+                                            <td className="px-2 py-1.5 whitespace-nowrap">
                                                 {settlementStatusBadge(row.settlement_status)}
                                             </td>
-                                            <td className="px-3 py-2 text-xs whitespace-nowrap">
+                                            <td className="px-2 py-1.5 text-[11px] whitespace-nowrap">
                                                 {row.invoice_number
                                                     ? `${row.invoice_symbol ? `${row.invoice_symbol}/` : ''}${row.invoice_number}`
-                                                    : '-'}
+                                                    : '—'}
                                             </td>
-                                            <td className="px-3 py-2 text-right whitespace-nowrap">
-                                                <div className="flex justify-end gap-1.5">
+                                            <td className="px-2 py-1.5 text-right whitespace-nowrap">
+                                                <div className="flex justify-end gap-1">
                                                     <Button
                                                         type="button"
                                                         size="sm"
@@ -1614,6 +1819,69 @@ export default function TripStatistics({ props }: CustomPageProps<TripStatistics
                             </tbody>
                         </table>
                     </div>
+
+                    {props.pagination.total > 0 && (
+                        <div className="flex flex-wrap items-center justify-between gap-2 border-t px-3 py-2 text-xs text-muted-foreground">
+                            <span>
+                                Hiển thị {props.pagination.from}–{props.pagination.to} /{' '}
+                                <b className="font-semibold text-foreground">
+                                    {props.pagination.total.toLocaleString('vi-VN')}
+                                </b>{' '}
+                                chuyến
+                            </span>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                                <select
+                                    aria-label="Số dòng mỗi trang"
+                                    className="h-8 rounded-md border border-input bg-background px-2 text-xs"
+                                    value={props.pagination.per_page}
+                                    onChange={(e) => changePerPage(Number(e.target.value))}
+                                >
+                                    {[25, 50, 100, 200].map((option) => (
+                                        <option key={option} value={option}>
+                                            {option} / trang
+                                        </option>
+                                    ))}
+                                </select>
+                                <button
+                                    type="button"
+                                    className="rounded-md border border-border bg-background px-2.5 py-1 text-xs hover:bg-accent disabled:opacity-40"
+                                    disabled={props.pagination.current_page <= 1}
+                                    onClick={() => goToPage(props.pagination.current_page - 1)}
+                                >
+                                    Trước
+                                </button>
+                                {paginationPages(props.pagination.current_page, props.pagination.last_page).map(
+                                    (page, index) =>
+                                        page === null ? (
+                                            <span key={`gap-${index}`} className="px-1">
+                                                …
+                                            </span>
+                                        ) : (
+                                            <button
+                                                key={page}
+                                                type="button"
+                                                className={`min-w-7 rounded-md px-2 py-1 font-mono text-xs transition ${
+                                                    page === props.pagination.current_page
+                                                        ? 'bg-primary font-semibold text-primary-foreground'
+                                                        : 'border border-border bg-background hover:bg-accent'
+                                                }`}
+                                                onClick={() => goToPage(page)}
+                                            >
+                                                {page}
+                                            </button>
+                                        ),
+                                )}
+                                <button
+                                    type="button"
+                                    className="rounded-md border border-border bg-background px-2.5 py-1 text-xs hover:bg-accent disabled:opacity-40"
+                                    disabled={props.pagination.current_page >= props.pagination.last_page}
+                                    onClick={() => goToPage(props.pagination.current_page + 1)}
+                                >
+                                    Sau
+                                </button>
+                            </div>
+                        </div>
+                    )}
                 </CardContent>
             </Card>
 
