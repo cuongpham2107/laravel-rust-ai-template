@@ -16,7 +16,8 @@ use app::admin::resources::{
 };
 use app::models::{
     Area, CargoType, CheckpointType, Customer, Driver, KmReportStatus, Location, Order, OrderType, Permission, Role,
-    Trip, TripCheckpoint, TripKind, TripKmReport, TripPhoto, TripStatus, User, Vehicle, VehicleOwnership,
+    Trip, TripCheckpoint, TripKind, TripKmReport, TripLeg, TripPhoto, TripStatus, User, Vehicle, VehicleOwnership,
+    VehiclePosition,
 };
 use app::seeders;
 use app::testing::{on_own_database, overlap};
@@ -960,6 +961,151 @@ async fn trip_filters_and_widget_use_vietnam_day_at_two_am(app: Application) -> 
         .resource::<TripResource>()
         .assert_can_see_table_records([pending.id])
         .assert_can_not_see_table_records([running.id, completed.id]);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn trip_table_shows_operational_columns_and_hides_realtime_gps_when_completed(
+    app: Application,
+) -> laravel::Result<()> {
+    let admin = admin().await?;
+    let area = Area::factory().create().await?;
+    let customer = Customer::factory().create().await?;
+    let pickup = location("Kho NCTS", "NCTS").await?;
+    let delivery = location("Kho A", "KHA").await?;
+    let vehicle = create!(Vehicle::factory() {
+        plate_number: "29H-30015",
+        ownership: VehicleOwnership::Company,
+        load_capacity: Some(dec("8")),
+        odometer_km: Some(dec("1000")),
+    })
+    .await?;
+    let driver = active_driver("Nguyễn Mạnh Linh").await?;
+    create!(VehiclePosition::factory() {
+        vehicle: &vehicle,
+        speed: Some(dec("35.5")),
+        address: Some("Cầu Giấy, Hà Nội".to_owned()),
+    })
+    .await?;
+
+    let order_a = create_order(&admin, &area, &customer, &pickup, &delivery).await?;
+    let running = create!(Trip::factory() {
+        order: &order_a,
+        vehicle: &vehicle,
+        driver: &driver,
+        status: TripStatus::Started,
+        sent_at: Some(at("2026-12-26T08:00:00+07:00")),
+        started_at: Some(at("2026-12-26T08:05:00+07:00")),
+        created_by: Some(admin.id),
+    })
+    .await?;
+    create!(TripLeg::factory() {
+        trip: &running,
+        driver: &driver,
+        sequence: 1_i16,
+        start_km: Some(dec("1000")),
+        end_km: Some(dec("1050")),
+        loaded_km: dec("50"),
+        started_at: Some(at("2026-12-26T08:05:00+07:00")),
+        ended_at: Some(at("2026-12-26T09:05:00+07:00")),
+    })
+    .await?;
+    create!(TripLeg::factory() {
+        trip: &running,
+        driver: &driver,
+        sequence: 2_i16,
+        start_km: Some(dec("1050")),
+        end_km: Some(dec("1080")),
+        loaded_km: dec("30"),
+        started_at: Some(at("2026-12-26T09:05:00+07:00")),
+        ended_at: Some(at("2026-12-26T10:05:00+07:00")),
+    })
+    .await?;
+    create!(TripKmReport::factory() {
+        trip: &running,
+        driver: &driver,
+        reported_km: dec("1020"),
+        status: KmReportStatus::Pending,
+    })
+    .await?;
+
+    let order_b = create_order(&admin, &area, &customer, &pickup, &delivery).await?;
+    let completed = create!(Trip::factory() {
+        order: &order_b,
+        vehicle: &vehicle,
+        driver: &driver,
+        status: TripStatus::Completed,
+        sent_at: Some(at("2026-12-26T09:00:00+07:00")),
+        delivered_at: Some(at("2026-12-26T09:30:00+07:00")),
+        completed_at: Some(at("2026-12-26T09:30:00+07:00")),
+        created_by: Some(admin.id),
+    })
+    .await?;
+
+    let page = app
+        .halogen()
+        .index::<TripResource>()
+        .acting_as(&admin)
+        .await
+        .assert_halogen();
+    page.resource::<TripResource>()
+        .assert_table_column_exists(Trip::sent_at)
+        .assert_computed_column_exists("vehicle_plate")
+        .assert_computed_column_exists("status")
+        .assert_computed_column_exists("departure")
+        .assert_computed_column_exists("destination")
+        .assert_computed_column_exists("driver_swap")
+        .assert_computed_column_exists("total_km")
+        .assert_computed_column_exists("km_report")
+        .assert_computed_column_exists("speed")
+        .assert_computed_column_exists("gps_location");
+
+    let props = page.page().props.clone();
+    let serialized = serde_json::to_string(&props)?;
+    for expected in [
+        "Giờ gửi lệnh",
+        "BSX",
+        "Trạng thái",
+        "Điểm đi",
+        "Điểm đến",
+        "Đơn hàng",
+        "Lái xe",
+        "Đảo lái",
+        "KM",
+        "Báo sai Km",
+        "Tốc độ",
+        "Vị trí GPS",
+    ] {
+        assert!(serialized.contains(expected), "missing column label {expected}");
+    }
+    assert!(serialized.contains(&running.trip_code));
+    assert!(serialized.contains("29H-30015"));
+    assert!(serialized.contains("Nguyễn Mạnh Linh"));
+
+    let rows = props["records"]["data"].as_array().expect("records.data array");
+    let running_row = rows
+        .iter()
+        .find(|row| row["id"].as_u64() == Some(running.id))
+        .expect("running trip row");
+    assert_eq!(running_row["vehicle_plate"].as_str(), Some("29H-30015"));
+    assert_eq!(running_row["status"].as_str(), Some("Đã bắt đầu"));
+    assert_eq!(running_row["departure"].as_str(), Some("NCTS - Kho NCTS"));
+    assert_eq!(running_row["destination"].as_str(), Some("KHA - Kho A"));
+    assert_eq!(running_row["order_code"].as_str(), Some(order_a.order_code.as_str()));
+    assert_eq!(running_row["driver_name"].as_str(), Some("Nguyễn Mạnh Linh"));
+    assert_eq!(running_row["driver_swap"].as_str(), Some("Có"));
+    assert_eq!(running_row["total_km"].as_str(), Some("80"));
+    assert_eq!(running_row["km_report"].as_str(), Some("1020 km"));
+    assert_eq!(running_row["speed"].as_str(), Some("35.5 km/h"));
+    assert_eq!(running_row["gps_location"].as_str(), Some("Cầu Giấy, Hà Nội"));
+
+    let completed_row = rows
+        .iter()
+        .find(|row| row["id"].as_u64() == Some(completed.id))
+        .expect("completed trip row");
+    assert_eq!(completed_row["speed"].as_str(), Some("—"));
+    assert_eq!(completed_row["gps_location"].as_str(), Some("—"));
 
     Ok(())
 }

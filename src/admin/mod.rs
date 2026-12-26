@@ -53,7 +53,8 @@ impl PanelPage for AdminDashboard {
     type User = User;
     const SLUG: &'static str = "";
     const NAVIGATION_ICON: Option<Icon> = Some(Icon::LayoutDashboard);
-    const SHOULD_REGISTER_NAVIGATION: bool = false;
+    const NAVIGATION_SORT: Option<i32> = Some(0);
+    const SHOULD_REGISTER_NAVIGATION: bool = true;
 
     fn title() -> Label {
         "Bảng điều hành Vận tải".into()

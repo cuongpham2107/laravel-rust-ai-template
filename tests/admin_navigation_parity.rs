@@ -99,6 +99,54 @@ async fn super_admin_sidebar_has_seven_ordered_groups_and_no_dead_links(app: App
 }
 
 #[laravel::test]
+async fn sidebar_lists_single_dashboard_item_under_overview(app: Application) -> laravel::Result<()> {
+    seeders::roles().await?;
+    let super_admin = create!(User::factory() { is_active: true }).await?;
+    assign_role(&super_admin, "super_admin").await?;
+
+    let page = app
+        .get("/admin")
+        .acting_as(&super_admin)
+        .await
+        .assert_ok()
+        .assert_halogen();
+    let props = page.page().props.clone();
+    let items = navigation_items(&props);
+    let dashboard_items: Vec<&Value> = items
+        .iter()
+        .filter(|item| item.get("label").and_then(Value::as_str) == Some("Bảng điều hành Vận tải"))
+        .collect();
+    assert_eq!(dashboard_items.len(), 1, "dashboard item must appear once");
+    assert_eq!(dashboard_items[0].get("url").and_then(Value::as_str), Some("/admin"));
+    assert!(
+        items
+            .iter()
+            .all(|item| item.get("label").and_then(Value::as_str) != Some("Tổng quan")),
+        "an ungrouped 'Tổng quan' duplicate must not render"
+    );
+    let overview = navigation_groups(&props)
+        .into_iter()
+        .find(|group| group.get("label").and_then(Value::as_str) == Some("Tổng quan"))
+        .expect("Tổng quan group");
+    let overview_labels: Vec<&str> = overview
+        .get("items")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|item| item.get("label").and_then(Value::as_str))
+        .collect();
+    assert_eq!(
+        overview_labels
+            .iter()
+            .filter(|label| **label == "Bảng điều hành Vận tải")
+            .count(),
+        1
+    );
+
+    Ok(())
+}
+
+#[laravel::test]
 async fn sidebar_badges_count_draft_orders_pending_km_reports_and_overtime(app: Application) -> laravel::Result<()> {
     seeders::roles().await?;
     let super_admin = create!(User::factory() { is_active: true }).await?;

@@ -17,7 +17,7 @@ use halogen::table::{
     DateFilter, QueryFilter, SelectFilter, SortDirection, Tab as TableTab, Table, TableQuery, TextColumn,
 };
 use halogen::widgets::{Context, Stat, StatsOverviewWidget, Widget, Widgets};
-use halogen::{Badge, Color, Icon, Notification, Status, Width};
+use halogen::{Badge, Color, HasLabel, Icon, Notification, Status, Width};
 
 use crate::actions::checkpoint_edits::{CheckpointEdit, CheckpointEdits, apply_checkpoint_edits};
 use crate::actions::km_reports::{ResolveKmReport, reject as reject_km_report, resolve as resolve_km_report};
@@ -27,15 +27,15 @@ use crate::actions::trips::{self, DriverSwapInput as ActionDriverSwapInput, Reas
 use crate::actions::{checkpoints, handovers};
 use crate::admin::AdminNavGroup;
 use crate::models::{
-    CheckpointType, Driver, KmReportStatus, MaintenanceType, Order, RouteStop, Trip, TripCheckpoint, TripKind,
-    TripKmReport, TripPolicy, TripStatus, User, Vehicle, VehicleOwner,
+    CheckpointType, Driver, KmReportStatus, MaintenanceType, Order, RouteStop, StopKind, Trip, TripCheckpoint,
+    TripKind, TripKmReport, TripPolicy, TripStatus, User, Vehicle, VehicleOwner,
 };
 use crate::services::exports::export_trips_xlsx;
 
 use super::orders::{
     encode_query_value, filter_list, filter_single, label_area_values, label_driver, label_driver_values,
-    label_location, label_vehicle, label_vehicle_values, parse_date_range, search_areas, search_drivers,
-    search_locations, search_vehicles, vn_day_start,
+    label_location, label_vehicle, label_vehicle_values, location_label, parse_date_range, search_areas,
+    search_drivers, search_locations, search_vehicles, vn_day_start,
 };
 
 fn default_bdsc_mode() -> String {
@@ -146,6 +146,159 @@ fn trip_driver_name(trip: &Trip) -> String {
         .map(|driver| driver.user.name.clone())
         .or_else(|| trip.external_driver_name.clone())
         .unwrap_or_else(|| "—".to_owned())
+}
+
+fn trip_status_color(status: TripStatus) -> Color {
+    match status {
+        TripStatus::Pending => Color::Gray,
+        TripStatus::Started => Color::Info,
+        TripStatus::Delivering => Color::Primary,
+        TripStatus::Delivered => Color::Success,
+        TripStatus::Handover => Color::Warning,
+        TripStatus::Completed => Color::Success,
+        TripStatus::Cancelled => Color::Danger,
+    }
+}
+
+fn maintenance_type_label(kind: MaintenanceType) -> &'static str {
+    match kind {
+        MaintenanceType::Maintenance => "Bảo dưỡng",
+        MaintenanceType::Repair => "Sửa chữa",
+        MaintenanceType::Inspection => "Đăng kiểm",
+    }
+}
+
+fn trip_is_bdsc(trip: &Trip) -> bool {
+    trip.order.is_none()
+        && (trip.kind == TripKind::Maintenance
+            || trip.maintenance_types.as_ref().is_some_and(|types| !types.0.is_empty()))
+}
+
+fn trip_order_table_text(trip: &Trip) -> String {
+    if let Some(order) = trip.order.as_ref() {
+        return order.order_code.clone();
+    }
+    if trip_is_bdsc(trip) {
+        let types = trip
+            .maintenance_types
+            .as_ref()
+            .map(|types| {
+                types
+                    .0
+                    .iter()
+                    .map(|kind| maintenance_type_label(*kind))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            })
+            .unwrap_or_default();
+        return if types.is_empty() {
+            "BDSC".to_owned()
+        } else {
+            format!("BDSC · {types}")
+        };
+    }
+    "—".to_owned()
+}
+
+fn trip_vehicle_description(trip: &Trip) -> String {
+    let vehicle = &trip.vehicle;
+    let mut details = vec![vehicle.vehicle_type.label().text()];
+    if let Some(capacity) = vehicle.load_capacity.as_ref() {
+        details.push(format!("{capacity} t"));
+    }
+    format!("{} · {}", trip.trip_code, details.join(" · "))
+}
+
+fn trip_route_stop_label(stop: &RouteStop) -> String {
+    stop.location
+        .as_ref()
+        .map(location_label)
+        .or_else(|| stop.address.clone())
+        .unwrap_or_else(|| "—".to_owned())
+}
+
+fn trip_stop_labels(trip: &Trip, primary: StopKind, fallback: StopKind) -> String {
+    let mut stops = trip.stops.iter().collect::<Vec<_>>();
+    if let Some(order) = trip.order.as_ref() {
+        stops.extend(order.stops.iter());
+    }
+    let mut selected = stops
+        .iter()
+        .copied()
+        .filter(|stop| stop.kind == primary)
+        .collect::<Vec<_>>();
+    if selected.is_empty() {
+        selected = stops
+            .iter()
+            .copied()
+            .filter(|stop| stop.kind == fallback)
+            .collect::<Vec<_>>();
+    }
+    selected.sort_by_key(|stop| (stop.sequence, stop.id));
+    if selected.is_empty() {
+        "—".to_owned()
+    } else {
+        selected
+            .into_iter()
+            .map(trip_route_stop_label)
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
+}
+
+fn trip_driver_swap_text(trip: &Trip) -> &'static str {
+    if trip.legs.len() > 1 { "Có" } else { "—" }
+}
+
+fn trip_total_km_text(trip: &Trip) -> String {
+    if trip.legs.is_empty() {
+        return "—".to_owned();
+    }
+    let total: Decimal = trip.legs.iter().map(|leg| leg.total_km.clone()).sum();
+    total.normalized().to_string()
+}
+
+fn pending_km_report(trip: &Trip) -> Option<&TripKmReport> {
+    trip.km_reports
+        .iter()
+        .find(|report| report.status == KmReportStatus::Pending)
+}
+
+fn trip_km_report_text(trip: &Trip) -> String {
+    pending_km_report(trip).map_or_else(
+        || "—".to_owned(),
+        |report| format!("{} km", report.reported_km.normalized()),
+    )
+}
+
+fn trip_is_finished(trip: &Trip) -> bool {
+    matches!(trip.status, TripStatus::Completed | TripStatus::Delivered)
+}
+
+fn trip_speed_text(trip: &Trip) -> String {
+    if trip_is_finished(trip) {
+        return "—".to_owned();
+    }
+    trip.vehicle
+        .position
+        .as_ref()
+        .and_then(|position| position.speed.as_ref())
+        .map_or_else(|| "—".to_owned(), |speed| format!("{speed} km/h"))
+}
+
+fn trip_gps_text(trip: &Trip) -> String {
+    if trip_is_finished(trip) {
+        return "—".to_owned();
+    }
+    let Some(position) = trip.vehicle.position.as_ref() else {
+        return "—".to_owned();
+    };
+    position
+        .address
+        .as_deref()
+        .map(str::trim)
+        .filter(|address| !address.is_empty())
+        .map_or_else(|| "Có GPS".to_owned(), str::to_owned)
 }
 
 fn trip_legs_text(trip: &Trip) -> String {
@@ -1738,11 +1891,12 @@ impl Widget for TripStatsOverviewWidget {
 impl halogen::ResourceHooks for TripResource {
     fn query(query: Builder<Trip>, _user: Option<&User>, _configuration: &()) -> Builder<Trip> {
         query.with((
-            Trip::vehicle,
+            Trip::vehicle.with(Vehicle::position),
             Trip::driver.with(Driver::user),
-            Trip::order.with((Order::customer, Order::area)),
+            Trip::order.with((Order::stops.with(RouteStop::location), Order::customer)),
             Trip::stops.with(RouteStop::location),
             Trip::legs,
+            Trip::km_reports,
             Trip::checkpoints.with(TripCheckpoint::photos),
         ))
     }
@@ -1803,31 +1957,65 @@ impl halogen::ResourceHooks for TripResource {
     fn table(table: Table<Trip>) -> Table<Trip> {
         table
             .columns((
-                TextColumn::new(Trip::trip_code)
-                    .label("Mã chuyến")
-                    .searchable()
+                TextColumn::new(Trip::sent_at)
+                    .label("Giờ gửi lệnh")
+                    .date_time()
                     .sortable(),
-                TextColumn::computed("status", |trip: &Trip| trip_status_label(trip.status)).label("Trạng thái"),
-                TextColumn::computed("kind", |trip: &Trip| trip_kind_label(trip.kind)).label("Loại chuyến"),
-                TextColumn::computed("vehicle_plate", |trip: &Trip| trip.vehicle.plate_number.clone()).label("Xe"),
-                TextColumn::computed("driver_name", |trip: &Trip| trip_driver_name(trip)).label("Lái xe"),
-                TextColumn::computed("order_code", |trip: &Trip| {
-                    trip.order
-                        .as_ref()
-                        .map(|order| order.order_code.clone())
-                        .unwrap_or_default()
+                TextColumn::computed("vehicle_plate", |trip: &Trip| trip.vehicle.plate_number.clone())
+                    .label("BSX")
+                    .searchable_by([Trip::trip_code])
+                    .description_with(trip_vehicle_description),
+                TextColumn::computed("status", |trip: &Trip| trip_status_label(trip.status))
+                    .label("Trạng thái")
+                    .badge()
+                    .color_with(|trip: &Trip| Some(trip_status_color(trip.status))),
+                TextColumn::computed("departure", |trip: &Trip| {
+                    trip_stop_labels(trip, StopKind::Pickup, StopKind::Start)
                 })
-                .label("Đơn hàng"),
-                TextColumn::new(Trip::planned_at)
-                    .label("Dự kiến")
-                    .date_time()
-                    .sortable(),
-                TextColumn::new(Trip::started_at).label("Bắt đầu").date_time(),
-                TextColumn::new(Trip::completed_at).label("Hoàn thành").date_time(),
-                TextColumn::new(Trip::created_at)
-                    .label("Ngày tạo")
-                    .date_time()
-                    .sortable(),
+                .label("Điểm đi"),
+                TextColumn::computed("destination", |trip: &Trip| {
+                    trip_stop_labels(trip, StopKind::Delivery, StopKind::End)
+                })
+                .label("Điểm đến"),
+                TextColumn::computed("order_code", trip_order_table_text)
+                    .label("Đơn hàng")
+                    .badge()
+                    .color_with(|trip: &Trip| trip_is_bdsc(trip).then_some(Color::Warning)),
+                TextColumn::computed("driver_name", trip_driver_name).label("Lái xe"),
+                TextColumn::computed("driver_swap", trip_driver_swap_text)
+                    .label("Đảo lái")
+                    .badge()
+                    .color_with(|trip: &Trip| {
+                        Some(if trip.legs.len() > 1 {
+                            Color::Warning
+                        } else {
+                            Color::Gray
+                        })
+                    }),
+                TextColumn::computed("total_km", trip_total_km_text).label("KM"),
+                TextColumn::computed("km_report", trip_km_report_text)
+                    .label("Báo sai Km")
+                    .badge()
+                    .color_with(|trip: &Trip| {
+                        Some(if pending_km_report(trip).is_some() {
+                            Color::Warning
+                        } else {
+                            Color::Gray
+                        })
+                    }),
+                TextColumn::computed("speed", trip_speed_text).label("Tốc độ"),
+                TextColumn::computed("gps_location", trip_gps_text)
+                    .label("Vị trí GPS")
+                    .badge()
+                    .color_with(|trip: &Trip| {
+                        Some(
+                            if !trip_is_finished(trip) && trip.vehicle.position.is_some() {
+                                Color::Info
+                            } else {
+                                Color::Gray
+                            },
+                        )
+                    }),
             ))
             .filters((
                 SelectFilter::query("kind")
