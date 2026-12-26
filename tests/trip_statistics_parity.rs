@@ -5,8 +5,8 @@ use app::actions::settlements::settle;
 use app::admin::pages::TripStatisticsReport;
 use app::admin::pages::trip_statistics::save_timestamps;
 use app::models::{
-    Area, CargoType, CheckpointType, Customer, DriverShift, Order, Role, RouteStop, StopKind, Trip, TripCharge,
-    TripCheckpoint, TripLeg, TripSettlement, TripStatus, User, Vehicle, VehicleType, Zone,
+    Area, CargoType, CheckpointType, Customer, DriverShift, Location, Order, OrderType, Role, RouteStop, StopKind,
+    Trip, TripCharge, TripCheckpoint, TripLeg, TripSettlement, TripStatus, User, Vehicle, VehicleType, Zone,
 };
 use app::seeders;
 use app::testing::{on_own_database, overlap};
@@ -793,4 +793,301 @@ async fn saving_timestamps_while_trip_is_settled_at_once_rejects_with_409(_app: 
         Ok(())
     })
     .await
+}
+
+#[laravel::test]
+async fn trip_statistics_paginates_full_filtered_dataset_and_clamps_bounds(app: Application) -> laravel::Result<()> {
+    let accountant = user_with_role("Nhân viên thanh toán").await?;
+    app.travel_to(at("2026-12-10T10:00:00+07:00"));
+    let customer = Customer::factory().create().await?;
+    let area = create!(Area::factory() {
+        code: "NBA",
+        name: "Nội Bài",
+    })
+    .await?;
+    let vehicle = Vehicle::factory().create().await?;
+    for index in 0..120 {
+        let order = create!(Order::factory() {
+            order_code: format!("PAGE-{index:03}"),
+            area: &area,
+            customer: &customer,
+            creator: &accountant,
+            planned_loading_at: at("2026-12-10T08:00:00+07:00"),
+        })
+        .await?;
+        create!(Trip::factory() {
+            order: &order,
+            vehicle: &vehicle,
+            status: TripStatus::Completed,
+            started_at: at("2026-12-10T08:00:00+07:00"),
+            delivered_at: at("2026-12-10T09:00:00+07:00"),
+            completed_at: at("2026-12-10T09:00:00+07:00"),
+        })
+        .await?;
+    }
+
+    let page_two = app
+        .get("/admin/trip-statistics?preset=this_month&per_page=50&page=2")
+        .acting_as(&accountant)
+        .await
+        .assert_ok()
+        .assert_halogen();
+    let props = page_two.page().props["props"].clone();
+    assert_eq!(props["rows"].as_array().unwrap().len(), 50);
+    assert_eq!(props["pagination"]["current_page"].as_u64(), Some(2));
+    assert_eq!(props["pagination"]["per_page"].as_u64(), Some(50));
+    assert_eq!(props["pagination"]["total"].as_u64(), Some(120));
+    assert_eq!(props["pagination"]["last_page"].as_u64(), Some(3));
+    assert_eq!(props["pagination"]["from"].as_u64(), Some(51));
+    assert_eq!(props["pagination"]["to"].as_u64(), Some(100));
+    assert_eq!(props["summary"]["total_trips"].as_u64(), Some(120));
+
+    let page_three = app
+        .get("/admin/trip-statistics?period=this_month&per_page=50&page=3")
+        .acting_as(&accountant)
+        .await
+        .assert_ok()
+        .assert_halogen();
+    let props_three = page_three.page().props["props"].clone();
+    assert_eq!(props_three["rows"].as_array().unwrap().len(), 20);
+    assert_eq!(props_three["pagination"]["current_page"].as_u64(), Some(3));
+    assert_eq!(props_three["pagination"]["from"].as_u64(), Some(101));
+    assert_eq!(props_three["pagination"]["to"].as_u64(), Some(120));
+    assert_eq!(props_three["summary"]["total_trips"].as_u64(), Some(120));
+
+    let page_zero = app
+        .get("/admin/trip-statistics?preset=this_month&page=0&per_page=10000")
+        .acting_as(&accountant)
+        .await
+        .assert_ok()
+        .assert_halogen();
+    let props_zero = page_zero.page().props["props"].clone();
+    assert_eq!(props_zero["pagination"]["current_page"].as_u64(), Some(1));
+    assert_eq!(props_zero["pagination"]["per_page"].as_u64(), Some(50));
+    assert_eq!(props_zero["pagination"]["last_page"].as_u64(), Some(3));
+    assert_eq!(props_zero["pagination"]["from"].as_u64(), Some(1));
+    assert_eq!(props_zero["pagination"]["to"].as_u64(), Some(50));
+    assert_eq!(props_zero["rows"].as_array().unwrap().len(), 50);
+
+    let page_out_of_range = app
+        .get("/admin/trip-statistics?preset=this_month&page=999999")
+        .acting_as(&accountant)
+        .await
+        .assert_ok()
+        .assert_halogen();
+    let props_last = page_out_of_range.page().props["props"].clone();
+    assert_eq!(props_last["pagination"]["current_page"].as_u64(), Some(3));
+    assert_eq!(props_last["pagination"]["last_page"].as_u64(), Some(3));
+    assert_eq!(props_last["pagination"]["from"].as_u64(), Some(101));
+    assert_eq!(props_last["pagination"]["to"].as_u64(), Some(120));
+    assert_eq!(props_last["rows"].as_array().unwrap().len(), 20);
+    Ok(())
+}
+
+#[laravel::test]
+async fn trip_statistics_counts_tabs_areas_and_exposes_four_checkpoint_times(app: Application) -> laravel::Result<()> {
+    let accountant = user_with_role("Nhân viên thanh toán").await?;
+    app.travel_to(at("2026-12-10T10:00:00+07:00"));
+    let customer = Customer::factory().create().await?;
+    let area_nba = create!(Area::factory() {
+        code: "NBA",
+        name: "Nội Bài",
+    })
+    .await?;
+    let area_bn = create!(Area::factory() {
+        code: "BN",
+        name: "Bắc Ninh",
+    })
+    .await?;
+    let area_other = create!(Area::factory() {
+        code: "PROVINCE",
+        name: "Tỉnh khác",
+    })
+    .await?;
+    let _ = &area_other;
+    let vehicle = create!(Vehicle::factory() { ownership: app::models::VehicleOwnership::Company }).await?;
+
+    let order_hhhk = create!(Order::factory() {
+        order_code: "TAB-HHHK-01",
+        order_type: OrderType::Hhhk,
+        area: &area_nba,
+        customer: &customer,
+        creator: &accountant,
+        planned_loading_at: at("2026-12-10T07:30:00+07:00"),
+    })
+    .await?;
+    let pickup_location = create!(Location::factory() {
+        code: Some("KA".to_owned()),
+        name: "Kho A".to_owned(),
+    })
+    .await?;
+    let delivery_location = create!(Location::factory() {
+        code: Some("KB".to_owned()),
+        name: "Kho B".to_owned(),
+    })
+    .await?;
+    let pickup_stop = create!(RouteStop::factory() {
+        order: &order_hhhk,
+        kind: StopKind::Pickup,
+        sequence: 1_i16,
+        location: &pickup_location,
+    })
+    .await?;
+    let delivery_stop = create!(RouteStop::factory() {
+        order: &order_hhhk,
+        kind: StopKind::Delivery,
+        sequence: 1_i16,
+        location: &delivery_location,
+    })
+    .await?;
+    let trip_hhhk = create!(Trip::factory() {
+        trip_code: "TR-TAB-HHHK",
+        order: &order_hhhk,
+        vehicle: &vehicle,
+        status: TripStatus::Completed,
+        started_at: at("2026-12-10T07:40:00+07:00"),
+        delivered_at: at("2026-12-10T09:00:00+07:00"),
+        completed_at: at("2026-12-10T09:00:00+07:00"),
+    })
+    .await?;
+    create!(TripCheckpoint::factory() {
+        trip: &trip_hhhk,
+        stop: &pickup_stop,
+        checkpoint_type: CheckpointType::ArrivedPickup,
+        occurred_at: at("2026-12-10T08:00:00+07:00"),
+    })
+    .await?;
+    create!(TripCheckpoint::factory() {
+        trip: &trip_hhhk,
+        stop: &pickup_stop,
+        checkpoint_type: CheckpointType::LeftPickup,
+        occurred_at: at("2026-12-10T08:10:00+07:00"),
+    })
+    .await?;
+    create!(TripCheckpoint::factory() {
+        trip: &trip_hhhk,
+        stop: &delivery_stop,
+        checkpoint_type: CheckpointType::ArrivedDelivery,
+        occurred_at: at("2026-12-10T08:40:00+07:00"),
+    })
+    .await?;
+    create!(TripCheckpoint::factory() {
+        trip: &trip_hhhk,
+        stop: &delivery_stop,
+        checkpoint_type: CheckpointType::Completed,
+        occurred_at: at("2026-12-10T09:00:00+07:00"),
+    })
+    .await?;
+    create!(TripLeg::factory() {
+        trip: &trip_hhhk,
+        start_km: Decimal::from(1000),
+        end_km: tons("1120.5"),
+        loaded_km: tons("120.5"),
+    })
+    .await?;
+
+    let order_external = create!(Order::factory() {
+        order_code: "TAB-EXT-01",
+        order_type: OrderType::External,
+        area: &area_bn,
+        customer: &customer,
+        creator: &accountant,
+        planned_loading_at: at("2026-12-10T07:30:00+07:00"),
+    })
+    .await?;
+    create!(Trip::factory() {
+        trip_code: "TR-TAB-EXT",
+        order: &order_external,
+        vehicle: &vehicle,
+        status: TripStatus::Completed,
+        started_at: at("2026-12-10T08:00:00+07:00"),
+        delivered_at: at("2026-12-10T09:30:00+07:00"),
+        completed_at: at("2026-12-10T09:30:00+07:00"),
+    })
+    .await?;
+    create!(Trip::factory().empty_run() {
+        trip_code: "TR-TAB-EMPTY",
+        vehicle: &vehicle,
+        status: TripStatus::Completed,
+        started_at: at("2026-12-10T08:00:00+07:00"),
+        completed_at: at("2026-12-10T08:30:00+07:00"),
+    })
+    .await?;
+
+    let response = app
+        .get("/admin/trip-statistics")
+        .acting_as(&accountant)
+        .await
+        .assert_ok()
+        .assert_halogen();
+    let props = response.page().props["props"].clone();
+    assert_eq!(props["tab_counts"]["HHHK"].as_u64(), Some(1));
+    assert_eq!(props["tab_counts"]["external"].as_u64(), Some(1));
+    assert_eq!(props["tab_counts"]["empty"].as_u64(), Some(1));
+    let areas = props["area_counts"].as_array().expect("area_counts array");
+    let nba = areas
+        .iter()
+        .find(|area| area["label"].as_str() == Some("NBA"))
+        .expect("NBA pill");
+    assert_eq!(nba["count"].as_u64(), Some(1));
+    let other = areas
+        .iter()
+        .find(|area| area["label"].as_str() == Some("Điểm khác"))
+        .expect("Điểm khác pill");
+    assert_eq!(other["count"].as_u64(), Some(0));
+    let bn = areas
+        .iter()
+        .find(|area| area["label"].as_str() == Some("BN"))
+        .expect("BN pill");
+    assert_eq!(bn["count"].as_u64(), Some(0));
+
+    let rows = props["rows"].as_array().expect("rows array");
+    let row = rows
+        .iter()
+        .find(|row| row["trip_id"].as_u64() == Some(trip_hhhk.id))
+        .expect("HHHK row");
+    assert_eq!(row["journey"].as_str(), Some("KA → KB"));
+    assert_eq!(row["total_km"].as_str(), Some("120.5"));
+    assert!(row["time_a"].as_str().is_some());
+    assert!(row["time_b"].as_str().is_some());
+    assert!(row["time_c"].as_str().is_some());
+    assert!(row["time_d"].as_str().is_some());
+    assert_eq!(props["summary"]["total_km"].as_str(), Some("120.5"));
+    assert!(
+        props["checkpoint_times"]
+            .as_array()
+            .expect("checkpoint_times array")
+            .iter()
+            .any(|times| times["trip_id"].as_u64() == Some(trip_hhhk.id)
+                && times["time_a"].as_str().is_some()
+                && times["time_d"].as_str().is_some())
+    );
+
+    let external_resp = app
+        .get("/admin/trip-statistics?order_type=external")
+        .acting_as(&accountant)
+        .await
+        .assert_ok()
+        .assert_halogen();
+    let external_props = external_resp.page().props["props"].clone();
+    assert_eq!(external_props["rows"].as_array().unwrap().len(), 1);
+    let external_areas = external_props["area_counts"].as_array().unwrap();
+    let bn_external = external_areas
+        .iter()
+        .find(|area| area["label"].as_str() == Some("BN"))
+        .unwrap();
+    assert_eq!(bn_external["count"].as_u64(), Some(1));
+
+    let empty_resp = app
+        .get("/admin/trip-statistics?order_type=empty")
+        .acting_as(&accountant)
+        .await
+        .assert_ok()
+        .assert_halogen();
+    let empty_props = empty_resp.page().props["props"].clone();
+    let empty_rows = empty_props["rows"].as_array().unwrap();
+    assert_eq!(empty_rows.len(), 1);
+    assert_eq!(empty_rows[0]["trip_code"].as_str(), Some("TR-TAB-EMPTY"));
+    assert!(empty_rows[0]["order_code"].is_null());
+    Ok(())
 }

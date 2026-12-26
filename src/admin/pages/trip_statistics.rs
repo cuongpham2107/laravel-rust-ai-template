@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use halogen::custom::{CustomPage, PageHandler, PageHandlers};
 use halogen::i18n::Label;
@@ -23,8 +23,8 @@ use crate::admin::AdminNavGroup;
 use crate::models::{
     AdminPolicy, Area, CargoType, CheckpointType, Customer, FeeType, Location, Order, OrderType, PricingMethod,
     RouteStop, SettlementItemKind, StopKind, Trip, TripCharge, TripChargeFee, TripChargeNote, TripChargeWait,
-    TripCheckpoint, TripKind, TripSettlement, TripSettlementItem, TripSettlementPolicy, TripStatus, User, Vehicle,
-    VehicleType, WaitingMode,
+    TripCheckpoint, TripKind, TripLeg, TripSettlement, TripSettlementItem, TripSettlementPolicy, TripStatus, User,
+    Vehicle, VehicleType, WaitingMode,
 };
 use crate::services::{activity_log, billing_statement, exports, imports};
 
@@ -107,6 +107,7 @@ pub fn register_billing_page(panel: Panel<User, Admin>) -> Panel<User, Admin> {
 #[derive(Clone, Debug, Default)]
 pub struct TripStatisticsQuery {
     pub preset: Option<String>,
+    pub period: Option<String>,
     pub date_from: Option<String>,
     pub date_to: Option<String>,
     pub customer_id: Option<u64>,
@@ -114,6 +115,8 @@ pub struct TripStatisticsQuery {
     pub order_type: Option<String>,
     pub settlement_status: Option<String>,
     pub search: Option<String>,
+    pub page: Option<u64>,
+    pub per_page: Option<u64>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -121,9 +124,40 @@ pub struct TripStatisticsProps {
     pub filters: ActiveFilters,
     pub rows: Vec<TripBillingRow>,
     pub summary: BillingSummary,
+    pub pagination: TripStatisticsPagination,
+    pub tab_counts: BTreeMap<String, usize>,
+    pub area_counts: Vec<AreaCount>,
+    pub checkpoint_times: Vec<TripCheckpointTimes>,
     pub options: BillingOptions,
     pub permissions: BillingPermissions,
     pub urls: BillingUrls,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct TripStatisticsPagination {
+    pub current_page: usize,
+    pub per_page: usize,
+    pub total: usize,
+    pub last_page: usize,
+    pub from: usize,
+    pub to: usize,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct AreaCount {
+    pub id: u64,
+    pub code: String,
+    pub label: String,
+    pub count: usize,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct TripCheckpointTimes {
+    pub trip_id: u64,
+    pub time_a: Option<String>,
+    pub time_b: Option<String>,
+    pub time_c: Option<String>,
+    pub time_d: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -175,6 +209,13 @@ pub struct TripBillingRow {
     pub invoice_date: Option<String>,
     pub settled_at: Option<String>,
     pub voided_count: usize,
+    pub journey: Option<String>,
+    pub cargo_name: Option<String>,
+    pub time_a: Option<String>,
+    pub time_b: Option<String>,
+    pub time_c: Option<String>,
+    pub time_d: Option<String>,
+    pub total_km: String,
 }
 
 #[derive(Clone, Debug, Default, Serialize)]
@@ -184,6 +225,7 @@ pub struct BillingSummary {
     pub settled_count: usize,
     pub voided_count: usize,
     pub total_amount: String,
+    pub total_km: String,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -1474,11 +1516,18 @@ async fn build_page_props(user: &User, query: TripStatisticsQuery) -> laravel::R
         .order_type
         .as_deref()
         .map(str::trim)
-        .filter(|value| matches!(*value, "HHHK" | "external"))
-        .map(str::to_owned);
+        .filter(|value| !value.is_empty())
+        .map(|value| match value.to_lowercase().as_str() {
+            "hhhk" | "hàng không" | "hang khong" => "HHHK".to_owned(),
+            "external" | "hàng ngoài" | "hang ngoai" => "external".to_owned(),
+            "empty" | "xe không hàng" | "xe khong hang" => "empty".to_owned(),
+            "all" | "tất cả" | "tat ca" => "all".to_owned(),
+            _ => "HHHK".to_owned(),
+        })
+        .unwrap_or_else(|| "HHHK".to_owned());
 
     let trips = Trip::query()
-        .filter(Trip::kind.eq(TripKind::Cargo))
+        .filter(Trip::kind.is_in([TripKind::Cargo, TripKind::Empty]))
         .order_by(Trip::id.desc())
         .get()
         .await?;
@@ -1488,11 +1537,30 @@ async fn build_page_props(user: &User, query: TripStatisticsQuery) -> laravel::R
         HashMap::new()
     } else {
         Order::query()
+            .with(Order::stops)
             .filter(Order::id.is_in(&order_ids))
             .get()
             .await?
             .into_iter()
             .map(|order| (order.id, order))
+            .collect()
+    };
+    let stop_location_ids: Vec<u64> = orders_by_id
+        .values()
+        .flat_map(|order| order.stops.iter())
+        .filter_map(|stop| stop.location_id)
+        .collect::<HashSet<_>>()
+        .into_iter()
+        .collect();
+    let locations_by_id: HashMap<u64, Location> = if stop_location_ids.is_empty() {
+        HashMap::new()
+    } else {
+        Location::query()
+            .filter(Location::id.is_in(stop_location_ids))
+            .get()
+            .await?
+            .into_iter()
+            .map(|location| (location.id, location))
             .collect()
     };
 
@@ -1528,6 +1596,32 @@ async fn build_page_props(user: &User, query: TripStatisticsQuery) -> laravel::R
     };
 
     let trip_ids: Vec<u64> = trips.iter().map(|trip| trip.id).collect();
+    let mut checkpoints_by_trip: HashMap<u64, Vec<TripCheckpoint>> = HashMap::new();
+    if !trip_ids.is_empty() {
+        for checkpoint in TripCheckpoint::query()
+            .filter(TripCheckpoint::trip_id.is_in(&trip_ids))
+            .order_by(TripCheckpoint::occurred_at.asc())
+            .order_by(TripCheckpoint::id.asc())
+            .get()
+            .await?
+        {
+            checkpoints_by_trip
+                .entry(checkpoint.trip_id)
+                .or_default()
+                .push(checkpoint);
+        }
+    }
+    let mut km_by_trip: HashMap<u64, Decimal> = HashMap::new();
+    if !trip_ids.is_empty() {
+        for leg in TripLeg::query().filter(TripLeg::trip_id.is_in(&trip_ids)).get().await? {
+            let total = if leg.total_km > Decimal::from(0) {
+                leg.total_km
+            } else {
+                leg.loaded_km + leg.empty_km
+            };
+            *km_by_trip.entry(leg.trip_id).or_insert_with(|| Decimal::from(0)) += total;
+        }
+    }
     let charges_by_trip: HashMap<u64, TripCharge> = if trip_ids.is_empty() {
         HashMap::new()
     } else {
@@ -1572,9 +1666,16 @@ async fn build_page_props(user: &User, query: TripStatisticsQuery) -> laravel::R
     }
 
     let search_lower = search.to_lowercase();
+    let active_kind = order_type_filter.clone();
     let mut rows = Vec::new();
     let mut summary = BillingSummary::default();
     let mut total_amount_sum = Decimal::from(0);
+    let mut total_km_sum = Decimal::from(0);
+    let mut tab_counts = BTreeMap::new();
+    tab_counts.insert("HHHK".to_owned(), 0_usize);
+    tab_counts.insert("external".to_owned(), 0_usize);
+    tab_counts.insert("empty".to_owned(), 0_usize);
+    let mut area_count_map: HashMap<u64, usize> = HashMap::new();
 
     for trip in &trips {
         let order = trip.order_id.and_then(|id| orders_by_id.get(&id));
@@ -1603,23 +1704,6 @@ async fn build_page_props(user: &User, query: TripStatisticsQuery) -> laravel::R
             continue;
         }
 
-        let area_id = order.map(|ord| ord.area_id);
-        if let Some(filter_area) = query.area_id
-            && area_id != Some(filter_area)
-        {
-            continue;
-        }
-
-        let order_type_code = order.map(|ord| match ord.order_type {
-            OrderType::Hhhk => "HHHK".to_owned(),
-            OrderType::External => "external".to_owned(),
-        });
-        if let Some(filter_type) = &order_type_filter
-            && order_type_code.as_deref() != Some(filter_type.as_str())
-        {
-            continue;
-        }
-
         let charge = charges_by_trip.get(&trip.id);
         let active_settlement = active_settlement_by_trip.get(&trip.id);
         let voided_count = voided_count_by_trip.get(&trip.id).copied().unwrap_or(0);
@@ -1636,6 +1720,7 @@ async fn build_page_props(user: &User, query: TripStatisticsQuery) -> laravel::R
         }
 
         let vehicle = vehicles_by_id.get(&trip.vehicle_id);
+        let area_id = order.map(|ord| ord.area_id);
         let area = area_id.and_then(|id| areas_by_id.get(&id));
         let customer_name = active_settlement
             .map(|s| s.customer_name.clone())
@@ -1645,6 +1730,15 @@ async fn build_page_props(user: &User, query: TripStatisticsQuery) -> laravel::R
             .and_then(|s| s.plate_number.clone())
             .or_else(|| vehicle.map(|v| v.plate_number.clone()));
         let order_code = order.map(|ord| ord.order_code.clone());
+        let service_type = if trip.kind == TripKind::Empty {
+            "empty"
+        } else {
+            match order.map(|ord| ord.order_type) {
+                Some(OrderType::Hhhk) => "HHHK",
+                Some(OrderType::External) => "external",
+                None => "HHHK",
+            }
+        };
 
         if !search_lower.is_empty() {
             let matches_search = trip.trip_code.to_lowercase().contains(&search_lower)
@@ -1654,13 +1748,36 @@ async fn build_page_props(user: &User, query: TripStatisticsQuery) -> laravel::R
                 || plate_number
                     .as_deref()
                     .is_some_and(|plate| plate.to_lowercase().contains(&search_lower))
-                || customer_name.to_lowercase().contains(&search_lower);
+                || customer_name.to_lowercase().contains(&search_lower)
+                || area.is_some_and(|area| {
+                    area.name.to_lowercase().contains(&search_lower) || area.code.to_lowercase().contains(&search_lower)
+                });
             if !matches_search {
                 continue;
             }
         }
 
-        let row = build_billing_row(
+        if (active_kind == "all" || active_kind == service_type)
+            && let Some(area_id) = area_id
+        {
+            *area_count_map.entry(area_id).or_insert(0) += 1;
+        }
+
+        if let Some(filter_area) = query.area_id
+            && area_id != Some(filter_area)
+        {
+            continue;
+        }
+
+        if let Some(count) = tab_counts.get_mut(service_type) {
+            *count += 1;
+        }
+
+        if active_kind != "all" && active_kind != service_type {
+            continue;
+        }
+
+        let mut row = build_billing_row(
             trip,
             order,
             customer,
@@ -1674,6 +1791,20 @@ async fn build_page_props(user: &User, query: TripStatisticsQuery) -> laravel::R
                 .unwrap_or(0),
             effective_ts,
         )?;
+        let (time_a, time_b, time_c, time_d) = compute_trip_times(
+            trip,
+            order,
+            checkpoints_by_trip.get(&trip.id).map(Vec::as_slice).unwrap_or(&[]),
+        );
+        let trip_km = km_by_trip.get(&trip.id).cloned().unwrap_or_else(|| Decimal::from(0));
+        row.journey = build_journey(order, &locations_by_id);
+        row.cargo_name = order.and_then(|ord| ord.cargo_name.clone());
+        row.time_a = time_a.map(|ts| ts.to_string());
+        row.time_b = time_b.map(|ts| ts.to_string());
+        row.time_c = time_c.map(|ts| ts.to_string());
+        row.time_d = time_d.map(|ts| ts.to_string());
+        row.total_km = trip_km.to_string();
+        total_km_sum += trip_km;
 
         match row.settlement_status.as_str() {
             "settled" => summary.settled_count += 1,
@@ -1690,6 +1821,45 @@ async fn build_page_props(user: &User, query: TripStatisticsQuery) -> laravel::R
     }
 
     summary.total_amount = total_amount_sum.to_string();
+    summary.total_km = total_km_sum.to_string();
+
+    let area_counts: Vec<AreaCount> = areas
+        .iter()
+        .map(|area| {
+            let label = if area.code.eq_ignore_ascii_case("PROVINCE") {
+                "Điểm khác".to_owned()
+            } else if area.code.trim().is_empty() {
+                area.name.clone()
+            } else {
+                area.code.clone()
+            };
+            AreaCount {
+                id: area.id,
+                code: area.code.clone(),
+                label,
+                count: area_count_map.get(&area.id).copied().unwrap_or(0),
+            }
+        })
+        .collect();
+
+    let pagination = resolve_pagination(query.page, query.per_page, rows.len());
+    let total_rows = rows.len();
+    let page_rows: Vec<TripBillingRow> = rows
+        .into_iter()
+        .skip(pagination.from.saturating_sub(1))
+        .take(pagination.per_page)
+        .collect();
+    let checkpoint_times: Vec<TripCheckpointTimes> = page_rows
+        .iter()
+        .map(|row| TripCheckpointTimes {
+            trip_id: row.trip_id,
+            time_a: row.time_a.clone(),
+            time_b: row.time_b.clone(),
+            time_c: row.time_c.clone(),
+            time_d: row.time_d.clone(),
+        })
+        .collect();
+    debug_assert!(pagination.to <= total_rows);
 
     let fee_types = FeeType::query()
         .filter(FeeType::is_active.eq(true))
@@ -1710,12 +1880,16 @@ async fn build_page_props(user: &User, query: TripStatisticsQuery) -> laravel::R
             date_to: range.date_to,
             customer_id: query.customer_id,
             area_id: query.area_id,
-            order_type: order_type_filter,
+            order_type: Some(order_type_filter),
             settlement_status,
             search,
         },
-        rows,
+        rows: page_rows,
         summary,
+        pagination,
+        tab_counts,
+        area_counts,
+        checkpoint_times,
         options: BillingOptions {
             customers: customers
                 .into_iter()
@@ -2252,6 +2426,13 @@ fn build_billing_row(
         invoice_date: active_settlement.and_then(|s| s.invoice_date.map(|d| d.to_string())),
         settled_at: active_settlement.map(|s| s.settled_at.to_string()),
         voided_count,
+        journey: None,
+        cargo_name: None,
+        time_a: None,
+        time_b: None,
+        time_c: None,
+        time_d: None,
+        total_km: "0".to_owned(),
     })
 }
 
@@ -2265,14 +2446,16 @@ struct DateRange {
 
 fn resolve_date_range(query: &TripStatisticsQuery) -> laravel::Result<DateRange> {
     let vn_now = laravel::now().in_tz(VIETNAM_TZ)?;
-    let preset = query
+    let raw_preset = query
         .preset
         .as_deref()
         .map(str::trim)
         .filter(|value| !value.is_empty())
+        .or_else(|| query.period.as_deref().map(str::trim).filter(|value| !value.is_empty()))
         .unwrap_or("this_month");
+    let normalized = raw_preset.to_ascii_lowercase().replace(['-', ' '], "_");
 
-    match preset {
+    match normalized.as_str() {
         "all" => Ok(DateRange {
             preset: "all".to_owned(),
             date_from: None,
@@ -2292,7 +2475,35 @@ fn resolve_date_range(query: &TripStatisticsQuery) -> laravel::Result<DateRange>
                 end: Some(end.timestamp()),
             })
         }
-        "last_month" => {
+        "yesterday" => {
+            let day = vn_now.date().minus(1.day());
+            let start = day.at(0, 0, 0, 0).in_tz(VIETNAM_TZ)?;
+            let end = day.at(23, 59, 59, 999_999_999).in_tz(VIETNAM_TZ)?;
+            let label = day.to_string();
+            Ok(DateRange {
+                preset: "yesterday".to_owned(),
+                date_from: Some(label.clone()),
+                date_to: Some(label),
+                start: Some(start.timestamp()),
+                end: Some(end.timestamp()),
+            })
+        }
+        "last7days" | "last_7_days" | "last_7days" | "7_days" | "7days" => {
+            let mut start_day = vn_now.date();
+            for _ in 0..6 {
+                start_day = start_day.minus(1.day());
+            }
+            let start = start_day.at(0, 0, 0, 0).in_tz(VIETNAM_TZ)?;
+            let end = vn_now.end_of_day()?;
+            Ok(DateRange {
+                preset: "last7days".to_owned(),
+                date_from: Some(start_day.to_string()),
+                date_to: Some(vn_now.date().to_string()),
+                start: Some(start.timestamp()),
+                end: Some(end.timestamp()),
+            })
+        }
+        "last_month" | "lastmonth" | "previous_month" => {
             let prev = vn_now.first_of_month()?.minus(1.day());
             let start = prev.first_of_month()?.start_of_day()?;
             let end = prev.last_of_month()?.end_of_day()?;
@@ -2340,6 +2551,109 @@ fn resolve_date_range(query: &TripStatisticsQuery) -> laravel::Result<DateRange>
             })
         }
     }
+}
+
+fn resolve_pagination(
+    requested_page: Option<u64>,
+    requested_per_page: Option<u64>,
+    total: usize,
+) -> TripStatisticsPagination {
+    let per_page = match requested_per_page.unwrap_or(50) {
+        25 | 50 | 100 | 200 => requested_per_page.unwrap_or(50) as usize,
+        _ => 50,
+    };
+    let last_page = total.div_ceil(per_page).max(1);
+    let current_page = requested_page.unwrap_or(1).clamp(1, last_page as u64) as usize;
+    let from = if total == 0 {
+        0
+    } else {
+        (current_page - 1) * per_page + 1
+    };
+    let to = if total == 0 {
+        0
+    } else {
+        (current_page * per_page).min(total)
+    };
+    TripStatisticsPagination {
+        current_page,
+        per_page,
+        total,
+        last_page,
+        from,
+        to,
+    }
+}
+
+fn stop_place_label(stop: &RouteStop, locations: &HashMap<u64, Location>) -> Option<String> {
+    stop.location_id
+        .and_then(|location_id| locations.get(&location_id))
+        .map(|location| {
+            location
+                .code
+                .clone()
+                .filter(|code| !code.trim().is_empty())
+                .unwrap_or_else(|| location.name.clone())
+        })
+        .or_else(|| {
+            stop.address
+                .clone()
+                .map(|address| address.trim().to_owned())
+                .filter(|value| !value.is_empty())
+        })
+}
+
+fn build_journey(order: Option<&Order>, locations: &HashMap<u64, Location>) -> Option<String> {
+    let order = order?;
+    let mut pickups = order
+        .stops
+        .iter()
+        .filter(|stop| stop.kind == StopKind::Pickup)
+        .collect::<Vec<_>>();
+    pickups.sort_by_key(|stop| (stop.sequence, stop.id));
+    let mut deliveries = order
+        .stops
+        .iter()
+        .filter(|stop| stop.kind == StopKind::Delivery)
+        .collect::<Vec<_>>();
+    deliveries.sort_by_key(|stop| (stop.sequence, stop.id));
+    let pickup = pickups.iter().find_map(|stop| stop_place_label(stop, locations));
+    let delivery_names = deliveries
+        .iter()
+        .filter_map(|stop| stop_place_label(stop, locations))
+        .collect::<Vec<_>>();
+    match (pickup, delivery_names.is_empty()) {
+        (Some(pickup), false) => Some(format!("{pickup} → {}", delivery_names.join(" → "))),
+        (Some(pickup), true) => Some(pickup),
+        (None, false) => Some(delivery_names.join(" → ")),
+        (None, true) => None,
+    }
+}
+
+fn compute_trip_times(
+    trip: &Trip,
+    order: Option<&Order>,
+    checkpoints: &[TripCheckpoint],
+) -> (
+    Option<Timestamp>,
+    Option<Timestamp>,
+    Option<Timestamp>,
+    Option<Timestamp>,
+) {
+    let effective = |kind: CheckpointType| {
+        checkpoints
+            .iter()
+            .find(|checkpoint| checkpoint.checkpoint_type == kind)
+            .map(|checkpoint| checkpoint.adjusted_at.unwrap_or(checkpoint.occurred_at))
+    };
+    let time_a = effective(CheckpointType::ArrivedPickup)
+        .or_else(|| order.and_then(|ord| ord.planned_loading_at))
+        .or(trip.started_at);
+    let time_b = effective(CheckpointType::LeftPickup).or(trip.started_at).or(time_a);
+    let time_c = effective(CheckpointType::ArrivedDelivery).or(trip.delivered_at);
+    let time_d = effective(CheckpointType::Completed)
+        .or(trip.completed_at)
+        .or(trip.delivered_at);
+    (time_a, time_b, time_c, time_d)
 }
 
 fn trip_effective_timestamp(trip: &Trip, order: Option<&Order>) -> Timestamp {

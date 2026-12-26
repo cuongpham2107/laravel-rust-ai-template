@@ -21,9 +21,10 @@ use crate::actions::trips::{self, DispatchTripFields};
 use crate::actions::{handovers, maintenance};
 use crate::admin::AdminNavGroup;
 use crate::models::{
-    AdminPolicy, CargoType, CheckpointType, Driver, KmReportStatus, Location, MaintenanceJobType, MaintenancePriority,
-    MaintenanceType, Order, OrderStatus, OrderType, RouteStop, StopKind, Trip, TripCheckpoint, TripKind, TripKmReport,
-    TripStatus, User, Vehicle, VehicleAvailability, VehicleOwnership, VehiclePosition, VehicleType,
+    AdminPolicy, CargoType, CheckpointType, Driver, DriverShift, KmReportStatus, Location, MaintenanceJobType,
+    MaintenancePriority, MaintenanceType, Order, OrderStatus, OrderType, RouteStop, ShiftType, StopKind, Trip,
+    TripCheckpoint, TripKind, TripKmReport, TripStatus, User, Vehicle, VehicleAvailability, VehicleOwnership,
+    VehiclePosition, VehicleType,
 };
 use crate::services::public_tracking::GPS_STALE_MINUTES;
 use crate::support::km::vietnam_timestamp;
@@ -60,6 +61,9 @@ pub struct DispatchBoardQuery {
     pub vehicle_status: Option<String>,
     pub vehicle_type: Option<String>,
     pub ownership: Option<String>,
+    pub order_type: Option<String>,
+    pub customer_id: Option<u64>,
+    pub shift: Option<String>,
     pub search: Option<String>,
 }
 
@@ -111,6 +115,10 @@ pub struct DispatchBoardProps {
     pub plans: Vec<DispatchPlanRow>,
     pub vehicles: Vec<VehicleBoardRow>,
     pub vehicle_groups: Vec<VehicleCardGroup>,
+    pub station_groups: Vec<StationGroup>,
+    pub rented_vehicles: Vec<VehicleBoardRow>,
+    pub shift_summary: ShiftSummary,
+    pub tab_counts: BoardTabCounts,
     pub gps_stale_minutes: i64,
     pub action_required: ActionRequired,
     pub options: BoardOptions,
@@ -124,6 +132,9 @@ pub struct DispatchBoardFilters {
     pub vehicle_status: Option<String>,
     pub vehicle_type: Option<String>,
     pub ownership: Option<String>,
+    pub order_type: Option<String>,
+    pub customer_id: Option<u64>,
+    pub shift: Option<String>,
     pub search: String,
 }
 
@@ -155,6 +166,68 @@ pub struct VehicleBoardRow {
     pub gps_speed: Option<f64>,
     pub gps_recorded_at: Option<String>,
     pub is_gps_stale: bool,
+    pub load_capacity: Option<Decimal>,
+    pub door_count: Option<i16>,
+    pub station_code: Option<String>,
+    pub station_label: Option<String>,
+    pub driver_station: Option<String>,
+    pub on_duty: bool,
+    pub board_status: String,
+    pub board_status_label: String,
+    pub total_minutes: Option<i64>,
+    pub total_time_label: Option<String>,
+    pub waiting_minutes: Option<i64>,
+    pub waiting_label: Option<String>,
+    pub waiting_alert: bool,
+    pub pickup_name: Option<String>,
+    pub delivery_name: Option<String>,
+    pub customer_name: Option<String>,
+    pub order_type: Option<String>,
+    pub order_type_label: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StationGroup {
+    pub key: String,
+    pub label: String,
+    pub station_code: Option<String>,
+    pub vehicles: Vec<VehicleBoardRow>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShiftSummary {
+    pub total_shifts: usize,
+    pub active_shifts: usize,
+    pub rows: Vec<ShiftRow>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShiftRow {
+    pub id: u64,
+    pub driver_id: u64,
+    pub driver_name: String,
+    pub station: Option<String>,
+    pub shift_type: String,
+    pub shift_type_label: String,
+    pub started_at: String,
+    pub ended_at: Option<String>,
+    pub work_date: String,
+    pub vehicle_plate: Option<String>,
+    pub trip_count: usize,
+    pub is_active: bool,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BoardTabCounts {
+    pub control: usize,
+    pub rented: usize,
+    pub shifts: usize,
+    pub plan: usize,
+    pub maintenance: usize,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -464,42 +537,24 @@ async fn build_props(_user: &User, query: DispatchBoardQuery) -> Result<Dispatch
     let drivers = Driver::query().with(Driver::user).get().await?;
     let drivers_by_id: HashMap<u64, &Driver> = drivers.iter().map(|driver| (driver.id, driver)).collect();
 
-    let stop_location_ids: Vec<u64> = orders
-        .iter()
-        .flat_map(|order| order.stops.iter())
-        .filter_map(|stop| stop.location_id)
-        .collect::<HashSet<_>>()
-        .into_iter()
-        .collect();
-    let locations = if stop_location_ids.is_empty() {
-        Vec::new()
-    } else {
-        Location::query()
-            .filter(Location::id.is_in(stop_location_ids))
-            .get()
-            .await?
-    };
-    let locations_by_id: HashMap<u64, &Location> = locations.iter().map(|location| (location.id, location)).collect();
-
-    let order_rows = orders
-        .iter()
-        .map(|order| build_order_row(order, &vehicles_by_id, &drivers_by_id, &locations_by_id))
-        .collect::<Vec<_>>();
-
     let open_trips = Trip::query()
         .filter(Trip::status.is_in([TripStatus::Started, TripStatus::Delivering, TripStatus::Delivered]))
         .order_by(Trip::id.asc())
         .get()
         .await?;
     let mut open_trip_by_vehicle: HashMap<u64, Trip> = HashMap::new();
-    for trip in open_trips {
-        open_trip_by_vehicle.insert(trip.vehicle_id, trip);
+    for trip in &open_trips {
+        open_trip_by_vehicle.insert(trip.vehicle_id, trip.clone());
     }
     let open_order_ids: Vec<u64> = open_trip_by_vehicle.values().filter_map(|trip| trip.order_id).collect();
     let open_orders = if open_order_ids.is_empty() {
         Vec::new()
     } else {
-        Order::query().filter(Order::id.is_in(open_order_ids)).get().await?
+        Order::query()
+            .with((Order::stops, Order::customer))
+            .filter(Order::id.is_in(open_order_ids))
+            .get()
+            .await?
     };
     let open_orders_by_id: HashMap<u64, Order> = open_orders.into_iter().map(|order| (order.id, order)).collect();
     let order_codes: HashMap<u64, String> = open_orders_by_id
@@ -547,13 +602,131 @@ async fn build_props(_user: &User, query: DispatchBoardQuery) -> Result<Dispatch
     let pending_orders = if pending_order_ids.is_empty() {
         Vec::new()
     } else {
-        Order::query().filter(Order::id.is_in(pending_order_ids)).get().await?
+        Order::query()
+            .with((Order::stops, Order::customer))
+            .filter(Order::id.is_in(pending_order_ids))
+            .get()
+            .await?
     };
     let pending_orders_by_id: HashMap<u64, Order> = pending_orders.into_iter().map(|order| (order.id, order)).collect();
     let mut pending_trip_by_vehicle: HashMap<u64, Trip> = HashMap::new();
-    for trip in pending_trips {
-        pending_trip_by_vehicle.entry(trip.vehicle_id).or_insert(trip);
+    for trip in &pending_trips {
+        pending_trip_by_vehicle
+            .entry(trip.vehicle_id)
+            .or_insert_with(|| trip.clone());
     }
+
+    let stop_location_ids: Vec<u64> = orders
+        .iter()
+        .chain(open_orders_by_id.values())
+        .chain(pending_orders_by_id.values())
+        .flat_map(|order| order.stops.iter())
+        .filter_map(|stop| stop.location_id)
+        .collect::<HashSet<_>>()
+        .into_iter()
+        .collect();
+    let locations = if stop_location_ids.is_empty() {
+        Vec::new()
+    } else {
+        Location::query()
+            .filter(Location::id.is_in(stop_location_ids))
+            .get()
+            .await?
+    };
+    let locations_by_id: HashMap<u64, Location> =
+        locations.into_iter().map(|location| (location.id, location)).collect();
+    let order_rows = orders
+        .iter()
+        .map(|order| build_order_row(order, &vehicles_by_id, &drivers_by_id, &locations_by_id))
+        .collect::<Vec<_>>();
+
+    let active_trip_ids: Vec<u64> = open_trips.iter().map(|trip| trip.id).collect();
+    let mut checkpoints_by_trip: HashMap<u64, Vec<TripCheckpoint>> = HashMap::new();
+    if !active_trip_ids.is_empty() {
+        for checkpoint in TripCheckpoint::query()
+            .filter(TripCheckpoint::trip_id.is_in(&active_trip_ids))
+            .order_by(TripCheckpoint::occurred_at.asc())
+            .order_by(TripCheckpoint::id.asc())
+            .get()
+            .await?
+        {
+            checkpoints_by_trip
+                .entry(checkpoint.trip_id)
+                .or_default()
+                .push(checkpoint);
+        }
+    }
+
+    let shifts = DriverShift::query()
+        .filter(DriverShift::work_date.eq(date) | DriverShift::ended_at.is_null())
+        .order_by(DriverShift::started_at.desc())
+        .order_by(DriverShift::id.desc())
+        .get()
+        .await?;
+    let active_driver_ids: HashSet<u64> = shifts
+        .iter()
+        .filter(|shift| shift.ended_at.is_none())
+        .map(|shift| shift.driver_id)
+        .collect();
+    let shift_driver_ids: Vec<u64> = shifts
+        .iter()
+        .map(|shift| shift.driver_id)
+        .collect::<HashSet<_>>()
+        .into_iter()
+        .collect();
+    let day_trips = if shift_driver_ids.is_empty() {
+        Vec::new()
+    } else {
+        Trip::query()
+            .filter(Trip::driver_id.is_in(&shift_driver_ids) & Trip::started_at.ge(from) & Trip::started_at.lt(to))
+            .get()
+            .await?
+    };
+    let mut trip_count_by_driver: HashMap<u64, usize> = HashMap::new();
+    for trip in &day_trips {
+        if let Some(driver_id) = trip.driver_id {
+            *trip_count_by_driver.entry(driver_id).or_insert(0) += 1;
+        }
+    }
+    let driver_id_for_vehicle: HashMap<u64, u64> = drivers
+        .iter()
+        .filter_map(|driver| driver.vehicle_id.map(|vehicle_id| (vehicle_id, driver.id)))
+        .collect();
+    let shift_rows: Vec<ShiftRow> = shifts
+        .iter()
+        .map(|shift| {
+            let driver = drivers_by_id.get(&shift.driver_id).copied();
+            let driver_name = driver
+                .map(|driver| driver.user.name.clone())
+                .unwrap_or_else(|| format!("Lái xe #{}", shift.driver_id));
+            let station = driver
+                .and_then(|driver| driver.station.clone())
+                .filter(|value| !value.trim().is_empty());
+            let vehicle_plate = driver
+                .and_then(|driver| driver.vehicle_id)
+                .and_then(|vehicle_id| vehicles_by_id.get(&vehicle_id))
+                .map(|vehicle| vehicle.plate_number.clone());
+            ShiftRow {
+                id: shift.id,
+                driver_id: shift.driver_id,
+                driver_name,
+                station,
+                shift_type: shift_type_key(shift.shift_type).to_owned(),
+                shift_type_label: shift_type_label(shift.shift_type).to_owned(),
+                started_at: shift.started_at.to_string(),
+                ended_at: shift.ended_at.map(|ts| ts.to_string()),
+                work_date: shift.work_date.to_string(),
+                vehicle_plate,
+                trip_count: trip_count_by_driver.get(&shift.driver_id).copied().unwrap_or(0),
+                is_active: shift.ended_at.is_none(),
+            }
+        })
+        .collect();
+    let shift_summary = ShiftSummary {
+        total_shifts: shift_rows.len(),
+        active_shifts: shift_rows.iter().filter(|row| row.is_active).count(),
+        rows: shift_rows,
+    };
 
     let search_lower = query.search.as_deref().map(str::trim).unwrap_or("").to_lowercase();
     let vehicle_type_filter = query
@@ -571,11 +744,33 @@ async fn build_props(_user: &User, query: DispatchBoardQuery) -> Result<Dispatch
         .as_deref()
         .map(parse_vehicle_status_filter)
         .filter(|value| value != "all");
-    let now_ts = laravel::now().timestamp();
+    let order_type_filter = query
+        .order_type
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty() && !value.eq_ignore_ascii_case("all"))
+        .map(|value| match value.to_lowercase().as_str() {
+            "hhhk" | "hàng không" | "hang khong" => "HHHK".to_owned(),
+            "external" | "hàng ngoài" | "hang ngoai" => "external".to_owned(),
+            other => other.to_owned(),
+        });
+    let shift_filter = query
+        .shift
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty() && !value.eq_ignore_ascii_case("all"))
+        .map(|value| match value.to_lowercase().as_str() {
+            "on" | "active" | "duty" | "truc" => "on".to_owned(),
+            "off" | "inactive" | "none" => "off".to_owned(),
+            other => other.to_owned(),
+        });
+    let now_ts = laravel::now().timestamp().as_second();
     let mut running = Vec::new();
     let mut idle = Vec::new();
     let mut maintenance = Vec::new();
     let mut vehicle_rows = Vec::new();
+    let mut rented_vehicles = Vec::new();
+    let mut station_map: HashMap<String, StationGroup> = HashMap::new();
     for vehicle in &vehicles {
         if !vehicle.is_active || vehicle.deleted_at.is_some() {
             continue;
@@ -600,6 +795,76 @@ async fn build_props(_user: &User, query: DispatchBoardQuery) -> Result<Dispatch
             vehicle_availability_label(vehicle.availability)
         };
         let area_id = display_order.map(|order| order.area_id);
+        let display_driver_id = display_trip
+            .and_then(|trip| trip.driver_id)
+            .or_else(|| driver_id_for_vehicle.get(&vehicle.id).copied());
+        let display_driver = display_driver_id.and_then(|driver_id| drivers_by_id.get(&driver_id).copied());
+        let driver_station = display_driver
+            .and_then(|driver| driver.station.clone())
+            .filter(|value| !value.trim().is_empty());
+        let on_duty = display_driver_id.is_some_and(|driver_id| active_driver_ids.contains(&driver_id));
+        let trip_checkpoints = open_trip
+            .and_then(|trip| checkpoints_by_trip.get(&trip.id))
+            .map(Vec::as_slice)
+            .unwrap_or(&[]);
+        let (board_status, board_status_label) =
+            compute_board_status(open_trip, pending_trip, trip_checkpoints, vehicle.availability);
+        let total_minutes = open_trip.and_then(|trip| {
+            trip_checkpoints
+                .iter()
+                .find(|checkpoint| checkpoint.checkpoint_type == CheckpointType::ArrivedPickup)
+                .map(|checkpoint| checkpoint.adjusted_at.unwrap_or(checkpoint.occurred_at))
+                .or(trip.started_at)
+                .map(|ts| ((now_ts - ts.as_second()) / 60).max(0))
+        });
+        let waiting_minutes = open_trip.map(|trip| {
+            let latest = trip_checkpoints
+                .last()
+                .map(|checkpoint| checkpoint.adjusted_at.unwrap_or(checkpoint.occurred_at))
+                .or(trip.started_at)
+                .unwrap_or(trip.created_at);
+            ((now_ts - latest.as_second()) / 60).max(0)
+        });
+        let waiting_alert = waiting_minutes.is_some_and(|minutes| minutes > 60);
+        let pickup_name = display_order.and_then(|order| {
+            let mut stops = order
+                .stops
+                .iter()
+                .filter(|stop| stop.kind == StopKind::Pickup)
+                .collect::<Vec<_>>();
+            stops.sort_by_key(|stop| (stop.sequence, stop.id));
+            stops.first().and_then(|stop| stop_place_name(stop, &locations_by_id))
+        });
+        let delivery_name = display_order.and_then(|order| {
+            let mut stops = order
+                .stops
+                .iter()
+                .filter(|stop| stop.kind == StopKind::Delivery)
+                .collect::<Vec<_>>();
+            stops.sort_by_key(|stop| (stop.sequence, stop.id));
+            let names = stops
+                .iter()
+                .filter_map(|stop| stop_place_name(stop, &locations_by_id))
+                .collect::<Vec<_>>();
+            (!names.is_empty()).then(|| names.join(" → "))
+        });
+        let (station_key, station_code, station_label) = if let Some(area) = area_id.and_then(|id| areas_by_id.get(&id))
+        {
+            let label = if area.code.trim().is_empty() {
+                area.name.clone()
+            } else {
+                format!("{} ({})", area.name, area.code)
+            };
+            (format!("area-{}", area.id), Some(area.code.clone()), label)
+        } else if let Some(station) = driver_station.as_deref() {
+            (
+                format!("station-{}", station.to_lowercase()),
+                Some(station.to_owned()),
+                station.to_owned(),
+            )
+        } else {
+            ("unassigned".to_owned(), None, "Chưa phân ga".to_owned())
+        };
         let row = VehicleBoardRow {
             id: vehicle.id,
             plate_number: vehicle.plate_number.clone(),
@@ -638,18 +903,46 @@ async fn build_props(_user: &User, query: DispatchBoardQuery) -> Result<Dispatch
                 .map(|position| position.recorded_at.to_string()),
             is_gps_stale: positions_by_vehicle
                 .get(&vehicle.id)
-                .is_some_and(|position| now_ts.as_second() - position.recorded_at.as_second() > GPS_STALE_MINUTES * 60),
+                .is_some_and(|position| now_ts - position.recorded_at.as_second() > GPS_STALE_MINUTES * 60),
+            load_capacity: vehicle.load_capacity.clone(),
+            door_count: vehicle.door_count,
+            station_code: station_code.clone(),
+            station_label: Some(station_label.clone()),
+            driver_station,
+            on_duty,
+            board_status: board_status.to_owned(),
+            board_status_label: board_status_label.to_owned(),
+            total_minutes,
+            total_time_label: total_minutes.map(format_duration_minutes),
+            waiting_minutes,
+            waiting_label: waiting_minutes.map(format_duration_minutes),
+            waiting_alert,
+            pickup_name,
+            delivery_name,
+            customer_name: display_order.map(|order| order.customer.name.clone()),
+            order_type: display_order.map(|order| order_type_key(order.order_type).to_owned()),
+            order_type_label: display_order.map(|order| order_type_label(order.order_type).to_owned()),
         };
 
         let matches = (query.area_id.is_none() || query.area_id == row.area_id)
             && vehicle_type_filter
                 .as_deref()
                 .is_none_or(|value| value == row.vehicle_type)
-            && ownership_filter.as_deref().is_none_or(|value| value == row.ownership)
             && vehicle_status_filter.as_deref().is_none_or(|filter| match filter {
                 "available" => row.status == "available",
                 "running" => row.status == "running",
                 other => row.availability == other,
+            })
+            && order_type_filter
+                .as_deref()
+                .is_none_or(|value| row.order_type.as_deref() == Some(value))
+            && query
+                .customer_id
+                .is_none_or(|customer_id| display_order.is_some_and(|order| order.customer_id == customer_id))
+            && shift_filter.as_deref().is_none_or(|value| match value {
+                "on" => row.on_duty,
+                "off" => !row.on_duty,
+                _ => true,
             })
             && (search_lower.is_empty()
                 || [
@@ -657,6 +950,10 @@ async fn build_props(_user: &User, query: DispatchBoardQuery) -> Result<Dispatch
                     row.driver_name.clone().unwrap_or_default(),
                     row.trip_code.clone().unwrap_or_default(),
                     row.order_code.clone().unwrap_or_default(),
+                    row.customer_name.clone().unwrap_or_default(),
+                    row.pickup_name.clone().unwrap_or_default(),
+                    row.delivery_name.clone().unwrap_or_default(),
+                    row.station_label.clone().unwrap_or_default(),
                 ]
                 .iter()
                 .any(|value| value.to_lowercase().contains(&search_lower)));
@@ -664,6 +961,21 @@ async fn build_props(_user: &User, query: DispatchBoardQuery) -> Result<Dispatch
             continue;
         }
 
+        if vehicle.ownership == VehicleOwnership::Company {
+            let entry = station_map.entry(station_key.clone()).or_insert_with(|| StationGroup {
+                key: station_key.clone(),
+                label: station_label.clone(),
+                station_code: station_code.clone(),
+                vehicles: Vec::new(),
+            });
+            entry.vehicles.push(row.clone());
+        } else {
+            rented_vehicles.push(row.clone());
+        }
+
+        if ownership_filter.as_deref().is_some_and(|value| value != row.ownership) {
+            continue;
+        }
         vehicle_rows.push(row);
         let card = build_vehicle_card(vehicle, open_trip, &drivers_by_id, &order_codes, &driver_for_vehicle);
         if open_trip.is_some() {
@@ -673,6 +985,13 @@ async fn build_props(_user: &User, query: DispatchBoardQuery) -> Result<Dispatch
         } else {
             idle.push(card);
         }
+    }
+    let mut station_groups: Vec<StationGroup> = station_map.into_values().collect();
+    station_groups.sort_by(|left, right| left.label.cmp(&right.label).then_with(|| left.key.cmp(&right.key)));
+    for group in &mut station_groups {
+        group
+            .vehicles
+            .sort_by(|left, right| left.plate_number.cmp(&right.plate_number));
     }
     let vehicle_groups = vec![
         VehicleCardGroup {
@@ -894,6 +1213,15 @@ async fn build_props(_user: &User, query: DispatchBoardQuery) -> Result<Dispatch
         bdsc_trip_modal: BdscTripModalHandler::url()?,
     };
 
+    let maintenance_count = plans.iter().filter(|plan| plan.kind == "bdsc_no_driver").count();
+    let tab_counts = BoardTabCounts {
+        control: station_groups.iter().map(|group| group.vehicles.len()).sum(),
+        rented: rented_vehicles.len(),
+        shifts: shift_summary.total_shifts,
+        plan: order_rows.len() + plans.len(),
+        maintenance: maintenance_count,
+    };
+
     Ok(DispatchBoardProps {
         date: date.to_string(),
         date_label,
@@ -904,12 +1232,19 @@ async fn build_props(_user: &User, query: DispatchBoardQuery) -> Result<Dispatch
             vehicle_status: vehicle_status_filter,
             vehicle_type: vehicle_type_filter,
             ownership: ownership_filter,
+            order_type: order_type_filter,
+            customer_id: query.customer_id,
+            shift: shift_filter,
             search: search_lower,
         },
         orders: order_rows,
         plans,
         vehicles: vehicle_rows,
         vehicle_groups,
+        station_groups,
+        rented_vehicles,
+        shift_summary,
+        tab_counts,
         gps_stale_minutes: GPS_STALE_MINUTES,
         action_required: ActionRequired {
             handover_trips: handover_rows,
@@ -930,11 +1265,100 @@ async fn build_props(_user: &User, query: DispatchBoardQuery) -> Result<Dispatch
     })
 }
 
+fn stop_place_name(stop: &RouteStop, locations: &HashMap<u64, Location>) -> Option<String> {
+    stop.location_id
+        .and_then(|location_id| locations.get(&location_id))
+        .map(|location| {
+            location
+                .code
+                .clone()
+                .filter(|code| !code.trim().is_empty())
+                .unwrap_or_else(|| location.name.clone())
+        })
+        .or_else(|| {
+            stop.address
+                .clone()
+                .map(|address| address.trim().to_owned())
+                .filter(|v| !v.is_empty())
+        })
+}
+
+fn format_duration_minutes(minutes: i64) -> String {
+    if minutes <= 0 {
+        return "0p".to_owned();
+    }
+    let hours = minutes / 60;
+    let mins = minutes % 60;
+    if hours > 0 {
+        format!("{hours}h{mins:02}p")
+    } else {
+        format!("{mins}p")
+    }
+}
+
+fn compute_board_status(
+    open_trip: Option<&Trip>,
+    pending_trip: Option<&Trip>,
+    checkpoints: &[TripCheckpoint],
+    availability: VehicleAvailability,
+) -> (&'static str, &'static str) {
+    let has = |kind: CheckpointType| checkpoints.iter().any(|checkpoint| checkpoint.checkpoint_type == kind);
+    if let Some(trip) = open_trip {
+        return match trip.status {
+            TripStatus::Started => {
+                if has(CheckpointType::ArrivedPickup) {
+                    ("arrived_pickup", "Đến lấy hàng")
+                } else {
+                    ("started", "Đã bắt đầu")
+                }
+            }
+            TripStatus::Delivering => {
+                if has(CheckpointType::ArrivedDelivery) {
+                    ("arrived_delivery", "Đến giao hàng")
+                } else if has(CheckpointType::LeftPickup) {
+                    ("delivering", "Đi giao hàng")
+                } else if has(CheckpointType::ArrivedPickup) {
+                    ("arrived_pickup", "Đến lấy hàng")
+                } else {
+                    ("started", "Đã bắt đầu")
+                }
+            }
+            TripStatus::Delivered => ("delivered", "Đã giao hàng"),
+            TripStatus::Handover => ("handover", "Chờ đổi lái"),
+            _ => (trip_status_key(trip.status), trip_status_label(trip.status)),
+        };
+    }
+    if pending_trip.is_some() {
+        return ("planned", "Kế hoạch");
+    }
+    match availability {
+        VehicleAvailability::Maintenance => ("maintenance", "Bảo dưỡng"),
+        VehicleAvailability::Off => ("off", "Nghỉ"),
+        VehicleAvailability::Available => ("ready", "Sẵn sàng"),
+    }
+}
+
+fn shift_type_key(shift_type: ShiftType) -> &'static str {
+    match shift_type {
+        ShiftType::Full => "full",
+        ShiftType::MorningHalf => "morning_half",
+        ShiftType::NightHalf => "night_half",
+    }
+}
+
+fn shift_type_label(shift_type: ShiftType) -> &'static str {
+    match shift_type {
+        ShiftType::Full => "Cả ca",
+        ShiftType::MorningHalf => "Nửa ca sáng",
+        ShiftType::NightHalf => "Nửa ca đêm",
+    }
+}
+
 fn build_order_row(
     order: &Order,
     vehicles: &HashMap<u64, &Vehicle>,
     drivers: &HashMap<u64, &Driver>,
-    locations: &HashMap<u64, &Location>,
+    locations: &HashMap<u64, Location>,
 ) -> DispatchOrderRow {
     let status = order.status();
     let trip = order.trip.as_ref();
