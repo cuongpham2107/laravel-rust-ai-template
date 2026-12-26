@@ -570,11 +570,11 @@ async fn maintenance_resource_creates_job_with_trip_and_completes_it(app: Applic
             .call_action::<VehicleMaintenanceJobResource, CompleteMaintenanceJobAction>(
                 job.id,
                 CompleteMaintenanceJobInput {
-                    completed_at: None,
+                    completed_at: Some(laravel::time::civil::date(2026, 10, 22)),
                     actual_cost: Some(km(4_200_000)),
                     km_at_service: Some(km(125_000)),
-                    garage: None,
-                    technician: None,
+                    garage: Some("Gara Nội Bài".to_owned()),
+                    technician: Some("Anh Nam".to_owned()),
                     notes: Some("Đã thay dầu".to_owned()),
                 },
             )

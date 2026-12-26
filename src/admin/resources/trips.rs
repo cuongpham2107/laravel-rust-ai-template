@@ -1733,17 +1733,6 @@ impl Widget for TripStatsOverviewWidget {
     record_title_attribute = Trip::trip_code
 )]
 impl halogen::ResourceHooks for TripResource {
-    async fn navigation_badge(user: &User, _parent: &()) -> laravel::Result<Option<halogen::Badge>> {
-        if !user.has_permission("ViewAny:Trip").await? {
-            return Ok(None);
-        }
-        let count = TripKmReport::query()
-            .filter(TripKmReport::status.eq(KmReportStatus::Pending))
-            .count()
-            .await?;
-        Ok((count > 0).then(|| halogen::Badge::new(count)))
-    }
-
     fn query(query: Builder<Trip>, _user: Option<&User>, _configuration: &()) -> Builder<Trip> {
         query.with((
             Trip::vehicle,
@@ -2020,7 +2009,10 @@ impl halogen::ResourceHooks for TripResource {
         widgets.add::<TripStatsOverviewWidget>()
     }
 
-    async fn navigation_badge(_user: &User, _parent: &()) -> laravel::Result<Option<Badge>> {
+    async fn navigation_badge(user: &User, _parent: &()) -> laravel::Result<Option<Badge>> {
+        if !user.has_permission("ViewAny:Trip").await? {
+            return Ok(None);
+        }
         let count = TripKmReport::query()
             .filter(TripKmReport::status.eq(KmReportStatus::Pending))
             .count()

@@ -1416,16 +1416,6 @@ impl Widget for CompletedOrdersWidget {
     record_title_attribute = Order::order_code
 )]
 impl halogen::ResourceHooks for OrderResource {
-    async fn navigation_badge(user: &User, _parent: &()) -> laravel::Result<Option<halogen::Badge>> {
-        if !user.has_permission("ViewAny:Order").await? {
-            return Ok(None);
-        }
-        let count = Order::apply_status_filter(Order::query(), OrderStatus::Draft)
-            .count()
-            .await?;
-        Ok((count > 0).then(|| halogen::Badge::new(count)))
-    }
-
     fn query(query: Builder<Order>, _user: Option<&User>, _configuration: &()) -> Builder<Order> {
         query.with((Order::trip, Order::stops, Order::customer, Order::area, Order::creator))
     }
@@ -1632,7 +1622,10 @@ impl halogen::ResourceHooks for OrderResource {
             .add::<CompletedOrdersWidget>()
     }
 
-    async fn navigation_badge(_user: &User, _parent: &()) -> laravel::Result<Option<Badge>> {
+    async fn navigation_badge(user: &User, _parent: &()) -> laravel::Result<Option<Badge>> {
+        if !user.has_permission("ViewAny:Order").await? {
+            return Ok(None);
+        }
         let count = Order::apply_status_filter(Order::query(), OrderStatus::Draft)
             .count()
             .await?;
