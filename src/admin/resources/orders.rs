@@ -1,16 +1,230 @@
-use laravel::auth::{Ability, Access};
-use laravel::db::Builder;
+use laravel::auth::{Ability, Access, Authenticated};
+use laravel::db::{self, Builder};
+use laravel::http::{Download, Query};
+use laravel::numeric::Decimal;
+use laravel::prelude::*;
+use laravel::time::civil::Date;
+use laravel::time::{Timestamp, ToSpan};
 use serde::{Deserialize, Serialize};
 
-use halogen::action::{ActionDefinition, ActionResult, Actions, EditAction, InputField, ResourceAction};
-use halogen::form::{DateTimePicker, FileUpload, Form, Select, TextInput, Toggle};
-use halogen::table::{SelectFilter, Table, TextColumn};
-use halogen::{Color, Icon, Notification, Status};
+use halogen::action::{
+    ActionDefinition, ActionResult, Actions, BulkCollectionAction, EditAction, InputField, ResourceAction,
+};
+use halogen::form::{DatePicker, DateTimePicker, FileUpload, Form, Select, Tab, Tabs, TextInput, Textarea, Toggle};
+use halogen::table::{
+    DateFilter, QueryFilter, SelectFilter, SortDirection, Tab as TableTab, Table, TableQuery, TextColumn,
+};
+use halogen::widgets::{Context, Stat, StatsOverviewWidget, Widget, Widgets};
+use halogen::{Badge, Color, HasOptions, Icon, Notification, Status, Width};
 
-use crate::actions::orders;
+use crate::actions::orders::{self, Assignment, CreateBulkOrders, NewOrder, NewStop};
 use crate::admin::AdminNavGroup;
-use crate::models::{CargoType, Customer, Order, OrderPolicy, OrderStatus, OrderType, User};
+use crate::models::{
+    Area, CargoType, Customer, Driver, Location, Order, OrderPolicy, OrderStatus, OrderType, User, Vehicle,
+};
+use crate::services::exports::export_simple_table_xlsx;
 use crate::services::imports::import_order_packages;
+
+const VIETNAM_TZ: &str = "Asia/Ho_Chi_Minh";
+
+pub(crate) fn vn_day_start(day: Date) -> Timestamp {
+    day.at(0, 0, 0, 0)
+        .in_tz(VIETNAM_TZ)
+        .expect("Asia/Ho_Chi_Minh is a valid timezone")
+        .timestamp()
+}
+
+fn default_cargo_type() -> String {
+    "GCR".to_owned()
+}
+
+pub(crate) fn encode_query_value(value: &str) -> String {
+    let mut encoded = String::new();
+    for byte in value.as_bytes() {
+        match *byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                encoded.push(char::from(*byte));
+            }
+            b' ' => encoded.push('+'),
+            byte => encoded.push_str(&format!("%{byte:02X}")),
+        }
+    }
+    encoded
+}
+
+pub(crate) fn order_export_query(input: &ExportOrdersInput) -> String {
+    let mut pairs: Vec<String> = Vec::new();
+    if let Some(value) = input.date_from {
+        pairs.push(format!("date_from={value}"));
+    }
+    if let Some(value) = input.date_to {
+        pairs.push(format!("date_to={value}"));
+    }
+    if let Some(value) = input.order_type.as_deref() {
+        pairs.push(format!("order_type={}", encode_query_value(value)));
+    }
+    if let Some(value) = input.status.as_deref() {
+        pairs.push(format!("status={}", encode_query_value(value)));
+    }
+    if let Some(value) = input.place.as_deref().filter(|value| !value.trim().is_empty()) {
+        pairs.push(format!("place={}", encode_query_value(value.trim())));
+    }
+    if let Some(value) = input.customer_id {
+        pairs.push(format!("customer_id={value}"));
+    }
+    if let Some(value) = input.search.as_deref().filter(|value| !value.trim().is_empty()) {
+        pairs.push(format!("search={}", encode_query_value(value.trim())));
+    }
+    if input.show_mine_only {
+        pairs.push("show_mine_only=true".to_owned());
+    }
+    pairs.join("&")
+}
+
+fn parse_cargo_type(raw: Option<&str>) -> CargoType {
+    match raw {
+        Some("DGR" | "dgr") => CargoType::Dgr,
+        _ => CargoType::Gcr,
+    }
+}
+
+pub(crate) async fn search_areas(search: String) -> laravel::Result<Vec<(u64, String)>> {
+    let keyword = search.trim().to_lowercase();
+    let areas = Area::query().order_by(Area::sort_order.asc()).get().await?;
+    Ok(areas
+        .into_iter()
+        .filter(|area| area.is_active)
+        .map(|area| (area.id, format!("{} - {}", area.code, area.name)))
+        .filter(|(_, label)| keyword.is_empty() || label.to_lowercase().contains(&keyword))
+        .take(50)
+        .collect())
+}
+
+pub(crate) async fn label_area(id: u64) -> laravel::Result<Option<String>> {
+    Ok(Area::find(id)
+        .await?
+        .map(|area| format!("{} - {}", area.code, area.name)))
+}
+
+pub(crate) async fn label_area_values(values: Vec<String>) -> laravel::Result<Vec<(u64, String)>> {
+    let ids = values
+        .iter()
+        .filter_map(|value| value.parse::<u64>().ok())
+        .collect::<Vec<_>>();
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let areas = Area::query().filter(Area::id.is_in(ids)).get().await?;
+    Ok(areas
+        .into_iter()
+        .map(|area| (area.id, format!("{} - {}", area.code, area.name)))
+        .collect())
+}
+
+pub(crate) async fn search_customers(search: String) -> laravel::Result<Vec<(u64, String)>> {
+    let keyword = search.trim().to_lowercase();
+    let customers = Customer::query().filter(Customer::is_not_deleted()).get().await?;
+    Ok(customers
+        .into_iter()
+        .map(|customer| (customer.id, format!("{} - {}", customer.code, customer.name)))
+        .filter(|(_, label)| keyword.is_empty() || label.to_lowercase().contains(&keyword))
+        .take(50)
+        .collect())
+}
+
+pub(crate) async fn label_customer(id: u64) -> laravel::Result<Option<String>> {
+    Ok(Customer::find(id)
+        .await?
+        .map(|customer| format!("{} - {}", customer.code, customer.name)))
+}
+
+pub(crate) async fn label_customer_values(values: Vec<String>) -> laravel::Result<Vec<(u64, String)>> {
+    let ids = values
+        .iter()
+        .filter_map(|value| value.parse::<u64>().ok())
+        .collect::<Vec<_>>();
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let customers = Customer::query().filter(Customer::id.is_in(ids)).get().await?;
+    Ok(customers
+        .into_iter()
+        .map(|customer| (customer.id, format!("{} - {}", customer.code, customer.name)))
+        .collect())
+}
+
+pub(crate) fn location_label(location: &Location) -> String {
+    match location.code.as_deref() {
+        Some(code) if !code.is_empty() => format!("{code} - {}", location.name),
+        _ => location.name.clone(),
+    }
+}
+
+pub(crate) async fn search_locations(search: String) -> laravel::Result<Vec<(u64, String)>> {
+    let keyword = search.trim().to_lowercase();
+    let locations = Location::query().get().await?;
+    Ok(locations
+        .into_iter()
+        .filter(|location| location.is_active)
+        .map(|location| (location.id, location_label(&location)))
+        .filter(|(_, label)| keyword.is_empty() || label.to_lowercase().contains(&keyword))
+        .take(50)
+        .collect())
+}
+
+pub(crate) async fn label_location(id: u64) -> laravel::Result<Option<String>> {
+    Ok(Location::find(id).await?.map(|location| location_label(&location)))
+}
+
+pub(crate) async fn search_vehicles(search: String) -> laravel::Result<Vec<(u64, String)>> {
+    let keyword = search.trim().to_lowercase();
+    let vehicles = Vehicle::query().filter(Vehicle::is_not_deleted()).get().await?;
+    Ok(vehicles
+        .into_iter()
+        .filter(|vehicle| vehicle.is_active)
+        .map(|vehicle| (vehicle.id, vehicle.plate_number))
+        .filter(|(_, label)| keyword.is_empty() || label.to_lowercase().contains(&keyword))
+        .take(50)
+        .collect())
+}
+
+pub(crate) async fn label_vehicle(id: u64) -> laravel::Result<Option<String>> {
+    Ok(Vehicle::find(id).await?.map(|vehicle| vehicle.plate_number))
+}
+
+pub(crate) async fn label_vehicle_values(values: Vec<String>) -> laravel::Result<Vec<(u64, String)>> {
+    let ids = values
+        .iter()
+        .filter_map(|value| value.parse::<u64>().ok())
+        .collect::<Vec<_>>();
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let vehicles = Vehicle::query().filter(Vehicle::id.is_in(ids)).get().await?;
+    Ok(vehicles
+        .into_iter()
+        .map(|vehicle| (vehicle.id, vehicle.plate_number))
+        .collect())
+}
+
+pub(crate) async fn search_drivers(search: String) -> laravel::Result<Vec<(u64, String)>> {
+    let keyword = search.trim().to_lowercase();
+    let drivers = Driver::query().with(Driver::user).get().await?;
+    Ok(drivers
+        .into_iter()
+        .filter(|driver| driver.user.is_active)
+        .map(|driver| (driver.id, format!("{} (#{})", driver.user.name, driver.id)))
+        .filter(|(_, label)| keyword.is_empty() || label.to_lowercase().contains(&keyword))
+        .take(50)
+        .collect())
+}
+
+pub(crate) async fn label_driver(id: u64) -> laravel::Result<Option<String>> {
+    let Some(driver) = Driver::query().with(Driver::user).find(id).await? else {
+        return Ok(None);
+    };
+    Ok(Some(format!("{} (#{})", driver.user.name, driver.id)))
+}
 
 #[derive(halogen::Input, Serialize, Deserialize)]
 pub struct ImportOrderPackagesInput {
@@ -105,7 +319,902 @@ impl ResourceAction<OrderResource> for ImportOrderPackagesAction {
     }
 }
 
-pub fn status_options() -> Vec<(&'static str, &'static str)> {
+#[derive(halogen::Input, Serialize, Deserialize, Clone)]
+pub struct CreateOrderInput {
+    pub area_id: u64,
+    pub customer_id: u64,
+    pub pickup_location_id: u64,
+    pub planned_loading_at: Timestamp,
+    #[serde(default)]
+    pub cargo_name: Option<String>,
+    #[serde(default = "default_cargo_type")]
+    pub cargo_type: String,
+    #[serde(default)]
+    pub total_packages: Option<i32>,
+    #[serde(default)]
+    pub total_weight: Option<Decimal>,
+    #[serde(default)]
+    pub chargeable_weight: Option<Decimal>,
+    #[serde(default)]
+    pub is_return_load: bool,
+    #[serde(default)]
+    pub rate_type: Option<String>,
+    #[serde(default)]
+    pub pallet_count: Option<i32>,
+    #[serde(default)]
+    pub notes: Option<String>,
+    #[serde(default)]
+    pub delivery_location_ids: Vec<u64>,
+    #[serde(default)]
+    pub vehicle_id: Option<u64>,
+    #[serde(default)]
+    pub driver_id: Option<u64>,
+}
+
+impl CreateOrderInput {
+    const AREA_ID: InputField<Self, u64> = InputField::new("area_id");
+    const CUSTOMER_ID: InputField<Self, u64> = InputField::new("customer_id");
+    const PICKUP_LOCATION_ID: InputField<Self, u64> = InputField::new("pickup_location_id");
+    const PLANNED_LOADING_AT: InputField<Self, Timestamp> = InputField::new("planned_loading_at");
+    const CARGO_NAME: InputField<Self, Option<String>> = InputField::new("cargo_name");
+    const CARGO_TYPE: InputField<Self, String> = InputField::new("cargo_type");
+    const TOTAL_PACKAGES: InputField<Self, Option<i32>> = InputField::new("total_packages");
+    const TOTAL_WEIGHT: InputField<Self, Option<Decimal>> = InputField::new("total_weight");
+    const CHARGEABLE_WEIGHT: InputField<Self, Option<Decimal>> = InputField::new("chargeable_weight");
+    const IS_RETURN_LOAD: InputField<Self, bool> = InputField::new("is_return_load");
+    const RATE_TYPE: InputField<Self, Option<String>> = InputField::new("rate_type");
+    const PALLET_COUNT: InputField<Self, Option<i32>> = InputField::new("pallet_count");
+    const NOTES: InputField<Self, Option<String>> = InputField::new("notes");
+    const DELIVERY_LOCATION_IDS: InputField<Self, Vec<u64>> = InputField::new("delivery_location_ids");
+    const VEHICLE_ID: InputField<Self, Option<u64>> = InputField::new("vehicle_id");
+    const DRIVER_ID: InputField<Self, Option<u64>> = InputField::new("driver_id");
+}
+
+pub type CreateOrderHhhkInput = CreateOrderInput;
+pub type CreateOrderHnInput = CreateOrderInput;
+
+fn create_order_definition(
+    definition: ActionDefinition<(), CreateOrderInput>,
+) -> ActionDefinition<(), CreateOrderInput> {
+    definition
+        .modal_width(Width::TwoExtraLarge)
+        .modal_submit_action_label("Tạo và Gửi")
+        .schema((Tabs::new()
+            .tab(
+                Tab::new("Thông tin đơn hàng").icon(Icon::FileText).schema((
+                    Select::new(CreateOrderInput::AREA_ID)
+                        .label("Khu vực")
+                        .search_results_with(search_areas)
+                        .option_label_with(label_area)
+                        .required(),
+                    Select::new(CreateOrderInput::CUSTOMER_ID)
+                        .label("Khách hàng")
+                        .search_results_with(search_customers)
+                        .option_label_with(label_customer)
+                        .required(),
+                    Select::new(CreateOrderInput::PICKUP_LOCATION_ID)
+                        .label("Điểm nhận hàng")
+                        .search_results_with(search_locations)
+                        .option_label_with(label_location)
+                        .required(),
+                    Select::new(CreateOrderInput::DELIVERY_LOCATION_IDS)
+                        .label("Điểm giao hàng")
+                        .multiple()
+                        .search_results_with(search_locations)
+                        .option_label_with(label_location)
+                        .required(),
+                    DateTimePicker::new(CreateOrderInput::PLANNED_LOADING_AT)
+                        .label("Thời gian dự kiến đóng hàng")
+                        .required(),
+                    Select::new(CreateOrderInput::CARGO_TYPE)
+                        .label("Loại hàng")
+                        .options([("GCR", "Hàng thường (GCR)"), ("DGR", "Hàng nguy hiểm (DGR)")])
+                        .default("GCR"),
+                    TextInput::new(CreateOrderInput::CARGO_NAME)
+                        .label("Tên hàng hoá")
+                        .max_length(255),
+                    TextInput::new(CreateOrderInput::TOTAL_PACKAGES)
+                        .label("Số kiện")
+                        .integer(),
+                    TextInput::new(CreateOrderInput::TOTAL_WEIGHT)
+                        .label("Trọng lượng (tấn)")
+                        .numeric(),
+                    TextInput::new(CreateOrderInput::CHARGEABLE_WEIGHT)
+                        .label("Tải trọng tính cước")
+                        .numeric(),
+                    TextInput::new(CreateOrderInput::RATE_TYPE)
+                        .label("Loại hình tính cước")
+                        .max_length(255),
+                    TextInput::new(CreateOrderInput::PALLET_COUNT)
+                        .label("Số pallet")
+                        .integer(),
+                    Toggle::new(CreateOrderInput::IS_RETURN_LOAD)
+                        .label("Chuyến quay đầu")
+                        .default(false),
+                    Textarea::new(CreateOrderInput::NOTES).label("Ghi chú"),
+                )),
+            )
+            .tab(
+                Tab::new("Phân xe và lái xe").icon(Icon::Truck).schema((
+                    Select::new(CreateOrderInput::VEHICLE_ID)
+                        .label("Phương tiện")
+                        .search_results_with(search_vehicles)
+                        .option_label_with(label_vehicle),
+                    Select::new(CreateOrderInput::DRIVER_ID)
+                        .label("Lái xe")
+                        .search_results_with(search_drivers)
+                        .option_label_with(label_driver),
+                )),
+            ),))
+}
+
+fn new_order_from_input(order_type: OrderType, input: &CreateOrderInput) -> NewOrder {
+    NewOrder {
+        order_type,
+        area_id: input.area_id,
+        customer_id: input.customer_id,
+        planned_loading_at: input.planned_loading_at,
+        cargo_name: input.cargo_name.clone(),
+        cargo_type: parse_cargo_type(Some(&input.cargo_type)),
+        total_packages: input.total_packages,
+        total_weight: input.total_weight.clone(),
+        chargeable_weight: input.chargeable_weight.clone(),
+        is_return_load: input.is_return_load,
+        rate_type: input.rate_type.clone(),
+        pallet_count: input.pallet_count,
+        notes: input.notes.clone(),
+        pickups: vec![NewStop {
+            location_id: Some(input.pickup_location_id),
+            address: None,
+        }],
+        deliveries: input
+            .delivery_location_ids
+            .iter()
+            .map(|location_id| NewStop {
+                location_id: Some(*location_id),
+                address: None,
+            })
+            .collect(),
+    }
+}
+
+async fn create_order_for_action(
+    order_type: OrderType,
+    input: CreateOrderInput,
+    user: &User,
+) -> laravel::Result<Order> {
+    let order = new_order_from_input(order_type, &input);
+    let created = orders::create(order, user).await?;
+    if let Some(vehicle_id) = input.vehicle_id {
+        let assignment = Assignment {
+            vehicle_id,
+            driver_id: input.driver_id,
+            chargeable_weight: None,
+            pickup: None,
+        };
+        if let Err(error) = orders::assign(created.id, assignment, user).await {
+            let _ = orders::delete_draft(created.id).await;
+            return Err(error);
+        }
+    }
+    Ok(created)
+}
+
+#[derive(halogen::Action)]
+pub struct CreateOrderHhhkAction;
+
+impl ResourceAction<OrderResource> for CreateOrderHhhkAction {
+    type Input = CreateOrderHhhkInput;
+
+    fn definition(definition: ActionDefinition<(), CreateOrderInput>) -> ActionDefinition<(), CreateOrderInput> {
+        create_order_definition(definition)
+            .label("Tạo đơn hàng không")
+            .icon(Icon::Truck)
+            .color(Color::Primary)
+            .modal_heading("Tạo đơn hàng không")
+            .modal_description("Tạo đơn hàng không cho khách hàng HHHK")
+    }
+
+    async fn authorize(user: &User) -> laravel::Result<Access> {
+        Ability::check(OrderPolicy::create, Some(user), ()).await
+    }
+
+    async fn handle(user: &User, input: CreateOrderHhhkInput) -> laravel::Result<ActionResult> {
+        let created = create_order_for_action(OrderType::Hhhk, input, user).await?;
+        Ok(ActionResult::success(format!(
+            "Đơn hàng {} đã được tạo thành công.",
+            created.order_code
+        )))
+    }
+}
+
+#[derive(halogen::Action)]
+pub struct CreateOrderHnAction;
+
+impl ResourceAction<OrderResource> for CreateOrderHnAction {
+    type Input = CreateOrderHnInput;
+
+    fn definition(definition: ActionDefinition<(), CreateOrderInput>) -> ActionDefinition<(), CreateOrderInput> {
+        create_order_definition(definition)
+            .label("Tạo đơn hàng ngoài")
+            .icon(Icon::Upload)
+            .color(Color::Warning)
+            .modal_heading("Tạo đơn hàng ngoài")
+            .modal_description("Tạo đơn hàng ngoài cho khách hàng")
+    }
+
+    async fn authorize(user: &User) -> laravel::Result<Access> {
+        Ability::check(OrderPolicy::create, Some(user), ()).await
+    }
+
+    async fn handle(user: &User, input: CreateOrderHnInput) -> laravel::Result<ActionResult> {
+        let created = create_order_for_action(OrderType::External, input, user).await?;
+        Ok(ActionResult::success(format!(
+            "Đơn hàng ngoài {} đã được tạo thành công.",
+            created.order_code
+        )))
+    }
+}
+
+#[derive(halogen::Input, Serialize, Deserialize)]
+pub struct CreateBulkOrdersInput {
+    pub count: u8,
+    pub area_id: u64,
+    pub customer_id: u64,
+    pub pickup_location_id: u64,
+    pub planned_loading_at: Timestamp,
+    #[serde(default)]
+    pub cargo_name: Option<String>,
+    #[serde(default = "default_cargo_type")]
+    pub cargo_type: String,
+    #[serde(default)]
+    pub total_packages: Option<i32>,
+    #[serde(default)]
+    pub total_weight: Option<Decimal>,
+    #[serde(default)]
+    pub chargeable_weight: Option<Decimal>,
+    #[serde(default)]
+    pub notes: Option<String>,
+    #[serde(default)]
+    pub delivery_location_ids: Vec<u64>,
+}
+
+impl CreateBulkOrdersInput {
+    const COUNT: InputField<Self, u8> = InputField::new("count");
+    const AREA_ID: InputField<Self, u64> = InputField::new("area_id");
+    const CUSTOMER_ID: InputField<Self, u64> = InputField::new("customer_id");
+    const PICKUP_LOCATION_ID: InputField<Self, u64> = InputField::new("pickup_location_id");
+    const PLANNED_LOADING_AT: InputField<Self, Timestamp> = InputField::new("planned_loading_at");
+    const CARGO_NAME: InputField<Self, Option<String>> = InputField::new("cargo_name");
+    const CARGO_TYPE: InputField<Self, String> = InputField::new("cargo_type");
+    const TOTAL_PACKAGES: InputField<Self, Option<i32>> = InputField::new("total_packages");
+    const TOTAL_WEIGHT: InputField<Self, Option<Decimal>> = InputField::new("total_weight");
+    const CHARGEABLE_WEIGHT: InputField<Self, Option<Decimal>> = InputField::new("chargeable_weight");
+    const NOTES: InputField<Self, Option<String>> = InputField::new("notes");
+    const DELIVERY_LOCATION_IDS: InputField<Self, Vec<u64>> = InputField::new("delivery_location_ids");
+}
+
+#[derive(halogen::Action)]
+pub struct CreateBulkOrdersAction;
+
+impl ResourceAction<OrderResource> for CreateBulkOrdersAction {
+    type Input = CreateBulkOrdersInput;
+
+    fn definition(
+        definition: ActionDefinition<(), CreateBulkOrdersInput>,
+    ) -> ActionDefinition<(), CreateBulkOrdersInput> {
+        definition
+            .label("Tạo nhiều đơn hàng")
+            .icon(Icon::Copy)
+            .color(Color::Primary)
+            .modal_heading("Tạo nhiều đơn hàng")
+            .modal_description("Tạo nhiều đơn hàng cùng tuyến trong một lần xác nhận")
+            .modal_submit_action_label("Tạo")
+            .schema((Tabs::new().tab(
+                Tab::new("Thông tin đơn hàng").schema((
+                    TextInput::new(CreateBulkOrdersInput::COUNT)
+                        .label("Số bản ghi cần tạo")
+                        .integer()
+                        .required(),
+                    Select::new(CreateBulkOrdersInput::AREA_ID)
+                        .label("Khu vực")
+                        .search_results_with(search_areas)
+                        .option_label_with(label_area)
+                        .required(),
+                    Select::new(CreateBulkOrdersInput::CUSTOMER_ID)
+                        .label("Khách hàng")
+                        .search_results_with(search_customers)
+                        .option_label_with(label_customer)
+                        .required(),
+                    Select::new(CreateBulkOrdersInput::PICKUP_LOCATION_ID)
+                        .label("Điểm nhận hàng")
+                        .search_results_with(search_locations)
+                        .option_label_with(label_location)
+                        .required(),
+                    Select::new(CreateBulkOrdersInput::DELIVERY_LOCATION_IDS)
+                        .label("Điểm giao hàng")
+                        .multiple()
+                        .search_results_with(search_locations)
+                        .option_label_with(label_location),
+                    Select::new(CreateBulkOrdersInput::CARGO_TYPE)
+                        .label("Loại hàng")
+                        .options([("GCR", "Hàng thường (GCR)"), ("DGR", "Hàng nguy hiểm (DGR)")])
+                        .default("GCR"),
+                    DateTimePicker::new(CreateBulkOrdersInput::PLANNED_LOADING_AT)
+                        .label("Thời gian dự kiến đóng hàng")
+                        .required(),
+                    TextInput::new(CreateBulkOrdersInput::CARGO_NAME)
+                        .label("Tên hàng hoá")
+                        .max_length(255),
+                    TextInput::new(CreateBulkOrdersInput::TOTAL_PACKAGES)
+                        .label("Số kiện")
+                        .integer(),
+                    TextInput::new(CreateBulkOrdersInput::TOTAL_WEIGHT)
+                        .label("Trọng lượng (tấn)")
+                        .numeric(),
+                    TextInput::new(CreateBulkOrdersInput::CHARGEABLE_WEIGHT)
+                        .label("Tải trọng tính cước")
+                        .numeric(),
+                    Textarea::new(CreateBulkOrdersInput::NOTES).label("Ghi chú"),
+                )),
+            ),))
+    }
+
+    async fn authorize(user: &User) -> laravel::Result<Access> {
+        Ability::check(OrderPolicy::create, Some(user), ()).await
+    }
+
+    async fn handle(user: &User, input: CreateBulkOrdersInput) -> laravel::Result<ActionResult> {
+        let base = NewOrder {
+            order_type: OrderType::Hhhk,
+            area_id: input.area_id,
+            customer_id: input.customer_id,
+            planned_loading_at: input.planned_loading_at,
+            cargo_name: input.cargo_name,
+            cargo_type: parse_cargo_type(Some(&input.cargo_type)),
+            total_packages: input.total_packages,
+            total_weight: input.total_weight,
+            chargeable_weight: input.chargeable_weight,
+            is_return_load: false,
+            rate_type: None,
+            pallet_count: None,
+            notes: input.notes,
+            pickups: vec![NewStop {
+                location_id: Some(input.pickup_location_id),
+                address: None,
+            }],
+            deliveries: input
+                .delivery_location_ids
+                .iter()
+                .map(|location_id| NewStop {
+                    location_id: Some(*location_id),
+                    address: None,
+                })
+                .collect(),
+        };
+        let created = orders::create_bulk(
+            CreateBulkOrders {
+                count: input.count,
+                base,
+            },
+            user,
+        )
+        .await?;
+        Ok(ActionResult::success(format!("Đã tạo {} đơn hàng.", created.len())))
+    }
+}
+
+#[derive(halogen::Input, Serialize, Deserialize)]
+pub struct AssignTransportInput {
+    pub vehicle_id: u64,
+    #[serde(default)]
+    pub driver_id: Option<u64>,
+    #[serde(default)]
+    pub chargeable_weight: Option<Decimal>,
+    #[serde(default)]
+    pub pickup_location_id: Option<u64>,
+}
+
+impl AssignTransportInput {
+    const VEHICLE_ID: InputField<Self, u64> = InputField::new("vehicle_id");
+    const DRIVER_ID: InputField<Self, Option<u64>> = InputField::new("driver_id");
+    const CHARGEABLE_WEIGHT: InputField<Self, Option<Decimal>> = InputField::new("chargeable_weight");
+    const PICKUP_LOCATION_ID: InputField<Self, Option<u64>> = InputField::new("pickup_location_id");
+}
+
+#[derive(halogen::Action)]
+pub struct AssignTransportAction;
+
+impl halogen::Action<OrderResource> for AssignTransportAction {
+    type Input = AssignTransportInput;
+
+    fn definition(
+        definition: ActionDefinition<Order, AssignTransportInput>,
+    ) -> ActionDefinition<Order, AssignTransportInput> {
+        definition
+            .label("Gán lái, xe")
+            .icon(Icon::Truck)
+            .color(Color::Primary)
+            .modal_heading("Gán lái, xe")
+            .modal_description("Gán phương tiện và lái xe cho đơn hàng")
+            .modal_submit_action_label("Gán và Gửi")
+            .visible_with(|order| order.cancelled_at.is_none() && order.trip.is_none())
+            .schema((
+                Select::new(AssignTransportInput::VEHICLE_ID)
+                    .label("Phương tiện")
+                    .search_results_with(search_vehicles)
+                    .option_label_with(label_vehicle)
+                    .required(),
+                Select::new(AssignTransportInput::DRIVER_ID)
+                    .label("Lái xe")
+                    .search_results_with(search_drivers)
+                    .option_label_with(label_driver),
+                TextInput::new(AssignTransportInput::CHARGEABLE_WEIGHT)
+                    .label("Tải trọng tính cước")
+                    .numeric(),
+                Select::new(AssignTransportInput::PICKUP_LOCATION_ID)
+                    .label("Điểm nhận hàng bổ sung")
+                    .search_results_with(search_locations)
+                    .option_label_with(label_location),
+            ))
+    }
+
+    async fn authorize(user: &User, order: &Order) -> laravel::Result<Access> {
+        Ability::check(OrderPolicy::update, Some(user), order).await
+    }
+
+    async fn handle(order: &mut Order, user: &User, input: AssignTransportInput) -> laravel::Result<ActionResult> {
+        let pickup = input.pickup_location_id.map(|location_id| NewStop {
+            location_id: Some(location_id),
+            address: None,
+        });
+        orders::assign(
+            order.id,
+            Assignment {
+                vehicle_id: input.vehicle_id,
+                driver_id: input.driver_id,
+                chargeable_weight: input.chargeable_weight,
+                pickup,
+            },
+            user,
+        )
+        .await?;
+        orders::send(order.id).await?;
+        Ok(ActionResult::success("Đã gán xe và gửi lệnh chuyến."))
+    }
+}
+
+#[derive(halogen::Action)]
+pub struct SendOrderAction;
+
+impl halogen::Action<OrderResource> for SendOrderAction {
+    type Input = ();
+
+    fn definition(definition: ActionDefinition<Order, ()>) -> ActionDefinition<Order, ()> {
+        definition
+            .label("Gửi lệnh")
+            .icon(Icon::Upload)
+            .color(Color::Success)
+            .requires_confirmation()
+            .modal_heading("Xác nhận gửi lệnh")
+            .modal_description("Bạn chắc chắn muốn gửi lệnh cho đơn hàng này không?")
+            .modal_submit_action_label("Gửi")
+            .visible_with(|order| order.status() == OrderStatus::Assigned)
+    }
+
+    async fn authorize(user: &User, order: &Order) -> laravel::Result<Access> {
+        Ability::check(OrderPolicy::update, Some(user), order).await
+    }
+
+    async fn handle(order: &mut Order, _user: &User, _input: ()) -> laravel::Result<ActionResult> {
+        orders::send(order.id).await?;
+        Ok(ActionResult::success("Đã gửi lệnh chuyến."))
+    }
+}
+
+#[derive(halogen::Action)]
+pub struct UnsendOrderAction;
+
+impl halogen::Action<OrderResource> for UnsendOrderAction {
+    type Input = ();
+
+    fn definition(definition: ActionDefinition<Order, ()>) -> ActionDefinition<Order, ()> {
+        definition
+            .label("Thu hồi lệnh")
+            .icon(Icon::Copy)
+            .color(Color::Warning)
+            .requires_confirmation()
+            .visible_with(|order| {
+                order.status() == OrderStatus::Sent
+                    && order
+                        .trip
+                        .as_ref()
+                        .is_some_and(|trip| trip.status == crate::models::TripStatus::Pending)
+            })
+    }
+
+    async fn authorize(user: &User, order: &Order) -> laravel::Result<Access> {
+        Ability::check(OrderPolicy::update, Some(user), order).await
+    }
+
+    async fn handle(order: &mut Order, _user: &User, _input: ()) -> laravel::Result<ActionResult> {
+        orders::recall(order.id).await?;
+        Ok(ActionResult::success("Đã thu hồi lệnh về trạng thái Nháp."))
+    }
+}
+
+#[derive(halogen::Input, Serialize, Deserialize)]
+pub struct CancelOrderInput {
+    pub reason: String,
+}
+
+impl CancelOrderInput {
+    const REASON: InputField<Self, String> = InputField::new("reason");
+}
+
+#[derive(halogen::Action)]
+pub struct CancelOrderAction;
+
+impl halogen::Action<OrderResource> for CancelOrderAction {
+    type Input = CancelOrderInput;
+
+    fn definition(definition: ActionDefinition<Order, CancelOrderInput>) -> ActionDefinition<Order, CancelOrderInput> {
+        definition
+            .label("Huỷ đơn")
+            .icon(Icon::X)
+            .color(Color::Danger)
+            .requires_confirmation()
+            .modal_heading("Huỷ đơn hàng")
+            .modal_description("Nhập lý do trước khi huỷ đơn hàng")
+            .modal_submit_action_label("Huỷ chuyến")
+            .visible_with(|order| order.cancelled_at.is_none() && order.status() != OrderStatus::Completed)
+            .schema((Textarea::new(CancelOrderInput::REASON).label("Lý do huỷ").required(),))
+    }
+
+    async fn authorize(user: &User, order: &Order) -> laravel::Result<Access> {
+        Ability::check(OrderPolicy::update, Some(user), order).await
+    }
+
+    async fn handle(order: &mut Order, _user: &User, input: CancelOrderInput) -> laravel::Result<ActionResult> {
+        orders::cancel(order.id, Some(input.reason)).await?;
+        Ok(ActionResult::success("Đã hủy đơn hàng."))
+    }
+}
+
+#[derive(halogen::Action)]
+pub struct CreateReturnTripAction;
+
+impl halogen::Action<OrderResource> for CreateReturnTripAction {
+    type Input = ();
+
+    fn definition(definition: ActionDefinition<Order, ()>) -> ActionDefinition<Order, ()> {
+        definition
+            .label("Tạo quay đầu")
+            .icon(Icon::Copy)
+            .color(Color::Warning)
+            .requires_confirmation()
+            .modal_heading("Xác nhận tạo chuyến quay đầu")
+            .modal_description("Tạo đơn mới với điểm đi/đến đảo ngược, đánh dấu là chuyến quay đầu.")
+            .visible_with(|order| order.cancelled_at.is_none() && !order.is_return_load)
+    }
+
+    async fn authorize(user: &User, _order: &Order) -> laravel::Result<Access> {
+        Ability::check(OrderPolicy::create, Some(user), ()).await
+    }
+
+    async fn handle(order: &mut Order, user: &User, _input: ()) -> laravel::Result<ActionResult> {
+        let created = orders::create_return_from(order.id, user).await?;
+        Ok(ActionResult::success(format!(
+            "Đơn quay đầu {} đã được tạo.",
+            created.order_code
+        )))
+    }
+}
+
+#[derive(halogen::Action)]
+pub struct CopyOrderTransportInfoAction;
+
+impl halogen::Action<OrderResource> for CopyOrderTransportInfoAction {
+    type Input = ();
+
+    fn definition(definition: ActionDefinition<Order, ()>) -> ActionDefinition<Order, ()> {
+        definition
+            .label("Copy thông tin xe+lái")
+            .icon(Icon::Copy)
+            .color(Color::Gray)
+            .visible_with(|order| order.trip.is_some())
+    }
+
+    async fn authorize(user: &User, order: &Order) -> laravel::Result<Access> {
+        Ability::check(OrderPolicy::view, Some(user), order).await
+    }
+
+    async fn handle(order: &mut Order, _user: &User, _input: ()) -> laravel::Result<ActionResult> {
+        let info = orders::format_transport_info(order.id).await?;
+        Ok(
+            ActionResult::success(Notification::new("Đã copy thông tin").body(info.clone()))
+                .data(serde_json::json!({ "text": info })),
+        )
+    }
+}
+
+#[derive(halogen::Action)]
+pub struct BulkSendOrderAction;
+
+impl BulkCollectionAction<OrderResource> for BulkSendOrderAction {
+    type Input = ();
+
+    fn definition(definition: ActionDefinition<Order, ()>) -> ActionDefinition<Order, ()> {
+        definition
+            .label("Gửi lệnh hàng loạt")
+            .icon(Icon::Upload)
+            .color(Color::Warning)
+            .requires_confirmation()
+            .modal_heading("Xác nhận gửi lệnh hàng loạt")
+            .modal_description("Bạn chắc chắn muốn gửi lệnh cho các đơn hàng đã chọn?")
+            .modal_submit_action_label("Gửi")
+            .deselect_records_after_completion()
+    }
+
+    async fn authorize(user: &User, order: &Order) -> laravel::Result<Access> {
+        Ability::check(OrderPolicy::update, Some(user), order).await
+    }
+
+    async fn handle(records: &mut [Order], user: &User, _input: &()) -> laravel::Result<ActionResult> {
+        let ids = records.iter().map(|order| order.id).collect::<Vec<_>>();
+        let report = orders::bulk_send(&ids, user).await?;
+        let message = if report.failed.is_empty() {
+            format!("Đã gửi lệnh cho {} đơn hàng.", report.succeeded.len())
+        } else {
+            format!("Đã gửi lệnh cho {}/{} đơn hàng.", report.succeeded.len(), ids.len())
+        };
+        Ok(ActionResult::success(message))
+    }
+}
+
+#[derive(halogen::Input, Serialize, Deserialize)]
+pub struct ExportOrdersInput {
+    #[serde(default)]
+    pub date_from: Option<Date>,
+    #[serde(default)]
+    pub date_to: Option<Date>,
+    #[serde(default)]
+    pub order_type: Option<String>,
+    #[serde(default)]
+    pub status: Option<String>,
+    #[serde(default)]
+    pub place: Option<String>,
+    #[serde(default)]
+    pub customer_id: Option<u64>,
+    #[serde(default)]
+    pub search: Option<String>,
+    #[serde(default)]
+    pub show_mine_only: bool,
+}
+
+impl ExportOrdersInput {
+    const DATE_FROM: InputField<Self, Option<Date>> = InputField::new("date_from");
+    const DATE_TO: InputField<Self, Option<Date>> = InputField::new("date_to");
+    const ORDER_TYPE: InputField<Self, Option<String>> = InputField::new("order_type");
+    const STATUS: InputField<Self, Option<String>> = InputField::new("status");
+    const PLACE: InputField<Self, Option<String>> = InputField::new("place");
+    const CUSTOMER_ID: InputField<Self, Option<u64>> = InputField::new("customer_id");
+    const SEARCH: InputField<Self, Option<String>> = InputField::new("search");
+    const SHOW_MINE_ONLY: InputField<Self, bool> = InputField::new("show_mine_only");
+}
+
+fn export_status_filter(status: &str) -> Option<Option<OrderStatus>> {
+    match status {
+        "" | "all" | "active" => Some(None),
+        "draft" => Some(Some(OrderStatus::Draft)),
+        "assigned" => Some(Some(OrderStatus::Assigned)),
+        "sent" => Some(Some(OrderStatus::Sent)),
+        "in_transit" => Some(Some(OrderStatus::InTransit)),
+        "driver_swap" | "handover" => Some(Some(OrderStatus::Handover)),
+        "completed" => Some(Some(OrderStatus::Completed)),
+        "cancelled" => Some(Some(OrderStatus::Cancelled)),
+        _ => None,
+    }
+}
+
+async fn export_orders_xlsx(input: &ExportOrdersInput, user: &User) -> laravel::Result<Vec<u8>> {
+    let mut query = Order::query().with((Order::trip, Order::customer, Order::area, Order::creator));
+
+    if let Some(from) = input.date_from {
+        query = query.filter(Order::planned_loading_at.ge(vn_day_start(from)));
+    }
+    if let Some(to) = input.date_to {
+        let end = to.plus(1.day());
+        query = query.filter(Order::planned_loading_at.lt(vn_day_start(end)));
+    }
+    if let Some(order_type) = input.order_type.as_deref() {
+        match order_type {
+            "HHHK" => query = query.filter(Order::order_type.eq(OrderType::Hhhk)),
+            "external" => query = query.filter(Order::order_type.eq(OrderType::External)),
+            _ => {}
+        }
+    }
+    if let Some(status) = input.status.as_deref().and_then(export_status_filter).flatten() {
+        query = Order::apply_status_filter(query, status);
+    }
+    if let Some(place) = input.place.as_deref().map(str::trim).filter(|value| !value.is_empty())
+        && let Some(area) = Area::query().filter(Area::code.eq(place)).first().await?
+    {
+        query = query.filter(Order::area_id.eq(area.id));
+    }
+    if let Some(customer_id) = input.customer_id {
+        query = query.filter(Order::customer_id.eq(customer_id));
+    }
+    if let Some(search) = input.search.as_deref().map(str::trim).filter(|value| !value.is_empty()) {
+        let pattern = format!("%{}%", search.to_lowercase());
+        let condition: laravel::db::Condition = db::raw!(
+            "lower(orders.order_code) LIKE {pattern} OR lower(COALESCE(orders.cargo_name, '')) LIKE {pattern}"
+        )
+        .into();
+        query = query.filter(condition);
+    }
+    if input.show_mine_only {
+        query = query.filter(Order::created_by.eq(user.id));
+    }
+
+    let orders = query.order_by(Order::planned_loading_at.desc()).get().await?;
+    let rows = orders
+        .iter()
+        .map(|order| {
+            vec![
+                order.order_code.clone(),
+                match order.order_type {
+                    OrderType::Hhhk => "HHHK".to_owned(),
+                    OrderType::External => "Hàng ngoài".to_owned(),
+                },
+                order.customer.code.clone(),
+                order.customer.name.clone(),
+                order.area.code.clone(),
+                order.status().label_vi().to_owned(),
+                order.planned_loading_at.map(|at| at.to_string()).unwrap_or_default(),
+                order.total_packages.map(|value| value.to_string()).unwrap_or_default(),
+                order.total_weight.as_ref().map(ToString::to_string).unwrap_or_default(),
+                order.notes.clone().unwrap_or_default(),
+            ]
+        })
+        .collect::<Vec<_>>();
+    let headers = [
+        "Mã đơn",
+        "Loại đơn",
+        "Mã khách",
+        "Khách hàng",
+        "Khu vực",
+        "Trạng thái",
+        "Giờ đóng hàng",
+        "Số kiện",
+        "Trọng lượng",
+        "Ghi chú",
+    ];
+    export_simple_table_xlsx(&headers, &rows)
+}
+
+#[derive(halogen::Action)]
+pub struct ExportOrdersExcelAction;
+
+impl ResourceAction<OrderResource> for ExportOrdersExcelAction {
+    type Input = ExportOrdersInput;
+
+    fn definition(definition: ActionDefinition<(), ExportOrdersInput>) -> ActionDefinition<(), ExportOrdersInput> {
+        definition
+            .label("Xuất Excel")
+            .icon(Icon::Download)
+            .color(Color::Success)
+            .modal_width(Width::TwoExtraLarge)
+            .modal_heading("Xuất Excel danh sách đơn hàng")
+            .modal_description("Tùy chọn bộ lọc dữ liệu đơn hàng trước khi xuất file Excel.")
+            .modal_submit_action_label("Xuất dữ liệu")
+            .schema((
+                DatePicker::new(ExportOrdersInput::DATE_FROM).label("Từ ngày (ngày bốc hàng)"),
+                DatePicker::new(ExportOrdersInput::DATE_TO).label("Đến ngày (ngày bốc hàng)"),
+                Select::new(ExportOrdersInput::ORDER_TYPE)
+                    .label("Loại đơn hàng")
+                    .options([
+                        ("all", "Tất cả loại đơn"),
+                        ("HHHK", "Hàng hóa hàng không"),
+                        ("external", "Hàng ngoài"),
+                    ]),
+                Select::new(ExportOrdersInput::STATUS).label("Trạng thái đơn").options([
+                    ("all", "Tất cả (gồm hoàn thành & hủy)"),
+                    ("active", "Đang xử lý (trừ hoàn thành & hủy)"),
+                    ("draft", "Nháp"),
+                    ("assigned", "Đã gán"),
+                    ("sent", "Đã gửi"),
+                    ("in_transit", "Đang vận chuyển"),
+                    ("driver_swap", "Đảo lái"),
+                    ("completed", "Hoàn thành"),
+                    ("cancelled", "Hủy"),
+                ]),
+                TextInput::new(ExportOrdersInput::PLACE)
+                    .label("Khu vực")
+                    .max_length(64)
+                    .placeholder("Mã khu vực, ví dụ NBA"),
+                TextInput::new(ExportOrdersInput::CUSTOMER_ID)
+                    .label("Mã khách hàng")
+                    .integer(),
+                TextInput::new(ExportOrdersInput::SEARCH)
+                    .label("Từ khóa tìm kiếm")
+                    .placeholder("Mã đơn, hàng hóa..."),
+                Toggle::new(ExportOrdersInput::SHOW_MINE_ONLY)
+                    .label("Chỉ xuất đơn của tôi")
+                    .default(false),
+            ))
+    }
+
+    async fn authorize(user: &User) -> laravel::Result<Access> {
+        Ability::check(OrderPolicy::view_any, Some(user), ()).await
+    }
+
+    async fn handle(_user: &User, input: ExportOrdersInput) -> laravel::Result<ActionResult> {
+        let query = order_export_query(&input);
+        let url = if query.is_empty() {
+            "/admin/orders/export".to_owned()
+        } else {
+            format!("/admin/orders/export?{query}")
+        };
+        Ok(ActionResult::none().redirect(url))
+    }
+}
+
+#[laravel::query]
+#[derive(Clone, Debug, Default)]
+pub struct OrderExportQuery {
+    pub date_from: Option<String>,
+    pub date_to: Option<String>,
+    pub order_type: Option<String>,
+    pub status: Option<String>,
+    pub place: Option<String>,
+    pub customer_id: Option<u64>,
+    pub search: Option<String>,
+    pub show_mine_only: Option<bool>,
+}
+
+/// Route xuất Excel danh sách đơn hàng theo bộ lọc query string.
+pub async fn export_excel_route(
+    Authenticated(user): Authenticated<User>,
+    Query(query): Query<OrderExportQuery>,
+) -> laravel::Result<Download> {
+    Ability::check(OrderPolicy::view_any, Some(&user), ())
+        .await?
+        .authorize()?;
+    let input = ExportOrdersInput {
+        date_from: query.date_from.as_deref().and_then(|value| value.parse().ok()),
+        date_to: query.date_to.as_deref().and_then(|value| value.parse().ok()),
+        order_type: query.order_type,
+        status: query.status,
+        place: query.place,
+        customer_id: query.customer_id,
+        search: query.search,
+        show_mine_only: query.show_mine_only.unwrap_or(false),
+    };
+    let bytes = export_orders_xlsx(&input, &user).await?;
+    Ok(Download::new("don-hang.xlsx", bytes))
+}
+
+pub(crate) async fn label_driver_values(values: Vec<String>) -> laravel::Result<Vec<(u64, String)>> {
+    let ids = values
+        .iter()
+        .filter_map(|value| value.parse::<u64>().ok())
+        .collect::<Vec<_>>();
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let drivers = Driver::query()
+        .filter(Driver::id.is_in(ids))
+        .with(Driver::user)
+        .get()
+        .await?;
+    Ok(drivers
+        .into_iter()
+        .map(|driver| (driver.id, format!("{} (#{})", driver.user.name, driver.id)))
+        .collect())
+}
+
+fn status_options() -> Vec<(&'static str, &'static str)> {
     [
         OrderStatus::Draft,
         OrderStatus::Assigned,
@@ -118,6 +1227,183 @@ pub fn status_options() -> Vec<(&'static str, &'static str)> {
     .into_iter()
     .map(|status| (status.key(), status.label_vi()))
     .collect()
+}
+
+pub(crate) fn filter_single(table_query: Option<&TableQuery>, name: &str) -> Option<String> {
+    table_query
+        .and_then(|query| query.filters.get(name))
+        .and_then(|value| value.as_str())
+        .map(str::to_owned)
+}
+
+pub(crate) fn filter_list(table_query: Option<&TableQuery>, name: &str) -> Vec<String> {
+    table_query
+        .and_then(|query| query.filters.get(name))
+        .map(|value| value.values().to_vec())
+        .unwrap_or_default()
+}
+
+pub(crate) fn parse_date_range(raw: &str) -> (Option<Date>, Option<Date>) {
+    let Some((from, until)) = raw.split_once("..") else {
+        return (None, None);
+    };
+    (from.trim().parse::<Date>().ok(), until.trim().parse::<Date>().ok())
+}
+
+fn apply_order_input_filters(
+    mut query: Builder<Order>,
+    table_query: Option<&TableQuery>,
+    user: Option<&User>,
+) -> Builder<Order> {
+    if let Some(order_type) = filter_single(table_query, "order_type") {
+        match order_type.as_str() {
+            "HHHK" => query = query.filter(Order::order_type.eq(OrderType::Hhhk)),
+            "external" => query = query.filter(Order::order_type.eq(OrderType::External)),
+            _ => {}
+        }
+    }
+    let area_ids = filter_list(table_query, "area_id")
+        .into_iter()
+        .filter_map(|value| value.parse::<u64>().ok())
+        .collect::<Vec<_>>();
+    if !area_ids.is_empty() {
+        query = query.filter(Order::area_id.is_in(area_ids));
+    }
+    let customer_ids = filter_list(table_query, "customer_id")
+        .into_iter()
+        .filter_map(|value| value.parse::<u64>().ok())
+        .collect::<Vec<_>>();
+    if !customer_ids.is_empty() {
+        query = query.filter(Order::customer_id.is_in(customer_ids));
+    }
+    if let Some(range) = filter_single(table_query, "planned_loading_at") {
+        let (from, to) = parse_date_range(&range);
+        if let Some(from) = from {
+            query = query.filter(Order::planned_loading_at.ge(vn_day_start(from)));
+        }
+        if let Some(to) = to {
+            query = query.filter(Order::planned_loading_at.lt(vn_day_start(to.plus(1.day()))));
+        }
+    }
+    let mine = table_query
+        .and_then(|query| query.filters.get("mine"))
+        .is_some_and(|value| value.is_on());
+    if mine && let Some(user) = user {
+        query = query.filter(Order::created_by.eq(user.id));
+    }
+    query
+}
+
+#[derive(Widget)]
+pub struct TotalOrdersWidget;
+
+impl Widget for TotalOrdersWidget {
+    type User = User;
+    type Filters = ();
+    type Content = StatsOverviewWidget;
+    const HEADING: Option<&'static str> = Some("Tổng đơn");
+
+    async fn content(context: &Context<'_, Self>) -> laravel::Result<StatsOverviewWidget> {
+        let query = apply_order_input_filters(
+            context.scope::<Order>(Order::query()),
+            context.table_query(),
+            Some(context.user()),
+        );
+        let total = query.count().await?;
+        Ok(StatsOverviewWidget::new([Stat::new(
+            "Tổng đơn",
+            i64::try_from(total).unwrap_or(i64::MAX),
+        )
+        .icon(Icon::FileText)
+        .color(Color::Primary)
+        .description("7 ngày gần nhất")]))
+    }
+}
+
+#[derive(Widget)]
+pub struct PendingOrdersWidget;
+
+impl Widget for PendingOrdersWidget {
+    type User = User;
+    type Filters = ();
+    type Content = StatsOverviewWidget;
+    const HEADING: Option<&'static str> = Some("Chờ điều phối");
+
+    async fn content(context: &Context<'_, Self>) -> laravel::Result<StatsOverviewWidget> {
+        let query = apply_order_input_filters(
+            context.scope::<Order>(Order::query()),
+            context.table_query(),
+            Some(context.user()),
+        );
+        let pending = Order::apply_status_filter(query, OrderStatus::Draft).count().await?;
+        Ok(StatsOverviewWidget::new([Stat::new(
+            "Chờ điều phối",
+            i64::try_from(pending).unwrap_or(i64::MAX),
+        )
+        .icon(Icon::Clock)
+        .color(Color::Warning)
+        .description("Đơn chưa hoàn tất phân xe")]))
+    }
+}
+
+#[derive(Widget)]
+pub struct TransportingOrdersWidget;
+
+impl Widget for TransportingOrdersWidget {
+    type User = User;
+    type Filters = ();
+    type Content = StatsOverviewWidget;
+    const HEADING: Option<&'static str> = Some("Đang vận chuyển");
+
+    async fn content(context: &Context<'_, Self>) -> laravel::Result<StatsOverviewWidget> {
+        let query = apply_order_input_filters(
+            context.scope::<Order>(Order::query()),
+            context.table_query(),
+            Some(context.user()),
+        );
+        let sent = Order::apply_status_filter(query.clone(), OrderStatus::Sent)
+            .count()
+            .await?;
+        let in_transit = Order::apply_status_filter(query, OrderStatus::InTransit)
+            .count()
+            .await?;
+        let transporting = sent + in_transit;
+        Ok(StatsOverviewWidget::new([Stat::new(
+            "Đang vận chuyển",
+            i64::try_from(transporting).unwrap_or(i64::MAX),
+        )
+        .icon(Icon::Truck)
+        .color(Color::Info)
+        .description("Đơn đang trên đường")]))
+    }
+}
+
+#[derive(Widget)]
+pub struct CompletedOrdersWidget;
+
+impl Widget for CompletedOrdersWidget {
+    type User = User;
+    type Filters = ();
+    type Content = StatsOverviewWidget;
+    const HEADING: Option<&'static str> = Some("Hoàn thành");
+
+    async fn content(context: &Context<'_, Self>) -> laravel::Result<StatsOverviewWidget> {
+        let query = apply_order_input_filters(
+            context.scope::<Order>(Order::query()),
+            context.table_query(),
+            Some(context.user()),
+        );
+        let completed = Order::apply_status_filter(query, OrderStatus::Completed)
+            .count()
+            .await?;
+        Ok(StatsOverviewWidget::new([Stat::new(
+            "Hoàn thành",
+            i64::try_from(completed).unwrap_or(i64::MAX),
+        )
+        .icon(Icon::Check)
+        .color(Color::Success)
+        .description("Đơn đã chốt xong")]))
+    }
 }
 
 #[halogen::resource(
@@ -141,35 +1427,53 @@ impl halogen::ResourceHooks for OrderResource {
     }
 
     fn query(query: Builder<Order>, _user: Option<&User>, _configuration: &()) -> Builder<Order> {
-        query.with(Order::trip)
+        query.with((Order::trip, Order::stops, Order::customer, Order::area, Order::creator))
     }
 
     fn form(form: Form<Order>) -> Form<Order> {
-        form.components((
-            Select::new(Order::order_type)
-                .label("Loại đơn")
-                .options([(OrderType::Hhhk, "HHHK"), (OrderType::External, "Hàng ngoài")])
-                .required(),
-            TextInput::new(Order::area_id).label("Khu vực").integer().required(),
-            TextInput::new(Order::customer_id)
-                .label("Khách hàng")
-                .integer()
-                .required(),
-            DateTimePicker::new(Order::planned_loading_at)
-                .label("Giờ đóng hàng dự kiến")
-                .required(),
-            TextInput::new(Order::cargo_name).label("Tên hàng").max_length(255),
-            Select::new(Order::cargo_type)
-                .label("Loại hàng")
-                .options([(CargoType::Gcr, "Hàng thường"), (CargoType::Dgr, "Hàng nguy hiểm")]),
-            TextInput::new(Order::total_packages).label("Số kiện").integer(),
-            TextInput::new(Order::total_weight).label("Tổng trọng lượng"),
-            TextInput::new(Order::chargeable_weight).label("Trọng lượng tính cước"),
-            Toggle::new(Order::is_return_load).label("Hàng quay vòng"),
-            TextInput::new(Order::rate_type).label("Loại giá").max_length(255),
-            TextInput::new(Order::pallet_count).label("Số pallet").integer(),
-            TextInput::new(Order::notes).label("Ghi chú").max_length(255),
-        ))
+        form.components((Tabs::new()
+            .tab(
+                Tab::new("Thông tin đơn hàng").icon(Icon::FileText).schema((
+                    Select::new(Order::order_type)
+                        .label("Loại đơn")
+                        .options([(OrderType::Hhhk, "HHHK"), (OrderType::External, "Hàng ngoài")])
+                        .required(),
+                    Select::new(Order::area_id)
+                        .label("Khu vực")
+                        .search_results_with(search_areas)
+                        .option_label_with(label_area)
+                        .required(),
+                    Select::new(Order::customer_id)
+                        .label("Khách hàng")
+                        .search_results_with(search_customers)
+                        .option_label_with(label_customer)
+                        .required(),
+                    DateTimePicker::new(Order::planned_loading_at)
+                        .label("Giờ đóng hàng dự kiến")
+                        .required(),
+                    TextInput::new(Order::cargo_name).label("Tên hàng").max_length(255),
+                    Select::new(Order::cargo_type)
+                        .label("Loại hàng")
+                        .options([(CargoType::Gcr, "Hàng thường"), (CargoType::Dgr, "Hàng nguy hiểm")])
+                        .required(),
+                    TextInput::new(Order::total_packages).label("Số kiện").integer(),
+                    TextInput::new(Order::total_weight).label("Trọng lượng (tấn)").numeric(),
+                    TextInput::new(Order::chargeable_weight)
+                        .label("Tải trọng tính cước")
+                        .numeric(),
+                    TextInput::new(Order::pallet_count).label("Số pallet").integer(),
+                    TextInput::new(Order::rate_type).label("Loại giá").max_length(255),
+                    Toggle::new(Order::is_return_load)
+                        .label("Chuyến quay đầu")
+                        .default(false),
+                    Textarea::new(Order::notes).label("Ghi chú"),
+                )),
+            )
+            .tab(
+                Tab::new("Phân xe")
+                    .icon(Icon::Truck)
+                    .schema((TextInput::new(Order::bill_number).label("Số vận đơn").max_length(255),)),
+            ),))
     }
 
     fn table(table: Table<Order>) -> Table<Order> {
@@ -179,45 +1483,168 @@ impl halogen::ResourceHooks for OrderResource {
                     .label("Mã đơn")
                     .searchable()
                     .sortable(),
+                TextColumn::new(Order::order_type)
+                    .label("Loại đơn")
+                    .badge()
+                    .labels(OrderType::options()),
                 TextColumn::computed("status", |order: &Order| order.status().label_vi()).label("Trạng thái"),
                 TextColumn::relationship(Order::customer, Customer::name)
                     .label("Khách hàng")
                     .searchable(),
+                TextColumn::computed("area_code", |order: &Order| order.area.code.clone()).label("Khu vực"),
+                TextColumn::computed("vehicle_driver", |order: &Order| {
+                    let Some(trip) = order.trip.as_ref() else {
+                        return String::new();
+                    };
+                    format!("Xe #{} / lái #{}", trip.vehicle_id, trip.driver_id.unwrap_or(0))
+                })
+                .label("Phương tiện / Lái xe"),
                 TextColumn::new(Order::planned_loading_at)
                     .label("Giờ đóng hàng")
                     .date_time()
                     .sortable(),
                 TextColumn::new(Order::total_packages).label("PCS").sortable(),
                 TextColumn::new(Order::total_weight).label("GW").sortable(),
+                TextColumn::new(Order::is_return_load).label("Quay đầu"),
                 TextColumn::new(Order::created_at)
                     .label("Ngày tạo")
                     .date_time()
                     .sortable(),
             ))
-            .filters((SelectFilter::query("status")
-                .label("Trạng thái")
-                .placeholder("Tất cả")
-                .options(status_options())
-                .query_with(|query: Builder<Order>, _user: &User, values: &[String]| {
-                    match values.first().and_then(|value| OrderStatus::parse_key(value)) {
-                        Some(status) => Order::apply_status_filter(query, status),
-                        None => query,
-                    }
-                }),))
-            .default_sort(Order::created_at, halogen::table::SortDirection::Desc)
+            .filters((
+                SelectFilter::query("status")
+                    .label("Trạng thái")
+                    .placeholder("Tất cả")
+                    .options(status_options())
+                    .query_with(|query: Builder<Order>, _user: &User, values: &[String]| {
+                        match values.first().and_then(|value| OrderStatus::parse_key(value)) {
+                            Some(status) => Order::apply_status_filter(query, status),
+                            None => query,
+                        }
+                    }),
+                SelectFilter::new(Order::order_type)
+                    .label("Loại đơn")
+                    .placeholder("Tất cả")
+                    .enum_options(),
+                SelectFilter::query("area_id")
+                    .label("Khu vực")
+                    .placeholder("Tất cả")
+                    .search_results_with(search_areas)
+                    .option_labels_with(label_area_values)
+                    .query_with(|query: Builder<Order>, _user: &User, values: &[String]| {
+                        let ids = values
+                            .iter()
+                            .filter_map(|value| value.parse::<u64>().ok())
+                            .collect::<Vec<_>>();
+                        if ids.is_empty() {
+                            query
+                        } else {
+                            query.filter(Order::area_id.is_in(ids))
+                        }
+                    }),
+                SelectFilter::query("customer_id")
+                    .label("Khách hàng")
+                    .placeholder("Tất cả")
+                    .search_results_with(search_customers)
+                    .option_labels_with(label_customer_values)
+                    .query_with(|query: Builder<Order>, _user: &User, values: &[String]| {
+                        let ids = values
+                            .iter()
+                            .filter_map(|value| value.parse::<u64>().ok())
+                            .collect::<Vec<_>>();
+                        if ids.is_empty() {
+                            query
+                        } else {
+                            query.filter(Order::customer_id.is_in(ids))
+                        }
+                    }),
+                DateFilter::new(Order::planned_loading_at).label("Ngày bốc hàng"),
+                QueryFilter::new("mine")
+                    .toggle()
+                    .label("Chỉ đơn của tôi")
+                    .query_with(|query: Builder<Order>, user: &User| query.filter(Order::created_by.eq(user.id))),
+            ))
+            .tabs([
+                TableTab::new("all").label("Tất cả").badge_count(),
+                TableTab::new("draft")
+                    .label("Nháp")
+                    .query_with(|query, _user: &User| Order::apply_status_filter(query, OrderStatus::Draft))
+                    .badge_count(),
+                TableTab::new("assigned")
+                    .label("Đã gán")
+                    .query_with(|query, _user: &User| Order::apply_status_filter(query, OrderStatus::Assigned))
+                    .badge_count(),
+                TableTab::new("sent")
+                    .label("Đã gửi")
+                    .query_with(|query, _user: &User| Order::apply_status_filter(query, OrderStatus::Sent))
+                    .badge_count(),
+                TableTab::new("in_transit")
+                    .label("Đang vận chuyển")
+                    .query_with(|query, _user: &User| Order::apply_status_filter(query, OrderStatus::InTransit))
+                    .badge_count(),
+                TableTab::new("handover")
+                    .label("Chờ đổi lái")
+                    .query_with(|query, _user: &User| Order::apply_status_filter(query, OrderStatus::Handover))
+                    .badge_count(),
+                TableTab::new("completed")
+                    .label("Hoàn thành")
+                    .query_with(|query, _user: &User| Order::apply_status_filter(query, OrderStatus::Completed))
+                    .badge_count(),
+                TableTab::new("cancelled")
+                    .label("Đã hủy")
+                    .query_with(|query, _user: &User| Order::apply_status_filter(query, OrderStatus::Cancelled))
+                    .badge_count(),
+            ])
+            .default_sort(Order::created_at, SortDirection::Desc)
     }
 
     fn record_actions(actions: Actions<Self>) -> Actions<Self> {
         actions
             .add::<EditAction>()
+            .add::<AssignTransportAction>()
+            .add::<SendOrderAction>()
+            .add::<UnsendOrderAction>()
+            .add::<CancelOrderAction>()
+            .add::<CreateReturnTripAction>()
+            .add::<CopyOrderTransportInfoAction>()
             .add::<DeleteDraftOrder>()
             .add::<ReplicateOrder>()
     }
 
-    fn index_header_actions(actions: Actions<Self>, _configuration: &()) -> Actions<Self> {
-        actions.add_resource_action::<ImportOrderPackagesAction>()
+    fn toolbar_actions(actions: halogen::action::BulkActions<Self>) -> halogen::action::BulkActions<Self> {
+        actions.add_collection::<BulkSendOrderAction>()
     }
 
+    fn index_header_actions(actions: Actions<Self>, _configuration: &()) -> Actions<Self> {
+        actions
+            .add_resource_action::<CreateOrderHhhkAction>()
+            .add_resource_action::<CreateOrderHnAction>()
+            .add_resource_action::<CreateBulkOrdersAction>()
+            .add_resource_action::<ExportOrdersExcelAction>()
+            .add_resource_action::<ImportOrderPackagesAction>()
+    }
+
+    fn header_widgets(widgets: Widgets<Self::User>) -> Widgets<Self::User> {
+        widgets
+            .add::<TotalOrdersWidget>()
+            .add::<PendingOrdersWidget>()
+            .add::<TransportingOrdersWidget>()
+            .add::<CompletedOrdersWidget>()
+    }
+
+    async fn navigation_badge(_user: &User, _parent: &()) -> laravel::Result<Option<Badge>> {
+        let count = Order::apply_status_filter(Order::query(), OrderStatus::Draft)
+            .count()
+            .await?;
+        if count == 0 {
+            return Ok(None);
+        }
+        Ok(Some(
+            Badge::new(count)
+                .color(Color::Warning)
+                .tooltip("Đơn hàng chờ điều phối"),
+        ))
+    }
     fn created_notification(_record: &Order) -> Option<Notification> {
         Some(Notification::new("Đã tạo đơn hàng").status(Status::Success))
     }

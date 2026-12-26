@@ -16,6 +16,7 @@
       "resources/js/pages/Admin/DriverShiftCalendar.tsx",
       "resources/js/pages/Admin/DriverTimesheetReport.tsx",
       "resources/js/pages/Admin/GoogleMapTracking.tsx",
+      "resources/js/pages/Admin/TripTimeline.tsx",
       "resources/js/pages/Admin/VehicleKmCycleReport.tsx",
       "resources/js/pages/Admin/VehicleKmReport.tsx"
     ]
@@ -69,6 +70,12 @@
     "file": "TripStatistics-I7aiyKMC.js",
     "name": "TripStatistics",
     "src": "resources/js/pages/Admin/TripStatistics.tsx",
+    "isDynamicEntry": true
+  },
+  "resources/js/pages/Admin/TripTimeline.tsx": {
+    "file": "TripTimeline-CeOBtb_W.js",
+    "name": "TripTimeline",
+    "src": "resources/js/pages/Admin/TripTimeline.tsx",
     "isDynamicEntry": true
   },
   "resources/js/pages/Admin/VehicleKmCycleReport.tsx": {

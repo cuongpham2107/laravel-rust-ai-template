@@ -1,0 +1,833 @@
+use app::actions::orders::{self, Assignment, DispatchError, NewOrder, NewStop};
+use app::actions::roles;
+use app::admin::resources::{
+    AssignTransportAction, AssignTransportInput, BulkSendOrderAction, CancelOrderAction, CancelOrderInput,
+    CompletedOrdersWidget, CopyOrderTransportInfoAction, CreateBulkOrdersAction, CreateBulkOrdersInput,
+    CreateOrderHhhkAction, CreateOrderHnAction, CreateOrderInput, CreateReturnTripAction, ExportOrdersExcelAction,
+    ExportOrdersInput, OrderResource, PendingOrdersWidget, SendOrderAction, TotalOrdersWidget,
+    TransportingOrdersWidget, UnsendOrderAction,
+};
+use app::models::{
+    Area, CargoType, Customer, Driver, Location, Order, OrderType, Permission, Role, Trip, TripStatus, User, Vehicle,
+    VehicleOwnership,
+};
+use app::seeders;
+use app::testing::{on_own_database, overlap};
+use halogen::Status;
+use halogen::testing::prelude::*;
+use laravel::model::create;
+use laravel::numeric::Decimal;
+use laravel::testing::prelude::*;
+use laravel::time::Timestamp;
+use laravel::time::civil::date;
+use serde_json::{Value, json};
+
+fn at(text: &str) -> Timestamp {
+    text.parse().expect("valid timestamp")
+}
+
+fn dec(text: &str) -> Decimal {
+    text.parse().expect("valid decimal")
+}
+
+async fn admin() -> laravel::Result<User> {
+    seeders::roles().await?;
+    let user = create!(User::factory() { is_active: true }).await?;
+    let role = Role::query()
+        .filter(Role::name.eq("Quản lý điều phối"))
+        .first_or_fail()
+        .await?;
+    roles::sync_user_roles(user.id, &[role.id]).await?;
+    Ok(user)
+}
+
+async fn viewer() -> laravel::Result<User> {
+    seeders::roles().await?;
+    let role = create!(Role {
+        name: "Chỉ xem đơn hàng",
+    })
+    .await?;
+    let permissions = Permission::query()
+        .filter(Permission::name.is_in(["ViewAny:Order", "View:Order"]))
+        .get()
+        .await?;
+    let permission_ids = permissions.iter().map(|permission| permission.id).collect::<Vec<_>>();
+    roles::sync_permissions(role.id, &permission_ids).await?;
+    let user = create!(User::factory() { is_active: true }).await?;
+    roles::sync_user_roles(user.id, &[role.id]).await?;
+    Ok(user)
+}
+
+async fn active_driver() -> laravel::Result<Driver> {
+    let user = create!(User::factory() {
+        name: "Lái xe Test",
+        is_active: true,
+    })
+    .await?;
+    create!(Driver::factory() { user: &user }).await
+}
+
+async fn active_vehicle(plate: &str) -> laravel::Result<Vehicle> {
+    create!(Vehicle::factory() {
+        plate_number: plate,
+        ownership: VehicleOwnership::Company,
+    })
+    .await
+}
+
+async fn location(name: &str, code: &str) -> laravel::Result<Location> {
+    create!(Location::factory() { name: name, code: Some(code) }).await
+}
+
+fn create_input(area: &Area, customer: &Customer, pickup: &Location, deliveries: &[&Location]) -> CreateOrderInput {
+    CreateOrderInput {
+        area_id: area.id,
+        customer_id: customer.id,
+        pickup_location_id: pickup.id,
+        planned_loading_at: at("2026-12-26T09:00:00+07:00"),
+        cargo_name: Some("Hàng test".to_owned()),
+        cargo_type: "GCR".to_owned(),
+        total_packages: Some(10),
+        total_weight: Some(dec("1200")),
+        chargeable_weight: None,
+        is_return_load: false,
+        rate_type: Some("Theo chuyến".to_owned()),
+        pallet_count: Some(2),
+        notes: Some("Ghi chú test".to_owned()),
+        delivery_location_ids: deliveries.iter().map(|location| location.id).collect(),
+        vehicle_id: None,
+        driver_id: None,
+    }
+}
+
+async fn create_draft(
+    creator: &User,
+    area: &Area,
+    customer: &Customer,
+    pickup: &Location,
+    delivery: &Location,
+) -> laravel::Result<Order> {
+    orders::create(
+        NewOrder {
+            order_type: OrderType::Hhhk,
+            area_id: area.id,
+            customer_id: customer.id,
+            planned_loading_at: at("2026-12-26T09:00:00+07:00"),
+            cargo_name: Some("Hàng nháp".to_owned()),
+            cargo_type: CargoType::Gcr,
+            total_packages: Some(5),
+            total_weight: Some(dec("500")),
+            chargeable_weight: None,
+            is_return_load: false,
+            rate_type: None,
+            pallet_count: None,
+            notes: None,
+            pickups: vec![NewStop {
+                location_id: Some(pickup.id),
+                address: None,
+            }],
+            deliveries: vec![NewStop {
+                location_id: Some(delivery.id),
+                address: None,
+            }],
+        },
+        creator,
+    )
+    .await
+}
+
+fn stat_value(stats: &Value, label: &str) -> Value {
+    stats["stats"]
+        .as_array()
+        .expect("stats array")
+        .iter()
+        .find(|stat| stat["label"] == label)
+        .unwrap_or_else(|| panic!("missing stat {label}"))["value"]
+        .clone()
+}
+
+#[laravel::test]
+async fn creating_hhhk_order_with_vehicle_assigns_trip_and_delivery_stops(app: Application) -> laravel::Result<()> {
+    let admin = admin().await?;
+    let area = create!(Area::factory() { code: "NBA", name: "Nội Bài" }).await?;
+    let customer = Customer::factory().create().await?;
+    let pickup = location("Kho NCTS", "NCTS").await?;
+    let delivery_a = location("Kho A", "KHA").await?;
+    let delivery_b = location("Kho B", "KHB").await?;
+    let vehicle = active_vehicle("29H-10001").await?;
+    let driver = active_driver().await?;
+
+    let mut input = create_input(&area, &customer, &pickup, &[&delivery_a, &delivery_b]);
+    input.vehicle_id = Some(vehicle.id);
+    input.driver_id = Some(driver.id);
+
+    app.halogen()
+        .call_resource_action::<OrderResource, CreateOrderHhhkAction>(input)
+        .acting_as(&admin)
+        .follow_redirects()
+        .await
+        .assert_halogen();
+
+    let created = Order::query()
+        .with((Order::trip, Order::stops))
+        .filter(Order::created_by.eq(admin.id))
+        .first_or_fail()
+        .await?;
+    assert_eq!(created.order_type, OrderType::Hhhk);
+    assert_eq!(created.planned_loading_at, Some(at("2026-12-26T09:00:00+07:00")));
+    assert_eq!(created.cargo_name.as_deref(), Some("Hàng test"));
+    let pickups = created
+        .stops
+        .iter()
+        .filter(|stop| stop.kind == app::models::StopKind::Pickup)
+        .count();
+    let deliveries = created
+        .stops
+        .iter()
+        .filter(|stop| stop.kind == app::models::StopKind::Delivery)
+        .count();
+    assert_eq!(pickups, 1);
+    assert_eq!(deliveries, 2);
+    let trip = created.trip.as_ref().expect("trip assigned");
+    assert_eq!(trip.vehicle_id, vehicle.id);
+    assert_eq!(trip.driver_id, Some(driver.id));
+    assert_eq!(trip.status, TripStatus::Pending);
+    assert!(trip.sent_at.is_none());
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn creating_external_order_requires_and_stores_chargeable_weight(app: Application) -> laravel::Result<()> {
+    let admin = admin().await?;
+    let area = create!(Area::factory() { code: "PROVINCE", name: "Tỉnh" }).await?;
+    let customer = Customer::factory().create().await?;
+    let pickup = location("Kho HN", "KHO").await?;
+    let delivery = location("Kho Tỉnh", "KHT").await?;
+
+    let mut input = create_input(&area, &customer, &pickup, &[&delivery]);
+    input.chargeable_weight = Some(dec("10"));
+    app.halogen()
+        .call_resource_action::<OrderResource, CreateOrderHnAction>(input)
+        .acting_as(&admin)
+        .follow_redirects()
+        .await
+        .assert_halogen();
+
+    let created = Order::query()
+        .with(Order::trip)
+        .filter(Order::created_by.eq(admin.id))
+        .first_or_fail()
+        .await?;
+    assert_eq!(created.order_type, OrderType::External);
+    assert_eq!(created.chargeable_weight, Some(dec("10")));
+    assert!(created.trip.is_none());
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn creating_bulk_orders_creates_three_atomic_orders_with_distinct_codes(app: Application) -> laravel::Result<()> {
+    let admin = admin().await?;
+    let area = create!(Area::factory() { code: "NBA", name: "Nội Bài" }).await?;
+    let customer = Customer::factory().create().await?;
+    let pickup = location("Kho NCTS", "NCTS").await?;
+    let delivery = location("Kho A", "KHA").await?;
+
+    let input = CreateBulkOrdersInput {
+        count: 3,
+        area_id: area.id,
+        customer_id: customer.id,
+        pickup_location_id: pickup.id,
+        planned_loading_at: at("2026-12-26T09:00:00+07:00"),
+        cargo_name: Some("Hàng loạt".to_owned()),
+        cargo_type: "GCR".to_owned(),
+        total_packages: Some(3),
+        total_weight: Some(dec("300")),
+        chargeable_weight: None,
+        notes: None,
+        delivery_location_ids: vec![delivery.id],
+    };
+    app.halogen()
+        .call_resource_action::<OrderResource, CreateBulkOrdersAction>(input)
+        .acting_as(&admin)
+        .follow_redirects()
+        .await
+        .assert_halogen();
+
+    let created = Order::query()
+        .filter(Order::created_by.eq(admin.id))
+        .order_by(Order::id.asc())
+        .get()
+        .await?;
+    assert_eq!(created.len(), 3);
+    let codes = created.iter().map(|order| order.order_code.clone()).collect::<Vec<_>>();
+    let unique = codes.iter().collect::<std::collections::HashSet<_>>();
+    assert_eq!(unique.len(), 3);
+    assert!(created.windows(2).all(|pair| pair[0].id < pair[1].id));
+    let mut sorted_codes = codes.clone();
+    sorted_codes.sort();
+    assert_eq!(codes, sorted_codes);
+
+    let invalid = CreateBulkOrdersInput {
+        count: 0,
+        area_id: area.id,
+        customer_id: customer.id,
+        pickup_location_id: pickup.id,
+        planned_loading_at: at("2026-12-26T09:00:00+07:00"),
+        cargo_name: None,
+        cargo_type: "GCR".to_owned(),
+        total_packages: None,
+        total_weight: None,
+        chargeable_weight: None,
+        notes: None,
+        delivery_location_ids: vec![delivery.id],
+    };
+    app.halogen()
+        .call_resource_action::<OrderResource, CreateBulkOrdersAction>(invalid)
+        .acting_as(&admin)
+        .await
+        .assert_unprocessable();
+    assert_eq!(Order::query().filter(Order::created_by.eq(admin.id)).count().await?, 3);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn creating_return_order_reverses_pickup_and_delivery_stops(app: Application) -> laravel::Result<()> {
+    let admin = admin().await?;
+    let area = Area::factory().create().await?;
+    let customer = Customer::factory().create().await?;
+    let pickup = location("Kho NCTS", "NCTS").await?;
+    let delivery = location("Kho A", "KHA").await?;
+    let source = create_draft(&admin, &area, &customer, &pickup, &delivery).await?;
+
+    app.halogen()
+        .call_action::<OrderResource, CreateReturnTripAction>(source.id, ())
+        .acting_as(&admin)
+        .follow_redirects()
+        .await
+        .assert_halogen();
+
+    let created = Order::query()
+        .with(Order::stops)
+        .filter(Order::is_return_load.eq(true))
+        .first_or_fail()
+        .await?;
+    assert_ne!(created.id, source.id);
+    assert!(
+        created
+            .cargo_name
+            .as_deref()
+            .unwrap_or_default()
+            .starts_with("Quay đầu:")
+    );
+    assert!(
+        created
+            .notes
+            .as_deref()
+            .unwrap_or_default()
+            .contains(&source.order_code)
+    );
+    let pickup_stop = created
+        .stops
+        .iter()
+        .find(|stop| stop.kind == app::models::StopKind::Pickup)
+        .expect("pickup stop");
+    let delivery_stop = created
+        .stops
+        .iter()
+        .find(|stop| stop.kind == app::models::StopKind::Delivery)
+        .expect("delivery stop");
+    assert_eq!(pickup_stop.location_id, Some(delivery.id));
+    assert_eq!(delivery_stop.location_id, Some(pickup.id));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn assigning_transport_with_assign_and_send_marks_trip_sent(app: Application) -> laravel::Result<()> {
+    let admin = admin().await?;
+    let area = Area::factory().create().await?;
+    let customer = Customer::factory().create().await?;
+    let pickup = location("Kho NCTS", "NCTS").await?;
+    let delivery = location("Kho A", "KHA").await?;
+    let order = create_draft(&admin, &area, &customer, &pickup, &delivery).await?;
+    let vehicle = active_vehicle("29H-20002").await?;
+    let driver = active_driver().await?;
+
+    app.halogen()
+        .call_action::<OrderResource, AssignTransportAction>(
+            order.id,
+            AssignTransportInput {
+                vehicle_id: vehicle.id,
+                driver_id: Some(driver.id),
+                chargeable_weight: None,
+                pickup_location_id: None,
+            },
+        )
+        .acting_as(&admin)
+        .follow_redirects()
+        .await
+        .assert_halogen()
+        .assert_notified(Status::Success, "Đã gán xe và gửi lệnh chuyến.");
+
+    let updated = Order::query().with(Order::trip).find_or_fail(order.id).await?;
+    let trip = updated.trip.as_ref().expect("trip created");
+    assert_eq!(trip.status, TripStatus::Pending);
+    assert_eq!(trip.vehicle_id, vehicle.id);
+    assert!(trip.sent_at.is_some());
+    assert_eq!(updated.status(), app::models::OrderStatus::Sent);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn sending_and_unsending_an_order_updates_its_trip(app: Application) -> laravel::Result<()> {
+    let admin = admin().await?;
+    let area = Area::factory().create().await?;
+    let customer = Customer::factory().create().await?;
+    let pickup = location("Kho NCTS", "NCTS").await?;
+    let delivery = location("Kho A", "KHA").await?;
+    let order = create_draft(&admin, &area, &customer, &pickup, &delivery).await?;
+    let vehicle = active_vehicle("29H-20003").await?;
+    let driver = active_driver().await?;
+    orders::assign(
+        order.id,
+        Assignment {
+            vehicle_id: vehicle.id,
+            driver_id: Some(driver.id),
+            chargeable_weight: None,
+            pickup: None,
+        },
+        &admin,
+    )
+    .await?;
+
+    app.halogen()
+        .call_action::<OrderResource, SendOrderAction>(order.id, ())
+        .acting_as(&admin)
+        .follow_redirects()
+        .await
+        .assert_halogen();
+    let sent = Order::query().with(Order::trip).find_or_fail(order.id).await?;
+    assert!(sent.trip.as_ref().and_then(|trip| trip.sent_at).is_some());
+
+    app.halogen()
+        .call_action::<OrderResource, UnsendOrderAction>(order.id, ())
+        .acting_as(&admin)
+        .follow_redirects()
+        .await
+        .assert_halogen();
+    assert_eq!(Trip::query().filter(Trip::order_id.eq(order.id)).count().await?, 0);
+    let recalled = Order::query().with(Order::trip).find_or_fail(order.id).await?;
+    assert_eq!(recalled.status(), app::models::OrderStatus::Draft);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn bulk_send_action_sends_all_selected_assigned_orders(app: Application) -> laravel::Result<()> {
+    let admin = admin().await?;
+    let area = Area::factory().create().await?;
+    let customer = Customer::factory().create().await?;
+    let pickup = location("Kho NCTS", "NCTS").await?;
+    let delivery = location("Kho A", "KHA").await?;
+    let vehicle = active_vehicle("29H-20004").await?;
+    let driver = active_driver().await?;
+    let mut order_ids = Vec::new();
+    for _ in 0..2 {
+        let order = create_draft(&admin, &area, &customer, &pickup, &delivery).await?;
+        orders::assign(
+            order.id,
+            Assignment {
+                vehicle_id: vehicle.id,
+                driver_id: Some(driver.id),
+                chargeable_weight: None,
+                pickup: None,
+            },
+            &admin,
+        )
+        .await?;
+        order_ids.push(order.id);
+    }
+
+    app.halogen()
+        .call_bulk_collection_action::<OrderResource, BulkSendOrderAction>(order_ids.clone(), ())
+        .acting_as(&admin)
+        .follow_redirects()
+        .await
+        .assert_halogen()
+        .assert_notified(Status::Success, "Đã gửi lệnh cho 2 đơn hàng.");
+
+    let sent_count = Trip::query()
+        .filter(Trip::order_id.is_in(order_ids) & Trip::sent_at.is_not_null())
+        .count()
+        .await?;
+    assert_eq!(sent_count, 2);
+    Ok(())
+}
+
+#[laravel::test]
+async fn cancelling_order_requires_reason_and_returns_422_when_blank(app: Application) -> laravel::Result<()> {
+    let admin = admin().await?;
+    let area = Area::factory().create().await?;
+    let customer = Customer::factory().create().await?;
+    let pickup = location("Kho NCTS", "NCTS").await?;
+    let delivery = location("Kho A", "KHA").await?;
+    let order = create_draft(&admin, &area, &customer, &pickup, &delivery).await?;
+
+    app.halogen()
+        .call_action::<OrderResource, CancelOrderAction>(
+            order.id,
+            CancelOrderInput {
+                reason: "   ".to_owned(),
+            },
+        )
+        .acting_as(&admin)
+        .await
+        .assert_unprocessable();
+    let unchanged = Order::query().find_or_fail(order.id).await?;
+    assert!(unchanged.cancelled_at.is_none());
+
+    app.halogen()
+        .call_action::<OrderResource, CancelOrderAction>(
+            order.id,
+            CancelOrderInput {
+                reason: "Khách hủy đơn".to_owned(),
+            },
+        )
+        .acting_as(&admin)
+        .follow_redirects()
+        .await
+        .assert_halogen();
+    let cancelled = Order::query().find_or_fail(order.id).await?;
+    assert!(cancelled.cancelled_at.is_some());
+    assert_eq!(cancelled.cancel_reason.as_deref(), Some("Khách hủy đơn"));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn copying_transport_info_formats_vehicle_and_driver_details(app: Application) -> laravel::Result<()> {
+    let admin = admin().await?;
+    let area = Area::factory().create().await?;
+    let customer = Customer::factory().create().await?;
+    let pickup = location("Kho NCTS", "NCTS").await?;
+    let delivery = location("Kho A", "KHA").await?;
+    let order = create_draft(&admin, &area, &customer, &pickup, &delivery).await?;
+    let vehicle = active_vehicle("29H-88888").await?;
+    let driver = active_driver().await?;
+    orders::assign(
+        order.id,
+        Assignment {
+            vehicle_id: vehicle.id,
+            driver_id: Some(driver.id),
+            chargeable_weight: None,
+            pickup: None,
+        },
+        &admin,
+    )
+    .await?;
+
+    let info = orders::format_transport_info(order.id).await?;
+    assert!(info.contains("29H-88888"));
+    assert!(info.contains("Lái xe Test"));
+
+    app.halogen()
+        .call_action::<OrderResource, CopyOrderTransportInfoAction>(order.id, ())
+        .acting_as(&admin)
+        .follow_redirects()
+        .await
+        .assert_halogen()
+        .assert_notified(Status::Success, "Đã copy thông tin");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn exporting_orders_excel_returns_filtered_workbook(app: Application) -> laravel::Result<()> {
+    let admin = admin().await?;
+    let area = create!(Area::factory() { code: "NBA", name: "Nội Bài" }).await?;
+    let customer = Customer::factory().create().await?;
+    let pickup = location("Kho NCTS", "NCTS").await?;
+    let delivery = location("Kho A", "KHA").await?;
+    let target = create_draft(&admin, &area, &customer, &pickup, &delivery).await?;
+    let _other = Order::factory().create().await?;
+
+    let response = app
+        .halogen()
+        .call_resource_action::<OrderResource, ExportOrdersExcelAction>(ExportOrdersInput {
+            date_from: Some(date(2026, 12, 26)),
+            date_to: Some(date(2026, 12, 26)),
+            order_type: Some("HHHK".to_owned()),
+            status: Some("all".to_owned()),
+            place: None,
+            customer_id: None,
+            search: None,
+            show_mine_only: false,
+        })
+        .acting_as(&admin)
+        .follow_redirects()
+        .await;
+    response.assert_ok().assert_download("don-hang.xlsx");
+    assert!(response.bytes().starts_with(b"PK"));
+    let _ = target;
+
+    let route_response = app
+        .get("/admin/orders/export?date_from=2026-12-26&date_to=2026-12-26&order_type=HHHK")
+        .acting_as(&admin)
+        .await;
+    route_response.assert_ok().assert_download("don-hang.xlsx");
+    assert!(route_response.bytes().starts_with(b"PK"));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn order_filters_and_widgets_use_vietnam_day_and_mine_filter(app: Application) -> laravel::Result<()> {
+    let admin = admin().await?;
+    let other = create!(User::factory() { is_active: true }).await?;
+    app.travel_to(at("2026-12-26T01:00:00+07:00"));
+
+    let area = create!(Area::factory() { code: "NBA", name: "Nội Bài" }).await?;
+    let customer = Customer::factory().create().await?;
+    let target = create!(Order::factory() {
+        order_type: OrderType::Hhhk,
+        area: &area,
+        customer: &customer,
+        creator: &admin,
+        planned_loading_at: Some(at("2026-12-26T00:30:00+07:00")),
+    })
+    .await?;
+    let other_same_day = create!(Order::factory() {
+        order_type: OrderType::Hhhk,
+        area: &area,
+        customer: &customer,
+        creator: &other,
+        planned_loading_at: Some(at("2026-12-26T09:00:00+07:00")),
+    })
+    .await?;
+    let previous_day = create!(Order::factory() {
+        order_type: OrderType::Hhhk,
+        area: &area,
+        customer: &customer,
+        creator: &admin,
+        planned_loading_at: Some(at("2026-12-25T23:30:00+07:00")),
+    })
+    .await?;
+
+    let page = app
+        .halogen()
+        .filter_named("planned_loading_at", "2026-12-26..2026-12-26")
+        .index::<OrderResource>()
+        .acting_as(&admin)
+        .await
+        .assert_halogen();
+    page.assert_widget_visible::<TotalOrdersWidget>();
+    page.assert_widget_visible::<PendingOrdersWidget>();
+    page.assert_widget_visible::<TransportingOrdersWidget>();
+    page.assert_widget_visible::<CompletedOrdersWidget>();
+    page.resource::<OrderResource>()
+        .assert_can_see_table_records([target.id, other_same_day.id])
+        .assert_can_not_see_table_records([previous_day.id]);
+    let total_data = serde_json::to_value(page.widget_data::<TotalOrdersWidget>().await)?;
+    assert_eq!(stat_value(&total_data, "Tổng đơn"), json!(2));
+    let pending_data = serde_json::to_value(page.widget_data::<PendingOrdersWidget>().await)?;
+    assert_eq!(stat_value(&pending_data, "Chờ điều phối"), json!(2));
+
+    let filtered = app
+        .halogen()
+        .filter_named("order_type", "HHHK")
+        .filter_named("area_id", area.id)
+        .filter_named("mine", true)
+        .index::<OrderResource>()
+        .acting_as(&admin)
+        .await
+        .assert_halogen();
+    filtered
+        .resource::<OrderResource>()
+        .assert_can_see_table_records([target.id, previous_day.id])
+        .assert_can_not_see_table_records([other_same_day.id]);
+    let filtered_total = serde_json::to_value(filtered.widget_data::<TotalOrdersWidget>().await)?;
+    assert_eq!(stat_value(&filtered_total, "Tổng đơn"), json!(2));
+    let filtered_pending = serde_json::to_value(filtered.widget_data::<PendingOrdersWidget>().await)?;
+    assert_eq!(stat_value(&filtered_pending, "Chờ điều phối"), json!(2));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn four_order_widgets_count_each_operational_status(app: Application) -> laravel::Result<()> {
+    let admin = admin().await?;
+    let area = Area::factory().create().await?;
+    let customer = Customer::factory().create().await?;
+    let pickup = location("Kho NCTS", "NCTS").await?;
+    let delivery = location("Kho A", "KHA").await?;
+    let _draft = create_draft(&admin, &area, &customer, &pickup, &delivery).await?;
+
+    let assigned = create_draft(&admin, &area, &customer, &pickup, &delivery).await?;
+    create!(Trip::factory() { order: &assigned }).await?;
+
+    let sent = create_draft(&admin, &area, &customer, &pickup, &delivery).await?;
+    create!(Trip::factory() {
+        order: &sent,
+        sent_at: Some(laravel::now().timestamp()),
+    })
+    .await?;
+
+    let completed = create_draft(&admin, &area, &customer, &pickup, &delivery).await?;
+    create!(Trip::factory() {
+        order: &completed,
+        status: TripStatus::Delivered,
+        delivered_at: Some(laravel::now().timestamp()),
+    })
+    .await?;
+
+    let page = app
+        .halogen()
+        .index::<OrderResource>()
+        .acting_as(&admin)
+        .await
+        .assert_halogen();
+    let total = serde_json::to_value(page.widget_data::<TotalOrdersWidget>().await)?;
+    assert_eq!(stat_value(&total, "Tổng đơn"), json!(4));
+    let pending = serde_json::to_value(page.widget_data::<PendingOrdersWidget>().await)?;
+    assert_eq!(stat_value(&pending, "Chờ điều phối"), json!(1));
+    let transporting = serde_json::to_value(page.widget_data::<TransportingOrdersWidget>().await)?;
+    assert_eq!(stat_value(&transporting, "Đang vận chuyển"), json!(1));
+    let completed_widget = serde_json::to_value(page.widget_data::<CompletedOrdersWidget>().await)?;
+    assert_eq!(stat_value(&completed_widget, "Hoàn thành"), json!(1));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn viewer_role_gets_403_on_order_operations(app: Application) -> laravel::Result<()> {
+    let viewer = viewer().await?;
+    let owner = create!(User::factory() { is_active: true }).await?;
+    let area = Area::factory().create().await?;
+    let customer = Customer::factory().create().await?;
+    let pickup = location("Kho NCTS", "NCTS").await?;
+    let delivery = location("Kho A", "KHA").await?;
+    let order = create_draft(&owner, &area, &customer, &pickup, &delivery).await?;
+    let vehicle = active_vehicle("29H-99001").await?;
+    let driver = active_driver().await?;
+
+    app.halogen()
+        .index::<OrderResource>()
+        .acting_as(&viewer)
+        .await
+        .assert_ok();
+
+    let mut input = create_input(&area, &customer, &pickup, &[&delivery]);
+    input.vehicle_id = Some(vehicle.id);
+    input.driver_id = Some(driver.id);
+    app.halogen()
+        .call_resource_action::<OrderResource, CreateOrderHhhkAction>(input.clone())
+        .acting_as(&viewer)
+        .await
+        .assert_forbidden();
+    app.halogen()
+        .call_resource_action::<OrderResource, CreateOrderHnAction>(input.clone())
+        .acting_as(&viewer)
+        .await
+        .assert_forbidden();
+    app.halogen()
+        .call_resource_action::<OrderResource, CreateBulkOrdersAction>(CreateBulkOrdersInput {
+            count: 1,
+            area_id: area.id,
+            customer_id: customer.id,
+            pickup_location_id: pickup.id,
+            planned_loading_at: at("2026-12-26T09:00:00+07:00"),
+            cargo_name: None,
+            cargo_type: "GCR".to_owned(),
+            total_packages: None,
+            total_weight: None,
+            chargeable_weight: None,
+            notes: None,
+            delivery_location_ids: vec![delivery.id],
+        })
+        .acting_as(&viewer)
+        .await
+        .assert_forbidden();
+    app.halogen()
+        .call_action::<OrderResource, AssignTransportAction>(
+            order.id,
+            AssignTransportInput {
+                vehicle_id: vehicle.id,
+                driver_id: Some(driver.id),
+                chargeable_weight: None,
+                pickup_location_id: None,
+            },
+        )
+        .acting_as(&viewer)
+        .await
+        .assert_forbidden();
+    app.halogen()
+        .call_action::<OrderResource, SendOrderAction>(order.id, ())
+        .acting_as(&viewer)
+        .await
+        .assert_forbidden();
+    app.halogen()
+        .call_action::<OrderResource, CancelOrderAction>(
+            order.id,
+            CancelOrderInput {
+                reason: "Lý do".to_owned(),
+            },
+        )
+        .acting_as(&viewer)
+        .await
+        .assert_forbidden();
+
+    let unchanged = Order::query().find_or_fail(order.id).await?;
+    assert!(unchanged.cancelled_at.is_none());
+    assert_eq!(Trip::query().filter(Trip::order_id.eq(order.id)).count().await?, 0);
+    assert_eq!(Order::query().filter(Order::created_by.eq(viewer.id)).count().await?, 0);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn two_dispatchers_sending_same_order_simultaneously_only_one_wins(_app: Application) -> laravel::Result<()> {
+    on_own_database(async || {
+        let creator = User::factory().create().await?;
+        let area = Area::factory().create().await?;
+        let customer = Customer::factory().create().await?;
+        let pickup = location("Kho NCTS", "NCTS").await?;
+        let delivery = location("Kho A", "KHA").await?;
+        let order = create_draft(&creator, &area, &customer, &pickup, &delivery).await?;
+        let vehicle = active_vehicle("29H-77001").await?;
+        let driver = active_driver().await?;
+        orders::assign(
+            order.id,
+            Assignment {
+                vehicle_id: vehicle.id,
+                driver_id: Some(driver.id),
+                chargeable_weight: None,
+                pickup: None,
+            },
+            &creator,
+        )
+        .await?;
+
+        let outcome = overlap(
+            async || orders::send(order.id).await,
+            async || orders::send(order.id).await,
+        )
+        .await?;
+        let error = outcome.expect_err("the second send must fail");
+        let actual = error
+            .downcast_ref::<DispatchError>()
+            .unwrap_or_else(|| panic!("expected DispatchError, got: {error:?}"));
+        assert_eq!(*actual, DispatchError::AlreadySent);
+        let trip = Trip::query()
+            .filter(Trip::order_id.eq(order.id))
+            .first_or_fail()
+            .await?;
+        assert!(trip.sent_at.is_some());
+
+        Ok(())
+    })
+    .await
+}

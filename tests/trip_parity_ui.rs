@@ -1,0 +1,1153 @@
+use std::io::Cursor;
+
+use calamine::Reader;
+
+use app::actions::km_reports::{self, NewKmReport};
+use app::actions::orders::{self, NewOrder, NewStop};
+use app::actions::roles;
+use app::actions::trips::{self, DriverSwapInput as ActionDriverSwapInput, ReassignError};
+use app::admin::resources::{
+    CancelRunningTrip, CancelRunningTripInput, CopyTrackingLink, CopyTransportInfoAction, CreateBdscTripAction,
+    CreateBdscTripInput, CreateEmptyRunAction, CreateEmptyRunInput, DownloadTripPhotos, DriverSwapAction,
+    DriverSwapInput, EditTripAction, EditTripInput, ExportTripsExcelAction, ExportTripsInput, ReassignDriverAction,
+    ReassignDriverActionInput, ReassignTransportAction, ReassignTransportActionInput, RejectKmReportActionInput,
+    RejectTripKmReport, ResolveKmReportActionInput, ResolveTripKmReport, TripResource, TripStatsOverviewWidget,
+    ViewTripPhotos,
+};
+use app::models::{
+    Area, CargoType, CheckpointType, Customer, Driver, KmReportStatus, Location, Order, OrderType, Permission, Role,
+    Trip, TripCheckpoint, TripKind, TripKmReport, TripPhoto, TripStatus, User, Vehicle, VehicleOwnership,
+};
+use app::seeders;
+use app::testing::{on_own_database, overlap};
+use halogen::Status;
+use halogen::testing::prelude::*;
+use laravel::model::create;
+use laravel::numeric::Decimal;
+use laravel::storage;
+use laravel::testing::prelude::*;
+use laravel::time::Timestamp;
+use serde_json::{Value, json};
+
+fn at(text: &str) -> Timestamp {
+    text.parse().expect("valid timestamp")
+}
+
+fn dec(text: &str) -> Decimal {
+    text.parse().expect("valid decimal")
+}
+
+async fn admin() -> laravel::Result<User> {
+    seeders::roles().await?;
+    let user = create!(User::factory() { is_active: true }).await?;
+    let role = Role::query()
+        .filter(Role::name.eq("Quản lý điều phối"))
+        .first_or_fail()
+        .await?;
+    roles::sync_user_roles(user.id, &[role.id]).await?;
+    Ok(user)
+}
+
+async fn viewer() -> laravel::Result<User> {
+    seeders::roles().await?;
+    let role = create!(Role {
+        name: "Chỉ xem chuyến đi",
+    })
+    .await?;
+    let permissions = Permission::query()
+        .filter(Permission::name.is_in(["ViewAny:Trip", "View:Trip"]))
+        .get()
+        .await?;
+    let permission_ids = permissions.iter().map(|permission| permission.id).collect::<Vec<_>>();
+    roles::sync_permissions(role.id, &permission_ids).await?;
+    let user = create!(User::factory() { is_active: true }).await?;
+    roles::sync_user_roles(user.id, &[role.id]).await?;
+    Ok(user)
+}
+
+async fn active_driver(name: &str) -> laravel::Result<Driver> {
+    let user = create!(User::factory() {
+        name: name,
+        is_active: true,
+    })
+    .await?;
+    create!(Driver::factory() { user: &user }).await
+}
+
+async fn active_vehicle(plate: &str) -> laravel::Result<Vehicle> {
+    create!(Vehicle::factory() {
+        plate_number: plate,
+        ownership: VehicleOwnership::Company,
+        odometer_km: Some(dec("1000")),
+    })
+    .await
+}
+
+async fn location(name: &str, code: &str) -> laravel::Result<Location> {
+    create!(Location::factory() { name: name, code: Some(code) }).await
+}
+
+async fn create_order(
+    creator: &User,
+    area: &Area,
+    customer: &Customer,
+    pickup: &Location,
+    delivery: &Location,
+) -> laravel::Result<Order> {
+    orders::create(
+        NewOrder {
+            order_type: OrderType::Hhhk,
+            area_id: area.id,
+            customer_id: customer.id,
+            planned_loading_at: at("2026-12-26T09:00:00+07:00"),
+            cargo_name: Some("Hàng chuyến".to_owned()),
+            cargo_type: CargoType::Gcr,
+            total_packages: Some(5),
+            total_weight: Some(dec("500")),
+            chargeable_weight: None,
+            is_return_load: false,
+            rate_type: None,
+            pallet_count: None,
+            notes: None,
+            pickups: vec![NewStop {
+                location_id: Some(pickup.id),
+                address: None,
+            }],
+            deliveries: vec![NewStop {
+                location_id: Some(delivery.id),
+                address: None,
+            }],
+        },
+        creator,
+    )
+    .await
+}
+
+async fn started_trip(creator: &User, order: &Order, vehicle: &Vehicle, driver: &Driver) -> laravel::Result<Trip> {
+    create!(Trip::factory() {
+        order: order,
+        vehicle: vehicle,
+        driver: driver,
+        status: TripStatus::Started,
+        started_at: Some(at("2026-12-26T08:00:00+07:00")),
+        created_by: Some(creator.id),
+    })
+    .await
+}
+
+fn run_large_test(name: &'static str, test: impl AsyncFnOnce(Application) -> laravel::Result<()> + Send + 'static) {
+    std::thread::Builder::new()
+        .stack_size(16 * 1024 * 1024)
+        .spawn(move || {
+            laravel::testing::__run(async move {
+                let application = app::testing::create();
+                laravel::testing::__seed_test(&application, name);
+                application
+                    .scope(async || test(application.clone()).await)
+                    .await
+                    .expect("test failed");
+            });
+        })
+        .expect("spawn test thread")
+        .join()
+        .expect("test thread panicked");
+}
+
+fn stat_value(stats: &Value, label: &str) -> Value {
+    stats["stats"]
+        .as_array()
+        .expect("stats array")
+        .iter()
+        .find(|stat| stat["label"] == label)
+        .unwrap_or_else(|| panic!("missing stat {label}"))["value"]
+        .clone()
+}
+
+#[laravel::test]
+async fn creating_empty_run_stores_vehicle_driver_and_stops(app: Application) -> laravel::Result<()> {
+    let admin = admin().await?;
+    let vehicle = active_vehicle("29H-30001").await?;
+    let driver = active_driver("Lái xe rỗng").await?;
+    let start = location("Kho NCTS", "NCTS").await?;
+    let end = location("Bãi xe ASGT", "ASGT").await?;
+
+    app.halogen()
+        .call_resource_action::<TripResource, CreateEmptyRunAction>(CreateEmptyRunInput {
+            vehicle_id: vehicle.id,
+            driver_id: Some(driver.id),
+            start_location_id: Some(start.id),
+            end_location_id: Some(end.id),
+            note: Some("Chạy rỗng buổi sáng".to_owned()),
+        })
+        .acting_as(&admin)
+        .follow_redirects()
+        .await
+        .assert_halogen();
+
+    let trip = Trip::query()
+        .with(Trip::stops)
+        .filter(Trip::created_by.eq(admin.id))
+        .first_or_fail()
+        .await?;
+    assert_eq!(trip.kind, TripKind::Empty);
+    assert_eq!(trip.status, TripStatus::Pending);
+    assert_eq!(trip.order_id, None);
+    assert_eq!(trip.vehicle_id, vehicle.id);
+    assert_eq!(trip.driver_id, Some(driver.id));
+    assert_eq!(trip.note.as_deref(), Some("Chạy rỗng buổi sáng"));
+    assert_eq!(trip.stops.len(), 2);
+    assert!(trip.stops.iter().any(|stop| stop.kind == app::models::StopKind::Start));
+    assert!(trip.stops.iter().any(|stop| stop.kind == app::models::StopKind::End));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn creating_bdsc_trip_supports_plan_and_send_modes(app: Application) -> laravel::Result<()> {
+    let admin = admin().await?;
+    let vehicle = active_vehicle("29H-30003").await?;
+    let driver = active_driver("Lái xe BDSC").await?;
+    let workshop = location("Xưởng sửa chữa", "BDSC").await?;
+
+    app.halogen()
+        .call_resource_action::<TripResource, CreateBdscTripAction>(CreateBdscTripInput {
+            vehicle_id: vehicle.id,
+            driver_id: None,
+            destination_location_id: Some(workshop.id),
+            planned_at: Some(at("2026-12-27T08:00:00+07:00")),
+            note: Some("Bảo dưỡng định kỳ".to_owned()),
+            maintenance_types: vec!["maintenance".to_owned()],
+            mode: "plan".to_owned(),
+        })
+        .acting_as(&admin)
+        .follow_redirects()
+        .await
+        .assert_halogen();
+
+    let planned = Trip::query()
+        .with(Trip::stops)
+        .filter(Trip::kind.eq(TripKind::Maintenance))
+        .order_by(Trip::id.asc())
+        .first_or_fail()
+        .await?;
+    assert_eq!(planned.vehicle_id, vehicle.id);
+    assert_eq!(planned.driver_id, None);
+    assert_eq!(planned.status, TripStatus::Pending);
+    assert!(planned.sent_at.is_none());
+    assert!(planned.maintenance_types.is_some());
+    assert_eq!(planned.stops.len(), 1);
+    assert_eq!(planned.stops[0].kind, app::models::StopKind::End);
+
+    app.halogen()
+        .call_resource_action::<TripResource, CreateBdscTripAction>(CreateBdscTripInput {
+            vehicle_id: vehicle.id,
+            driver_id: Some(driver.id),
+            destination_location_id: Some(workshop.id),
+            planned_at: Some(at("2026-12-28T08:00:00+07:00")),
+            note: None,
+            maintenance_types: vec!["repair".to_owned()],
+            mode: "send".to_owned(),
+        })
+        .acting_as(&admin)
+        .follow_redirects()
+        .await
+        .assert_halogen();
+
+    let sent = Trip::query()
+        .filter(Trip::kind.eq(TripKind::Maintenance))
+        .order_by(Trip::id.desc())
+        .first_or_fail()
+        .await?;
+    assert_eq!(sent.driver_id, Some(driver.id));
+    assert!(sent.sent_at.is_some());
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn editing_trip_and_historical_checkpoint_updates_both(app: Application) -> laravel::Result<()> {
+    let admin = admin().await?;
+    let area = Area::factory().create().await?;
+    let customer = Customer::factory().create().await?;
+    let pickup = location("Kho NCTS", "NCTS").await?;
+    let delivery = location("Kho A", "KHA").await?;
+    let order = create_order(&admin, &area, &customer, &pickup, &delivery).await?;
+    let vehicle = active_vehicle("29H-30004").await?;
+    let driver = active_driver("Lái xe sửa chuyến").await?;
+    let trip = started_trip(&admin, &order, &vehicle, &driver).await?;
+    let first = create!(TripCheckpoint::factory() {
+        trip: &trip,
+        checkpoint_type: CheckpointType::Started,
+        occurred_at: at("2026-12-26T08:00:00+07:00"),
+        km_reading: Some(dec("1000")),
+    })
+    .await?;
+    let second = create!(TripCheckpoint::factory() {
+        trip: &trip,
+        checkpoint_type: CheckpointType::DriverSwap,
+        occurred_at: at("2026-12-26T08:10:00+07:00"),
+        km_reading: Some(dec("1010")),
+    })
+    .await?;
+
+    app.halogen()
+        .call_action::<TripResource, EditTripAction>(
+            trip.id,
+            EditTripInput {
+                vehicle_id: None,
+                driver_id: None,
+                external_driver_name: Some("Lái xe ngoài".to_owned()),
+                planned_at: Some(at("2026-12-26T09:30:00+07:00")),
+                note: Some("Đã sửa ghi chú".to_owned()),
+                checkpoint_id: Some(first.id),
+                km_reading: Some(dec("1005")),
+                adjusted_at: Some(at("2026-12-26T08:05:00+07:00")),
+                delete_checkpoint_id: None,
+            },
+        )
+        .acting_as(&admin)
+        .follow_redirects()
+        .await
+        .assert_halogen();
+
+    let edited = Trip::query().find_or_fail(trip.id).await?;
+    assert_eq!(edited.note.as_deref(), Some("Đã sửa ghi chú"));
+    assert_eq!(edited.external_driver_name.as_deref(), Some("Lái xe ngoài"));
+    assert_eq!(edited.planned_at, Some(at("2026-12-26T09:30:00+07:00")));
+    let edited_checkpoint = TripCheckpoint::find_or_fail(first.id).await?;
+    assert_eq!(edited_checkpoint.km_reading, Some(dec("1005")));
+    assert_eq!(edited_checkpoint.adjusted_at, Some(at("2026-12-26T08:05:00+07:00")));
+
+    app.halogen()
+        .call_action::<TripResource, EditTripAction>(
+            trip.id,
+            EditTripInput {
+                vehicle_id: None,
+                driver_id: None,
+                external_driver_name: None,
+                planned_at: None,
+                note: None,
+                checkpoint_id: None,
+                km_reading: None,
+                adjusted_at: None,
+                delete_checkpoint_id: Some(second.id),
+            },
+        )
+        .acting_as(&admin)
+        .follow_redirects()
+        .await
+        .assert_halogen();
+    assert!(TripCheckpoint::find(second.id).await?.is_none());
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn driver_swap_changes_driver_and_records_handover_checkpoint(app: Application) -> laravel::Result<()> {
+    let admin = admin().await?;
+    let area = Area::factory().create().await?;
+    let customer = Customer::factory().create().await?;
+    let pickup = location("Kho NCTS", "NCTS").await?;
+    let delivery = location("Kho A", "KHA").await?;
+    let order = create_order(&admin, &area, &customer, &pickup, &delivery).await?;
+    let vehicle = active_vehicle("29H-30005").await?;
+    let driver_a = active_driver("Lái xe A").await?;
+    let driver_b = active_driver("Lái xe B").await?;
+    let trip = started_trip(&admin, &order, &vehicle, &driver_a).await?;
+
+    app.halogen()
+        .call_action::<TripResource, DriverSwapAction>(
+            trip.id,
+            DriverSwapInput {
+                from_driver_id: Some(driver_a.id),
+                to_driver_id: driver_b.id,
+                handover_km: dec("105000"),
+                reason: "Đảo lái giữa ca".to_owned(),
+                note: Some("Ghi chú đảo lái".to_owned()),
+            },
+        )
+        .acting_as(&admin)
+        .follow_redirects()
+        .await
+        .assert_halogen()
+        .assert_notified(Status::Success, "Đảo lái thành công.");
+
+    let updated = Trip::query().find_or_fail(trip.id).await?;
+    assert_eq!(updated.driver_id, Some(driver_b.id));
+    let checkpoint = TripCheckpoint::query()
+        .filter(TripCheckpoint::trip_id.eq(trip.id))
+        .filter(TripCheckpoint::checkpoint_type.eq(CheckpointType::DriverSwap))
+        .first_or_fail()
+        .await?;
+    assert_eq!(checkpoint.km_reading, Some(dec("105000")));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn reassign_driver_can_create_return_empty_trip(app: Application) -> laravel::Result<()> {
+    let admin = admin().await?;
+    let area = Area::factory().create().await?;
+    let customer = Customer::factory().create().await?;
+    let pickup = location("Kho NCTS", "NCTS").await?;
+    let delivery = location("Kho A", "KHA").await?;
+    let order = create_order(&admin, &area, &customer, &pickup, &delivery).await?;
+    let vehicle = active_vehicle("29H-30006").await?;
+    let driver_a = active_driver("Lái xe cũ").await?;
+    let driver_b = active_driver("Lái xe mới").await?;
+    let trip = started_trip(&admin, &order, &vehicle, &driver_a).await?;
+
+    app.halogen()
+        .call_action::<TripResource, ReassignDriverAction>(
+            trip.id,
+            ReassignDriverActionInput {
+                new_driver_id: driver_b.id,
+                handover_km: Some(dec("105200")),
+                reason: "Đổi tài xế quay đầu".to_owned(),
+                create_return_trip: true,
+                return_vehicle_id: Some(vehicle.id),
+                start_location_id: Some(delivery.id),
+                end_location_id: Some(pickup.id),
+            },
+        )
+        .acting_as(&admin)
+        .follow_redirects()
+        .await
+        .assert_halogen()
+        .assert_notified(Status::Success, "Đã gán lại tài xế và tạo chuyến quay đầu.");
+
+    let updated = Trip::query().find_or_fail(trip.id).await?;
+    assert_eq!(updated.driver_id, Some(driver_b.id));
+    let return_trip = Trip::query()
+        .with(Trip::stops)
+        .filter(Trip::kind.eq(TripKind::Empty))
+        .first_or_fail()
+        .await?;
+    assert_ne!(return_trip.id, trip.id);
+    assert_eq!(return_trip.vehicle_id, vehicle.id);
+    assert_eq!(return_trip.driver_id, Some(driver_a.id));
+    assert_eq!(return_trip.status, TripStatus::Pending);
+    assert_eq!(return_trip.stops.len(), 2);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn reassign_transport_changes_vehicle_and_driver(app: Application) -> laravel::Result<()> {
+    let admin = admin().await?;
+    let area = Area::factory().create().await?;
+    let customer = Customer::factory().create().await?;
+    let pickup = location("Kho NCTS", "NCTS").await?;
+    let delivery = location("Kho A", "KHA").await?;
+    let order = create_order(&admin, &area, &customer, &pickup, &delivery).await?;
+    let first_vehicle = active_vehicle("29H-30007").await?;
+    let second_vehicle = active_vehicle("29H-30008").await?;
+    let driver_a = active_driver("Lái xe 1").await?;
+    let driver_b = active_driver("Lái xe 2").await?;
+    let trip = create!(Trip::factory() {
+        order: &order,
+        vehicle: &first_vehicle,
+        driver: &driver_a,
+        status: TripStatus::Pending,
+    })
+    .await?;
+
+    app.halogen()
+        .call_action::<TripResource, ReassignTransportAction>(
+            trip.id,
+            ReassignTransportActionInput {
+                vehicle_id: second_vehicle.id,
+                driver_id: Some(driver_b.id),
+            },
+        )
+        .acting_as(&admin)
+        .follow_redirects()
+        .await
+        .assert_halogen()
+        .assert_notified(Status::Success, "Đã gán lại xe và lái xe.");
+
+    let updated = Trip::query().find_or_fail(trip.id).await?;
+    assert_eq!(updated.vehicle_id, second_vehicle.id);
+    assert_eq!(updated.driver_id, Some(driver_b.id));
+
+    Ok(())
+}
+
+#[test]
+fn cancelling_running_trip_records_km_and_reason() {
+    run_large_test(
+        "cancelling_running_trip_records_km_and_reason",
+        async |app: Application| {
+            let admin = admin().await?;
+            let area = Area::factory().create().await?;
+            let customer = Customer::factory().create().await?;
+            let pickup = location("Kho NCTS", "NCTS").await?;
+            let delivery = location("Kho A", "KHA").await?;
+            let order = create_order(&admin, &area, &customer, &pickup, &delivery).await?;
+            let vehicle = active_vehicle("29H-30009").await?;
+            let driver = active_driver("Lái xe hủy").await?;
+            let trip = started_trip(&admin, &order, &vehicle, &driver).await?;
+
+            app.halogen()
+                .call_action::<TripResource, CancelRunningTrip>(
+                    trip.id,
+                    CancelRunningTripInput {
+                        km: dec("1040"),
+                        reason: "Khách hủy chuyến".to_owned(),
+                    },
+                )
+                .acting_as(&admin)
+                .follow_redirects()
+                .await
+                .assert_halogen()
+                .assert_notified(Status::Success, "Đã hủy chuyến đang chạy.");
+
+            let cancelled = Trip::query().find_or_fail(trip.id).await?;
+            assert_eq!(cancelled.status, TripStatus::Cancelled);
+            assert_eq!(cancelled.cancel_reason.as_deref(), Some("Khách hủy chuyến"));
+            let checkpoint = TripCheckpoint::query()
+                .filter(TripCheckpoint::trip_id.eq(trip.id))
+                .filter(TripCheckpoint::checkpoint_type.eq(CheckpointType::Cancelled))
+                .first_or_fail()
+                .await?;
+            assert_eq!(checkpoint.km_reading, Some(dec("1040")));
+
+            Ok(())
+        },
+    );
+}
+
+#[test]
+fn resolving_and_rejecting_km_reports_update_report_status() {
+    run_large_test(
+        "resolving_and_rejecting_km_reports_update_report_status",
+        async |app: Application| {
+            let admin = admin().await?;
+            let area = Area::factory().create().await?;
+            let customer = Customer::factory().create().await?;
+            let pickup = location("Kho NCTS", "NCTS").await?;
+            let delivery = location("Kho A", "KHA").await?;
+            let order = create_order(&admin, &area, &customer, &pickup, &delivery).await?;
+            let vehicle = active_vehicle("29H-30010").await?;
+            let driver = active_driver("Lái xe báo km").await?;
+            let trip = started_trip(&admin, &order, &vehicle, &driver).await?;
+            let checkpoint = create!(TripCheckpoint::factory() {
+                trip: &trip,
+                checkpoint_type: CheckpointType::Started,
+                occurred_at: at("2026-12-26T08:00:00+07:00"),
+                km_reading: Some(dec("1000")),
+            })
+            .await?;
+            let report = km_reports::report(NewKmReport {
+                trip_id: trip.id,
+                driver_id: driver.id,
+                checkpoint_id: Some(checkpoint.id),
+                reported_km: dec("1010"),
+                note: None,
+                photo_path: None,
+            })
+            .await?;
+
+            app.halogen()
+                .call_action::<TripResource, ResolveTripKmReport>(
+                    trip.id,
+                    ResolveKmReportActionInput {
+                        report_id: Some(report.id),
+                        checkpoint_id: Some(checkpoint.id),
+                        new_km: Some(dec("1010")),
+                        pending_start_km: None,
+                        previous_checkpoint_id: None,
+                        previous_new_km: None,
+                        admin_note: Some("Sửa theo đồng hồ".to_owned()),
+                    },
+                )
+                .acting_as(&admin)
+                .follow_redirects()
+                .await
+                .assert_halogen()
+                .assert_notified(Status::Success, "Đã xử lý báo sai km.");
+            let resolved = TripKmReport::find_or_fail(report.id).await?;
+            assert_eq!(resolved.status, KmReportStatus::Resolved);
+            assert_eq!(
+                TripCheckpoint::find_or_fail(checkpoint.id).await?.km_reading,
+                Some(dec("1010"))
+            );
+
+            let order_b = create_order(&admin, &area, &customer, &pickup, &delivery).await?;
+            let vehicle_b = active_vehicle("29H-30011").await?;
+            let driver_b = active_driver("Lái xe báo km 2").await?;
+            let trip_b = started_trip(&admin, &order_b, &vehicle_b, &driver_b).await?;
+            let checkpoint_b = create!(TripCheckpoint::factory() {
+                trip: &trip_b,
+                checkpoint_type: CheckpointType::Started,
+                occurred_at: at("2026-12-26T09:00:00+07:00"),
+                km_reading: Some(dec("2000")),
+            })
+            .await?;
+            let report_b = km_reports::report(NewKmReport {
+                trip_id: trip_b.id,
+                driver_id: driver_b.id,
+                checkpoint_id: Some(checkpoint_b.id),
+                reported_km: dec("2025"),
+                note: None,
+                photo_path: None,
+            })
+            .await?;
+
+            app.halogen()
+                .call_action::<TripResource, RejectTripKmReport>(
+                    trip_b.id,
+                    RejectKmReportActionInput {
+                        report_id: Some(report_b.id),
+                        admin_note: "Số km báo cáo không hợp lệ".to_owned(),
+                    },
+                )
+                .acting_as(&admin)
+                .follow_redirects()
+                .await
+                .assert_halogen()
+                .assert_notified(Status::Success, "Đã từ chối báo sai km.");
+            assert_eq!(
+                TripKmReport::find_or_fail(report_b.id).await?.status,
+                KmReportStatus::Rejected
+            );
+
+            Ok(())
+        },
+    );
+}
+
+#[laravel::test]
+async fn viewing_trip_photos_lists_gallery_and_downloads_zip(app: Application) -> laravel::Result<()> {
+    let admin = admin().await?;
+    let _disk = storage::fake("local")?;
+    let area = Area::factory().create().await?;
+    let customer = Customer::factory().create().await?;
+    let pickup = location("Kho NCTS", "NCTS").await?;
+    let delivery = location("Kho A", "KHA").await?;
+    let order = create_order(&admin, &area, &customer, &pickup, &delivery).await?;
+    let vehicle = active_vehicle("29H-30012").await?;
+    let driver = active_driver("Lái xe ảnh").await?;
+    let trip = started_trip(&admin, &order, &vehicle, &driver).await?;
+    let checkpoint_a = create!(TripCheckpoint::factory() {
+        trip: &trip,
+        checkpoint_type: CheckpointType::Started,
+        occurred_at: at("2026-12-26T08:00:00+07:00"),
+        km_reading: Some(dec("1000")),
+    })
+    .await?;
+    let checkpoint_b = create!(TripCheckpoint::factory() {
+        trip: &trip,
+        checkpoint_type: CheckpointType::End,
+        occurred_at: at("2026-12-26T09:00:00+07:00"),
+        km_reading: Some(dec("1010")),
+    })
+    .await?;
+    let photo_a = create!(TripPhoto::factory() {
+        trip_checkpoint: &checkpoint_a,
+        photo_path: "trips/a-photo.jpg",
+    })
+    .await?;
+    let photo_b = create!(TripPhoto::factory() {
+        trip_checkpoint: &checkpoint_b,
+        photo_path: "trips/b-photo.jpg",
+    })
+    .await?;
+    storage::put(&photo_a.photo_path, b"photo a").await?;
+    storage::put(&photo_b.photo_path, b"photo b").await?;
+
+    let modal = app
+        .halogen()
+        .action_modal::<TripResource, ViewTripPhotos>(trip.id)
+        .acting_as(&admin)
+        .await;
+    modal.assert_ok();
+    let body = modal.text();
+    assert!(body.contains("trips/a-photo.jpg"));
+    assert!(body.contains("trips/b-photo.jpg"));
+
+    let download = app
+        .halogen()
+        .call_action::<TripResource, DownloadTripPhotos>(trip.id, ())
+        .acting_as(&admin)
+        .follow_redirects()
+        .await;
+    download.assert_ok();
+    let bytes = download.bytes();
+    assert!(bytes.starts_with(b"PK"));
+    let archive =
+        zip::ZipArchive::new(Cursor::new(bytes.to_vec())).map_err(|error| laravel::Error::msg(error.to_string()))?;
+    assert_eq!(archive.len(), 2);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn copying_tracking_link_and_transport_info_succeeds(app: Application) -> laravel::Result<()> {
+    let admin = admin().await?;
+    let area = Area::factory().create().await?;
+    let customer = Customer::factory().create().await?;
+    let pickup = location("Kho NCTS", "NCTS").await?;
+    let delivery = location("Kho A", "KHA").await?;
+    let order = create_order(&admin, &area, &customer, &pickup, &delivery).await?;
+    let vehicle = active_vehicle("29H-30013").await?;
+    let driver = active_driver("Lái xe copy").await?;
+    let trip = started_trip(&admin, &order, &vehicle, &driver).await?;
+
+    app.halogen()
+        .call_action::<TripResource, CopyTrackingLink>(trip.id, ())
+        .acting_as(&admin)
+        .follow_redirects()
+        .await
+        .assert_halogen()
+        .assert_notified(Status::Success, "Đã tạo link theo dõi");
+
+    app.halogen()
+        .call_action::<TripResource, CopyTransportInfoAction>(trip.id, ())
+        .acting_as(&admin)
+        .follow_redirects()
+        .await
+        .assert_halogen()
+        .assert_notified(Status::Success, "Đã copy thông tin");
+
+    let info = trips::format_transport_info(trip.id).await?;
+    assert!(info.contains("29H-30013"));
+    assert!(info.contains("Lái xe copy"));
+
+    Ok(())
+}
+
+fn workbook_text(bytes: &[u8]) -> laravel::Result<String> {
+    let mut workbook = calamine::open_workbook_from_rs::<calamine::Xlsx<_>, _>(Cursor::new(bytes.to_vec()))
+        .map_err(|error| laravel::Error::msg(error.to_string()))?;
+    let sheet = workbook
+        .sheet_names()
+        .first()
+        .cloned()
+        .ok_or_else(|| laravel::Error::msg("workbook has no sheet"))?;
+    let range = workbook
+        .worksheet_range(&sheet)
+        .map_err(|error| laravel::Error::msg(error.to_string()))?;
+    let mut text = Vec::new();
+    for row in range.rows() {
+        for cell in row {
+            text.push(cell.to_string());
+        }
+    }
+    Ok(text.join("|"))
+}
+
+#[laravel::test]
+async fn exporting_trips_excel_uses_selected_filters(app: Application) -> laravel::Result<()> {
+    let admin = admin().await?;
+    let area = Area::factory().create().await?;
+    let customer = Customer::factory().create().await?;
+    let pickup = location("Kho NCTS", "NCTS").await?;
+    let delivery = location("Kho A", "KHA").await?;
+    let order = create_order(&admin, &area, &customer, &pickup, &delivery).await?;
+    let vehicle_a = active_vehicle("29H-40001").await?;
+    let vehicle_b = active_vehicle("29H-40002").await?;
+    let driver = active_driver("Lái xe xuất").await?;
+    let target = create!(Trip::factory() {
+        order: &order,
+        vehicle: &vehicle_a,
+        driver: &driver,
+        status: TripStatus::Pending,
+        created_by: Some(admin.id),
+    })
+    .await?;
+    let _other_vehicle = create!(Trip::factory() {
+        order: &create_order(&admin, &area, &customer, &pickup, &delivery).await?,
+        vehicle: &vehicle_b,
+        driver: &driver,
+        status: TripStatus::Pending,
+    })
+    .await?;
+
+    let response = app
+        .halogen()
+        .call_resource_action::<TripResource, ExportTripsExcelAction>(ExportTripsInput {
+            date_from: None,
+            date_to: None,
+            status: Some("pending".to_owned()),
+            vehicle_id: Some(vehicle_a.id),
+            driver_id: None,
+            vehicle_owner_id: None,
+        })
+        .acting_as(&admin)
+        .follow_redirects()
+        .await;
+    response.assert_ok().assert_download("chuyen-di.xlsx");
+    let text = workbook_text(response.bytes())?;
+    assert!(text.contains(&format!("|{}|29H-40001|", target.id)));
+    assert!(!text.contains("29H-40002"));
+
+    let route = app
+        .get(format!(
+            "/admin/trips/export?status=pending&vehicle_id={}",
+            vehicle_a.id
+        ))
+        .acting_as(&admin)
+        .await;
+    route.assert_ok().assert_download("chuyen-di.xlsx");
+    assert!(route.bytes().starts_with(b"PK"));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn trip_timeline_page_shows_trip_orders_checkpoints_and_photos(app: Application) -> laravel::Result<()> {
+    let admin = admin().await?;
+    let area = Area::factory().create().await?;
+    let customer = Customer::factory().create().await?;
+    let pickup = location("Kho NCTS", "NCTS").await?;
+    let delivery = location("Kho A", "KHA").await?;
+    let order = create_order(&admin, &area, &customer, &pickup, &delivery).await?;
+    let vehicle = active_vehicle("29H-30014").await?;
+    let driver = active_driver("Lái xe timeline").await?;
+    let trip = started_trip(&admin, &order, &vehicle, &driver).await?;
+    let pickup_stop = order
+        .stops
+        .iter()
+        .find(|stop| stop.kind == app::models::StopKind::Pickup)
+        .expect("pickup stop");
+    let delivery_stop = order
+        .stops
+        .iter()
+        .find(|stop| stop.kind == app::models::StopKind::Delivery)
+        .expect("delivery stop");
+    let checkpoint_types = [
+        (CheckpointType::Started, None, 1000, "2026-12-26T08:00:00+07:00"),
+        (
+            CheckpointType::ArrivedPickup,
+            Some(pickup_stop.id),
+            1010,
+            "2026-12-26T08:15:00+07:00",
+        ),
+        (
+            CheckpointType::LeftPickup,
+            Some(pickup_stop.id),
+            1020,
+            "2026-12-26T08:30:00+07:00",
+        ),
+        (
+            CheckpointType::Completed,
+            Some(delivery_stop.id),
+            1050,
+            "2026-12-26T10:00:00+07:00",
+        ),
+    ];
+    for (index, (checkpoint_type, stop_id, km, occurred_at)) in checkpoint_types.into_iter().enumerate() {
+        let checkpoint = create!(TripCheckpoint::factory() {
+            trip: &trip,
+            stop_id: stop_id,
+            checkpoint_type: checkpoint_type,
+            occurred_at: at(occurred_at),
+            km_reading: Some(dec(&km.to_string())),
+        })
+        .await?;
+        if index == 0 || index == 3 {
+            create!(TripPhoto::factory() {
+                trip_checkpoint: &checkpoint,
+                photo_path: format!("trips/timeline-{index}.jpg"),
+            })
+            .await?;
+        }
+    }
+
+    let response = app
+        .get(format!("/admin/trips/{}/timeline", trip.id))
+        .acting_as(&admin)
+        .await;
+    let page = response.assert_ok().assert_inertia();
+    page.component("Admin/TripTimeline")
+        .has("trip")
+        .has("orders")
+        .has("checkpoints")
+        .has("photos")
+        .equals("trip.trip_code", trip.trip_code.as_str())
+        .equals("orders.0.order_code", order.order_code.as_str());
+    let props = page.page().props.clone();
+    let checkpoints = props["checkpoints"].as_array().expect("checkpoints array");
+    assert_eq!(checkpoints.len(), 4);
+    assert_eq!(checkpoints[0]["label"], "Bắt đầu");
+    assert_eq!(checkpoints[0]["km_reading"], "1000.0");
+    assert_eq!(checkpoints[3]["label"], "Hoàn tất");
+    let photos = props["photos"].as_array().expect("photos array");
+    assert_eq!(photos.len(), 2);
+    assert_eq!(props["photoZipUrl"], format!("/trips/{}/photos/download", trip.id));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn trip_filters_and_widget_use_vietnam_day_at_two_am(app: Application) -> laravel::Result<()> {
+    let admin = admin().await?;
+    app.travel_to(at("2026-12-26T02:00:00+07:00"));
+    let area = Area::factory().create().await?;
+    let customer = Customer::factory().create().await?;
+    let pickup = location("Kho NCTS", "NCTS").await?;
+    let delivery = location("Kho A", "KHA").await?;
+    let vehicle = active_vehicle("29H-30015").await?;
+    let driver = active_driver("Lái xe lọc").await?;
+    let order_a = create_order(&admin, &area, &customer, &pickup, &delivery).await?;
+    let order_b = create_order(&admin, &area, &customer, &pickup, &delivery).await?;
+    let order_c = create_order(&admin, &area, &customer, &pickup, &delivery).await?;
+    let running = create!(Trip::factory() {
+        order: &order_a,
+        vehicle: &vehicle,
+        driver: &driver,
+        status: TripStatus::Started,
+        started_at: Some(at("2026-12-26T00:30:00+07:00")),
+        created_by: Some(admin.id),
+    })
+    .await?;
+    let completed = create!(Trip::factory() {
+        order: &order_b,
+        vehicle: &vehicle,
+        driver: &driver,
+        status: TripStatus::Completed,
+        started_at: Some(at("2026-12-26T01:00:00+07:00")),
+        delivered_at: Some(at("2026-12-26T01:30:00+07:00")),
+        completed_at: Some(at("2026-12-26T01:30:00+07:00")),
+        created_by: Some(admin.id),
+    })
+    .await?;
+    let previous_day = create!(Trip::factory() {
+        order: &order_c,
+        vehicle: &vehicle,
+        driver: &driver,
+        status: TripStatus::Completed,
+        started_at: Some(at("2026-12-25T23:30:00+07:00")),
+        delivered_at: Some(at("2026-12-26T00:10:00+07:00")),
+        completed_at: Some(at("2026-12-26T00:10:00+07:00")),
+        created_by: Some(admin.id),
+    })
+    .await?;
+
+    let page = app
+        .halogen()
+        .filter_named("started_at", "2026-12-26..2026-12-26")
+        .index::<TripResource>()
+        .acting_as(&admin)
+        .await
+        .assert_halogen();
+    page.assert_widget_visible::<TripStatsOverviewWidget>();
+    page.resource::<TripResource>()
+        .assert_can_see_table_records([running.id, completed.id])
+        .assert_can_not_see_table_records([previous_day.id]);
+    let data = serde_json::to_value(page.widget_data::<TripStatsOverviewWidget>().await)?;
+    assert_eq!(stat_value(&data, "Tổng chuyến"), json!(2));
+    assert_eq!(stat_value(&data, "Đang chạy"), json!(1));
+    assert_eq!(stat_value(&data, "Hoàn thành"), json!(1));
+    assert_eq!(stat_value(&data, "Chờ chạy"), json!(0));
+
+    let pending_order = create_order(&admin, &area, &customer, &pickup, &delivery).await?;
+    let pending = create!(Trip::factory() {
+        order: &pending_order,
+        vehicle: &vehicle,
+        driver: &driver,
+        status: TripStatus::Pending,
+        created_by: Some(admin.id),
+    })
+    .await?;
+    let pending_tab = app
+        .get("/admin/trips?tab=pending")
+        .acting_as(&admin)
+        .await
+        .assert_halogen();
+    pending_tab
+        .resource::<TripResource>()
+        .assert_can_see_table_records([pending.id])
+        .assert_can_not_see_table_records([running.id, completed.id]);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn viewer_role_gets_403_on_trip_operations(app: Application) -> laravel::Result<()> {
+    let viewer = viewer().await?;
+    let owner = create!(User::factory() { is_active: true }).await?;
+    let area = Area::factory().create().await?;
+    let customer = Customer::factory().create().await?;
+    let pickup = location("Kho NCTS", "NCTS").await?;
+    let delivery = location("Kho A", "KHA").await?;
+    let order = create_order(&owner, &area, &customer, &pickup, &delivery).await?;
+    let vehicle = active_vehicle("29H-30016").await?;
+    let driver = active_driver("Lái xe viewer").await?;
+    let trip = started_trip(&owner, &order, &vehicle, &driver).await?;
+    let workshop = location("Xưởng", "BDSC").await?;
+
+    app.halogen()
+        .index::<TripResource>()
+        .acting_as(&viewer)
+        .await
+        .assert_ok();
+
+    app.halogen()
+        .call_resource_action::<TripResource, CreateEmptyRunAction>(CreateEmptyRunInput {
+            vehicle_id: vehicle.id,
+            driver_id: Some(driver.id),
+            start_location_id: None,
+            end_location_id: None,
+            note: None,
+        })
+        .acting_as(&viewer)
+        .await
+        .assert_forbidden();
+    app.halogen()
+        .call_resource_action::<TripResource, CreateBdscTripAction>(CreateBdscTripInput {
+            vehicle_id: vehicle.id,
+            driver_id: None,
+            destination_location_id: Some(workshop.id),
+            planned_at: None,
+            note: None,
+            maintenance_types: vec!["maintenance".to_owned()],
+            mode: "plan".to_owned(),
+        })
+        .acting_as(&viewer)
+        .await
+        .assert_forbidden();
+    app.halogen()
+        .call_action::<TripResource, DriverSwapAction>(
+            trip.id,
+            DriverSwapInput {
+                from_driver_id: Some(driver.id),
+                to_driver_id: driver.id,
+                handover_km: dec("105000"),
+                reason: "Đảo lái".to_owned(),
+                note: None,
+            },
+        )
+        .acting_as(&viewer)
+        .await
+        .assert_forbidden();
+    app.halogen()
+        .call_action::<TripResource, EditTripAction>(
+            trip.id,
+            EditTripInput {
+                vehicle_id: None,
+                driver_id: None,
+                external_driver_name: None,
+                planned_at: None,
+                note: Some("Không được sửa".to_owned()),
+                checkpoint_id: None,
+                km_reading: None,
+                adjusted_at: None,
+                delete_checkpoint_id: None,
+            },
+        )
+        .acting_as(&viewer)
+        .await
+        .assert_forbidden();
+    app.halogen()
+        .call_action::<TripResource, CancelRunningTrip>(
+            trip.id,
+            CancelRunningTripInput {
+                km: dec("1040"),
+                reason: "Không được hủy".to_owned(),
+            },
+        )
+        .acting_as(&viewer)
+        .await
+        .assert_forbidden();
+    app.halogen()
+        .call_action::<TripResource, ReassignDriverAction>(
+            trip.id,
+            ReassignDriverActionInput {
+                new_driver_id: driver.id,
+                handover_km: None,
+                reason: "Không được gán".to_owned(),
+                create_return_trip: false,
+                return_vehicle_id: None,
+                start_location_id: None,
+                end_location_id: None,
+            },
+        )
+        .acting_as(&viewer)
+        .await
+        .assert_forbidden();
+    app.halogen()
+        .call_action::<TripResource, ReassignTransportAction>(
+            trip.id,
+            ReassignTransportActionInput {
+                vehicle_id: vehicle.id,
+                driver_id: Some(driver.id),
+            },
+        )
+        .acting_as(&viewer)
+        .await
+        .assert_forbidden();
+
+    let unchanged = Trip::query().find_or_fail(trip.id).await?;
+    assert_eq!(unchanged.status, TripStatus::Started);
+    assert_eq!(unchanged.note, None);
+    assert_eq!(Trip::query().filter(Trip::created_by.eq(viewer.id)).count().await?, 0);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn two_dispatchers_swapping_driver_simultaneously_only_one_wins(_app: Application) -> laravel::Result<()> {
+    on_own_database(async || {
+        let admin = User::factory().create().await?;
+        let area = Area::factory().create().await?;
+        let customer = Customer::factory().create().await?;
+        let pickup = location("Kho NCTS", "NCTS").await?;
+        let delivery = location("Kho A", "KHA").await?;
+        let order = create_order(&admin, &area, &customer, &pickup, &delivery).await?;
+        let vehicle = active_vehicle("29H-30017").await?;
+        let driver_a = active_driver("Lái xe gốc").await?;
+        let driver_b = active_driver("Lái xe B").await?;
+        let driver_c = active_driver("Lái xe C").await?;
+        let trip = started_trip(&admin, &order, &vehicle, &driver_a).await?;
+
+        let outcome = overlap(
+            async || {
+                trips::driver_swap(
+                    ActionDriverSwapInput {
+                        trip_id: trip.id,
+                        from_driver_id: Some(driver_a.id),
+                        to_driver_id: driver_b.id,
+                        handover_km: dec("105000"),
+                        reason: "Đảo lái".to_owned(),
+                        note: None,
+                    },
+                    &admin,
+                )
+                .await
+            },
+            async || {
+                trips::driver_swap(
+                    ActionDriverSwapInput {
+                        trip_id: trip.id,
+                        from_driver_id: Some(driver_a.id),
+                        to_driver_id: driver_c.id,
+                        handover_km: dec("105100"),
+                        reason: "Đảo lái".to_owned(),
+                        note: None,
+                    },
+                    &admin,
+                )
+                .await
+            },
+        )
+        .await?;
+        let error = outcome.expect_err("the second driver swap must fail");
+        let actual = error
+            .downcast_ref::<ReassignError>()
+            .unwrap_or_else(|| panic!("expected ReassignError, got: {error:?}"));
+        assert_eq!(*actual, ReassignError::DriverChanged);
+        let updated = Trip::query().find_or_fail(trip.id).await?;
+        assert_eq!(updated.driver_id, Some(driver_b.id));
+        let swaps = TripCheckpoint::query()
+            .filter(TripCheckpoint::trip_id.eq(trip.id))
+            .filter(TripCheckpoint::checkpoint_type.eq(CheckpointType::DriverSwap))
+            .count()
+            .await?;
+        assert_eq!(swaps, 1);
+
+        Ok(())
+    })
+    .await
+}

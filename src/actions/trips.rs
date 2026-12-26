@@ -3,17 +3,223 @@ use std::io::{Cursor, Write};
 
 use laravel::db::{self, DatabaseError};
 use laravel::errors::Status;
-use laravel::model::{ModelNotFound, update};
+use laravel::model::{ModelNotFound, Relation, create, update};
+use laravel::numeric::Decimal;
 use laravel::time::{Timestamp, ToSpan};
 
 use crate::actions::maintenance;
 use crate::jobs::charges::CalculateTripCharge;
 use crate::models::{
     CheckpointType, Driver, Order, RouteStop, StopKind, Trip, TripCheckpoint, TripKind, TripLeg, TripPhoto, TripStatus,
-    Vehicle, VehicleOwnership,
+    User, Vehicle, VehicleAvailability, VehicleOwnership,
 };
 use crate::services::notifications::{self, NewNotification};
 use crate::support::km::{self, Crew, Handover, Mark, ShiftDriver, TripRun};
+
+/// Lỗi khi gán lại tài xế hoặc xe cho chuyến.
+#[derive(Debug, PartialEq, Eq, thiserror::Error, Status)]
+pub enum ReassignError {
+    #[error("Tài xế mới không tồn tại hoặc đã bị khóa.")]
+    #[status(422)]
+    DriverUnavailable,
+
+    #[error("Chuyến đã được gán cho tài xế khác.")]
+    #[status(409)]
+    DriverChanged,
+
+    #[error("Chuyến đã kết thúc, không thể đổi tài xế hoặc xe.")]
+    #[status(409)]
+    TripClosed,
+
+    #[error("Xe không sẵn sàng hoặc không còn hoạt động.")]
+    #[status(422)]
+    VehicleUnavailable,
+
+    #[error("Xe công ty phải chọn lái xe.")]
+    #[status(422)]
+    DriverRequired,
+}
+
+/// Đầu vào gán lại lái xe trên chuyến, kèm tùy chọn tạo chuyến không hàng quay đầu cho xe cũ.
+pub struct ReassignDriverInput {
+    pub trip_id: u64,
+    pub new_driver_id: u64,
+    pub handover_km: Option<laravel::numeric::Decimal>,
+    pub reason: String,
+    pub create_return_trip: bool,
+    pub return_vehicle_id: Option<u64>,
+    pub start_location_id: Option<u64>,
+    pub end_location_id: Option<u64>,
+}
+
+/// Đầu vào đảo lái chuyến đang chạy kèm mốc km bàn giao.
+pub struct DriverSwapInput {
+    pub trip_id: u64,
+    pub from_driver_id: Option<u64>,
+    pub to_driver_id: u64,
+    pub handover_km: Decimal,
+    pub reason: String,
+    pub note: Option<String>,
+}
+
+/// Đổi lái xe phụ trách chuyến (có khóa chuyến) và tùy chọn tạo đồng thời chuyến rỗng quay đầu.
+pub async fn reassign_driver(input: ReassignDriverInput, actor: &User) -> laravel::Result<Trip> {
+    reassign_driver_inner(input, None, actor).await
+}
+
+/// Đảo lái chuyến đang chạy, từ chối với `409` nếu chuyến đã đổi tài xế so với lúc mở modal.
+pub async fn driver_swap(input: DriverSwapInput, actor: &User) -> laravel::Result<Trip> {
+    reassign_driver_inner(
+        ReassignDriverInput {
+            trip_id: input.trip_id,
+            new_driver_id: input.to_driver_id,
+            handover_km: Some(input.handover_km),
+            reason: input.reason,
+            create_return_trip: false,
+            return_vehicle_id: None,
+            start_location_id: None,
+            end_location_id: None,
+        },
+        input.from_driver_id,
+        actor,
+    )
+    .await
+}
+
+async fn reassign_driver_inner(
+    input: ReassignDriverInput,
+    expected_driver_id: Option<u64>,
+    actor: &User,
+) -> laravel::Result<Trip> {
+    db::transaction(async |_| {
+        let mut trip = Trip::query().lock_for_update().find_or_fail(input.trip_id).await?;
+        if matches!(trip.status, TripStatus::Completed | TripStatus::Cancelled) {
+            return Err(ReassignError::TripClosed.into());
+        }
+        if expected_driver_id.is_some() && trip.driver_id != expected_driver_id {
+            return Err(ReassignError::DriverChanged.into());
+        }
+
+        let new_driver = Driver::query()
+            .with(Driver::user)
+            .find_or_fail(input.new_driver_id)
+            .await?;
+        if !new_driver.user.is_active {
+            return Err(ReassignError::DriverUnavailable.into());
+        }
+        if trip.driver_id == Some(new_driver.id) {
+            return Err(ReassignError::DriverChanged.into());
+        }
+
+        let previous_driver_id = trip.driver_id;
+        if let Some(handover_km) = input.handover_km.clone() {
+            create!(TripCheckpoint {
+                trip_id: trip.id,
+                checkpoint_type: CheckpointType::DriverSwap,
+                occurred_at: laravel::now().timestamp(),
+                km_reading: Some(handover_km),
+                driver_id: previous_driver_id,
+                vehicle_id: Some(trip.vehicle_id),
+            })
+            .await?;
+        }
+
+        update!(trip {
+            driver_id: Some(new_driver.id),
+        })
+        .await?;
+
+        if input.create_return_trip {
+            let return_vehicle_id = input.return_vehicle_id.unwrap_or(trip.vehicle_id);
+            let return_vehicle = Vehicle::find_or_fail(return_vehicle_id).await?;
+            if !return_vehicle.is_active
+                || return_vehicle.deleted_at.is_some()
+                || return_vehicle.availability != VehicleAvailability::Available
+            {
+                return Err(ReassignError::VehicleUnavailable.into());
+            }
+            let return_trip = create!(Trip {
+                kind: TripKind::Empty,
+                status: TripStatus::Pending,
+                vehicle_id: return_vehicle.id,
+                driver_id: previous_driver_id,
+                external_driver_name: return_vehicle.external_driver_name.clone(),
+                note: Some(format!("Chuyến không hàng quay đầu: {}", input.reason)),
+                created_by: Some(actor.id),
+            })
+            .await?;
+
+            if let Some(location_id) = input.start_location_id {
+                create!(RouteStop {
+                    trip_id: return_trip.id,
+                    kind: StopKind::Start,
+                    sequence: 1_i16,
+                    location_id: Some(location_id),
+                })
+                .await?;
+            }
+            if let Some(location_id) = input.end_location_id {
+                create!(RouteStop {
+                    trip_id: return_trip.id,
+                    kind: StopKind::End,
+                    sequence: 1_i16,
+                    location_id: Some(location_id),
+                })
+                .await?;
+            }
+        }
+
+        Ok(trip)
+    })
+    .await
+}
+
+/// Đổi cả xe và lái xe cho chuyến chưa kết thúc khi phương tiện mới đang rảnh.
+pub async fn reassign_transport(
+    trip_id: u64,
+    vehicle_id: u64,
+    driver_id: Option<u64>,
+    _actor: &User,
+) -> laravel::Result<Trip> {
+    db::transaction(async |_| {
+        let mut trip = Trip::query().lock_for_update().find_or_fail(trip_id).await?;
+        if matches!(trip.status, TripStatus::Completed | TripStatus::Cancelled) {
+            return Err(ReassignError::TripClosed.into());
+        }
+
+        let vehicle = Vehicle::find_or_fail(vehicle_id).await?;
+        if !vehicle.is_active || vehicle.deleted_at.is_some() || vehicle.availability != VehicleAvailability::Available
+        {
+            return Err(ReassignError::VehicleUnavailable.into());
+        }
+
+        let external_driver_name = match driver_id {
+            Some(driver_id) => {
+                let driver = Driver::query().with(Driver::user).find_or_fail(driver_id).await?;
+                if !driver.user.is_active {
+                    return Err(ReassignError::DriverUnavailable.into());
+                }
+                None
+            }
+            None => {
+                if vehicle.ownership == VehicleOwnership::Company {
+                    return Err(ReassignError::DriverRequired.into());
+                }
+                vehicle.external_driver_name.clone()
+            }
+        };
+
+        update!(trip {
+            vehicle_id: vehicle.id,
+            driver_id,
+            external_driver_name,
+        })
+        .await?;
+
+        Ok(trip)
+    })
+    .await
+}
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error, Status)]
 pub enum TripStatusError {
@@ -396,6 +602,49 @@ pub async fn trip_photos_zip(trip_id: u64) -> laravel::Result<Vec<u8>> {
         .map_err(|error| laravel::Error::msg(format!("cannot finish zip archive: {error}")))?;
 
     Ok(cursor.into_inner())
+}
+
+/// Định dạng chuỗi thông tin xe và lái xe của chuyến để điều phối copy nhanh.
+pub async fn format_transport_info(trip_id: u64) -> laravel::Result<String> {
+    let trip = Trip::query()
+        .with((Trip::vehicle, Trip::driver.with(Driver::user)))
+        .find_or_fail(trip_id)
+        .await?;
+
+    let plate = trip.vehicle.plate_number.clone();
+    let load_capacity = trip
+        .vehicle
+        .load_capacity
+        .as_ref()
+        .map_or_else(|| "—".to_owned(), |date| date.to_string());
+    let registration = trip
+        .vehicle
+        .registration_number
+        .clone()
+        .unwrap_or_else(|| "—".to_owned());
+
+    let driver = match trip.driver.as_ref() {
+        Some(driver) => {
+            let name = driver.user.name.clone();
+            let phone = driver.user.phone.clone().unwrap_or_else(|| "—".to_owned());
+            let employee_code = driver.user.employee_code.clone().unwrap_or_else(|| "—".to_owned());
+            let birth = driver
+                .date_of_birth
+                .map_or_else(|| "—".to_owned(), |date| date.to_string());
+            let address = driver.address.clone().unwrap_or_else(|| "—".to_owned());
+            format!(
+                "Họ tên lái xe: {name}\nSĐT: {phone}\nMã nhân viên: {employee_code}\nSinh ngày: {birth}\nNơi thường trú: {address}"
+            )
+        }
+        None => format!(
+            "Họ tên lái xe: {}\nSĐT: —\nMã nhân viên: —\nSinh ngày: —\nNơi thường trú: —",
+            trip.external_driver_name.clone().unwrap_or_else(|| "—".to_owned())
+        ),
+    };
+
+    Ok(format!(
+        "Biển số xe: {plate}\nTải trọng: {load_capacity} tấn\nSố đăng ký: {registration}\n{driver}"
+    ))
 }
 
 fn shift_driver(leg: &TripLeg) -> Option<ShiftDriver> {

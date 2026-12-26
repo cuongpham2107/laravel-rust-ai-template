@@ -71,7 +71,7 @@ pub async fn create_special_trip(input: NewSpecialTrip, creator: &User) -> larav
                 None
             }
             None => {
-                if vehicle.ownership == VehicleOwnership::Company {
+                if vehicle.ownership == VehicleOwnership::Company && input.kind == SpecialTripKind::Empty {
                     return Err(SpecialTripError::DriverRequired.into());
                 }
                 vehicle.external_driver_name.clone()

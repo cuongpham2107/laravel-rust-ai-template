@@ -112,6 +112,27 @@ pub enum DispatchError {
     #[error("Chuyến đã hoàn thành hoặc đã hủy, không thể sửa đơn.")]
     #[status(409)]
     TripClosed,
+
+    #[error("Số lượng đơn cần tạo phải từ 1 đến 50.")]
+    #[status(422)]
+    InvalidBulkCount,
+
+    #[error("Đơn hàng chưa đủ điểm lấy và điểm giao để tạo quay đầu.")]
+    #[status(422)]
+    CannotCreateReturn,
+}
+
+/// Đầu vào tạo nhanh nhiều đơn hàng cùng tuyến trong một giao dịch nguyên tử.
+pub struct CreateBulkOrders {
+    pub count: u8,
+    pub base: NewOrder,
+}
+
+/// Báo cáo kết quả xử lý hàng loạt trên nhiều bản ghi.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BulkActionReport {
+    pub succeeded: Vec<u64>,
+    pub failed: Vec<(u64, String)>,
 }
 
 /// Lưu đơn nháp cùng lộ trình.
@@ -120,27 +141,101 @@ pub async fn create(order: NewOrder, creator: &User) -> laravel::Result<Order> {
 
     db::transaction(async |_| {
         let locations = load_stop_locations([&order.pickups, &order.deliveries]).await?;
+        insert_order(&order, creator, &locations).await
+    })
+    .await
+}
+
+/// Tạo nguyên tử `count` (1..=50) đơn hàng liên tiếp cùng thông tin tuyến đường.
+pub async fn create_bulk(input: CreateBulkOrders, actor: &User) -> laravel::Result<Vec<Order>> {
+    if input.count == 0 || input.count > 50 {
+        return Err(DispatchError::InvalidBulkCount.into());
+    }
+    validate_new_order(&input.base)?;
+
+    db::transaction(async |_| {
+        let locations = load_stop_locations([&input.base.pickups, &input.base.deliveries]).await?;
+        let mut created = Vec::with_capacity(usize::from(input.count));
+        for _ in 0..input.count {
+            created.push(insert_order(&input.base, actor, &locations).await?);
+        }
+        Ok(created)
+    })
+    .await
+}
+
+/// Tạo đơn hàng quay đầu đảo ngược điểm lấy/điểm giao từ một đơn hàng hiện có.
+pub async fn create_return_from(source_order_id: u64, actor: &User) -> laravel::Result<Order> {
+    validate_order_id(source_order_id)?;
+
+    db::transaction(async |_| {
+        let source = Order::query()
+            .lock_for_update()
+            .with(Order::stops)
+            .find_or_fail(source_order_id)
+            .await?;
+        if source.cancelled_at.is_some() {
+            return Err(DispatchError::OrderCancelled.into());
+        }
+
+        let has_pickup = source.stops.iter().any(|stop| stop.kind == StopKind::Pickup);
+        let has_delivery = source.stops.iter().any(|stop| stop.kind == StopKind::Delivery);
+        if !has_pickup || !has_delivery {
+            return Err(DispatchError::CannotCreateReturn.into());
+        }
 
         let created = create!(Order {
-            order_type: order.order_type,
-            area_id: order.area_id,
-            customer_id: order.customer_id,
-            planned_loading_at: order.planned_loading_at,
-            cargo_name: order.cargo_name,
-            cargo_type: order.cargo_type,
-            total_packages: order.total_packages,
-            total_weight: order.total_weight,
-            chargeable_weight: order.chargeable_weight,
-            is_return_load: order.is_return_load,
-            rate_type: order.rate_type,
-            pallet_count: order.pallet_count,
-            notes: order.notes,
-            created_by: creator.id,
+            order_type: source.order_type,
+            area_id: source.area_id,
+            customer_id: source.customer_id,
+            cargo_name: Some(format!("Quay đầu: {}", source.cargo_name.clone().unwrap_or_default())),
+            cargo_type: source.cargo_type,
+            total_packages: source.total_packages,
+            total_weight: source.total_weight.clone(),
+            chargeable_weight: source.chargeable_weight.clone(),
+            planned_loading_at: source.planned_loading_at,
+            is_return_load: true,
+            rate_type: source.rate_type.clone(),
+            bill_number: source.bill_number.clone(),
+            pallet_count: source.pallet_count,
+            notes: Some(format!("Chuyến quay đầu từ {}", source.order_code)),
+            created_by: actor.id,
         })
         .await?;
 
-        save_stops(created.id, StopKind::Pickup, &order.pickups, &locations).await?;
-        save_stops(created.id, StopKind::Delivery, &order.deliveries, &locations).await?;
+        let mut deliveries = source
+            .stops
+            .iter()
+            .filter(|stop| stop.kind == StopKind::Delivery)
+            .collect::<Vec<_>>();
+        deliveries.sort_by_key(|stop| (stop.sequence, stop.id));
+        for (index, stop) in deliveries.iter().enumerate() {
+            create!(RouteStop {
+                order_id: created.id,
+                kind: StopKind::Pickup,
+                sequence: i16::try_from(index + 1).unwrap_or(i16::MAX),
+                location_id: stop.location_id,
+                address: stop.address.clone(),
+            })
+            .await?;
+        }
+
+        let mut pickups = source
+            .stops
+            .iter()
+            .filter(|stop| stop.kind == StopKind::Pickup)
+            .collect::<Vec<_>>();
+        pickups.sort_by_key(|stop| (stop.sequence, stop.id));
+        for (index, stop) in pickups.iter().enumerate() {
+            create!(RouteStop {
+                order_id: created.id,
+                kind: StopKind::Delivery,
+                sequence: i16::try_from(index + 1).unwrap_or(i16::MAX),
+                location_id: stop.location_id,
+                address: stop.address.clone(),
+            })
+            .await?;
+        }
 
         Order::query()
             .with((Order::trip, Order::stops))
@@ -148,6 +243,60 @@ pub async fn create(order: NewOrder, creator: &User) -> laravel::Result<Order> {
             .await
     })
     .await
+}
+
+/// Gửi lệnh cho từng đơn trong danh sách và trả về tổng kết thành công kèm lỗi từng đơn.
+pub async fn bulk_send(order_ids: &[u64], actor: &User) -> laravel::Result<BulkActionReport> {
+    let _ = actor;
+    let mut report = BulkActionReport {
+        succeeded: Vec::new(),
+        failed: Vec::new(),
+    };
+    for &order_id in order_ids {
+        match send(order_id).await {
+            Ok(_) => report.succeeded.push(order_id),
+            Err(error) => report.failed.push((order_id, error.to_string())),
+        }
+    }
+    Ok(report)
+}
+
+/// Định dạng chuỗi thông tin xe, lái xe và hành trình để điều phối copy nhanh.
+pub async fn format_transport_info(order_id: u64) -> laravel::Result<String> {
+    validate_order_id(order_id)?;
+    let order = Order::query().with(Order::trip).find_or_fail(order_id).await?;
+    let Some(trip_id) = order.trip.as_ref().map(|trip| trip.id) else {
+        return Err(DispatchError::NotAssigned.into());
+    };
+    trips::format_transport_info(trip_id).await
+}
+
+async fn insert_order(order: &NewOrder, creator: &User, locations: &HashMap<u64, Location>) -> laravel::Result<Order> {
+    let created = create!(Order {
+        order_type: order.order_type,
+        area_id: order.area_id,
+        customer_id: order.customer_id,
+        planned_loading_at: order.planned_loading_at,
+        cargo_name: order.cargo_name.clone(),
+        cargo_type: order.cargo_type,
+        total_packages: order.total_packages,
+        total_weight: order.total_weight.clone(),
+        chargeable_weight: order.chargeable_weight.clone(),
+        is_return_load: order.is_return_load,
+        rate_type: order.rate_type.clone(),
+        pallet_count: order.pallet_count,
+        notes: order.notes.clone(),
+        created_by: creator.id,
+    })
+    .await?;
+
+    save_stops(created.id, StopKind::Pickup, &order.pickups, locations).await?;
+    save_stops(created.id, StopKind::Delivery, &order.deliveries, locations).await?;
+
+    Order::query()
+        .with((Order::trip, Order::stops))
+        .find_or_fail(created.id)
+        .await
 }
 
 /// Tạo chuyến chờ chạy, chưa gửi lệnh.
