@@ -215,6 +215,15 @@ async fn starting_maintenance_trip_syncs_job_and_completing_restores_vehicle(_ap
     let job_id = trip.maintenance_job_id.expect("job id");
 
     let started = trips::change_status(trip.id, TripStatus::Started, at("2026-12-28T08:30:00+07:00")).await?;
+    assert_eq!(
+        VehicleMaintenanceJob::find_or_fail(job_id).await?.status,
+        MaintenanceStatus::InProgress
+    );
+    assert_eq!(
+        Vehicle::find_or_fail(vehicle.id).await?.availability,
+        VehicleAvailability::Maintenance
+    );
+
     sync_from_trip_status(&started).await?;
 
     assert_eq!(
@@ -337,4 +346,37 @@ async fn two_dispatchers_completing_same_maintenance_job_concurrently_succeed_on
         Ok(())
     })
     .await
+}
+
+#[laravel::test]
+async fn rejects_blank_or_overlong_maintenance_job_title(_app: Application) -> laravel::Result<()> {
+    let creator = User::factory().create().await?;
+    let vehicle = Vehicle::factory().create().await?;
+
+    for invalid_title in ["   ".to_owned(), "a".repeat(256)] {
+        let error = create_job_with_trip(
+            NewMaintenanceJob {
+                vehicle_id: vehicle.id,
+                driver_id: None,
+                job_type: MaintenanceJobType::Repair,
+                priority: None,
+                title: invalid_title,
+                description: None,
+                planned_date: date("2026-12-28"),
+                planned_at: None,
+                remind_before_days: None,
+                estimated_cost: None,
+                garage: None,
+                technician: None,
+                notes: None,
+                destination_location_id: None,
+                destination_address: None,
+            },
+            &creator,
+        )
+        .await;
+        assert_maintenance_error(error, MaintenanceError::InvalidTitle);
+    }
+
+    Ok(())
 }

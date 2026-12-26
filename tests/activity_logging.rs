@@ -1,9 +1,11 @@
-use app::actions::settlements;
+use app::actions::{orders, settlements};
 use app::models::{
-    Area, Customer, Order, Trip, TripCharge, TripCheckpoint, TripSettlement, User, Vehicle, VehicleMaintenanceJob,
+    Area, Customer, Driver, Location, Order, RouteStop, StopKind, Trip, TripCharge, TripCheckpoint, TripSettlement,
+    User, Vehicle, VehicleMaintenanceJob,
 };
 use app::services::activity_log::{
-    ActivityEntry, RequestContext, format_field_label, record, search_by_order_or_plate, with_request_context,
+    ActivityEntry, RequestContext, format_field_label, record, search_by_order_or_plate, with_actor,
+    with_request_context,
 };
 use laravel::model::create;
 use laravel::numeric::Decimal;
@@ -238,10 +240,61 @@ async fn voiding_a_settlement_records_activity_log_searchable_by_order_code(_app
     settlements::void(settlement.id, "Sai phí nâng hạ".to_owned(), &accountant_a).await?;
 
     let records = search_by_order_or_plate("ASG-100", 10).await?;
-    assert_eq!(records.len(), 1);
-    assert_eq!(records[0].actor_id, Some(accountant_a.id));
-    assert_eq!(records[0].event, "voided");
-    assert_eq!(records[0].properties["attributes"]["void_reason"], "Sai phí nâng hạ");
+    assert!(
+        records
+            .iter()
+            .any(|item| item.event == "settled" && item.actor_id == Some(accountant_a.id))
+    );
+    assert!(records.iter().any(|item| {
+        item.event == "voided"
+            && item.actor_id == Some(accountant_a.id)
+            && item.properties["attributes"]["void_reason"] == "Sai phí nâng hạ"
+    }));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn assigning_and_recalling_order_records_activity_with_actor(_app: Application) -> laravel::Result<()> {
+    let dispatcher = create!(User::factory() { is_active: true }).await?;
+    let driver_user = create!(User::factory() { is_active: true }).await?;
+    let driver = create!(Driver::factory() { user: &driver_user }).await?;
+    let vehicle = create!(Vehicle::factory() { plate_number: "29C-543.21" }).await?;
+    let location = Location::factory().create().await?;
+    let order = create!(Order::factory() { order_code: "ASG-200" }).await?;
+    create!(RouteStop::factory() {
+        order: &order,
+        kind: StopKind::Pickup,
+        sequence: 1,
+        location: &location,
+    })
+    .await?;
+
+    orders::assign(
+        order.id,
+        orders::Assignment {
+            vehicle_id: vehicle.id,
+            driver_id: Some(driver.id),
+            chargeable_weight: None,
+            pickup: None,
+        },
+        &dispatcher,
+    )
+    .await?;
+
+    with_actor(dispatcher.id, orders::recall(order.id)).await?;
+
+    let records = search_by_order_or_plate("ASG-200", 10).await?;
+    assert!(
+        records
+            .iter()
+            .any(|item| item.event == "assigned" && item.actor_id == Some(dispatcher.id))
+    );
+    assert!(records.iter().any(|item| {
+        item.event == "recalled"
+            && item.actor_id == Some(dispatcher.id)
+            && item.properties["deletion_context"]["action"] == "recall_trip"
+    }));
 
     Ok(())
 }

@@ -53,6 +53,10 @@ pub struct CompleteMaintenanceJob {
 /// Lỗi nghiệp vụ trong quy trình phiếu và chuyến bảo dưỡng.
 #[derive(Debug, PartialEq, Eq, thiserror::Error, Status)]
 pub enum MaintenanceError {
+    #[error("Tiêu đề phiếu bảo dưỡng không được để trống và tối đa 255 ký tự.")]
+    #[status(422)]
+    InvalidTitle,
+
     #[error("Chuyến bảo dưỡng đã bắt đầu, không thể sửa kế hoạch.")]
     #[status(409)]
     TripAlreadyStarted,
@@ -65,6 +69,12 @@ pub enum MaintenanceError {
 /// Tạo đồng thời một `VehicleMaintenanceJob` (`pending`) và một `Trip` loại `Maintenance` (`pending`)
 /// gắn với phiếu đó trong cùng một giao dịch.
 pub async fn create_job_with_trip(input: NewMaintenanceJob, creator: &User) -> laravel::Result<Trip> {
+    let title = input.title.trim();
+    if title.is_empty() || title.chars().count() > 255 {
+        return Err(MaintenanceError::InvalidTitle.into());
+    }
+    let title = title.to_owned();
+
     validate_id(input.vehicle_id, "Vehicle")?;
     if let Some(driver_id) = input.driver_id {
         validate_id(driver_id, "Driver")?;
@@ -87,7 +97,7 @@ pub async fn create_job_with_trip(input: NewMaintenanceJob, creator: &User) -> l
             vehicle_id: vehicle.id,
             job_type: input.job_type,
             priority: input.priority.unwrap_or(MaintenancePriority::Medium),
-            title: input.title,
+            title: title,
             description: input.description,
             planned_date: input.planned_date,
             remind_before_days: input.remind_before_days.unwrap_or(3),

@@ -1,6 +1,6 @@
-use app::actions::orders;
+use app::actions::{orders, trips};
 use app::jobs::notifications::SendFcmNotification;
-use app::models::{Driver, Notification, Order, Trip, User};
+use app::models::{Driver, Notification, Order, Trip, TripStatus, User};
 use app::services::notifications::{NewNotification, NotificationError, mark_read, notify};
 use laravel::http::Method;
 use laravel::http::client;
@@ -276,6 +276,138 @@ async fn missing_fcm_token_skips_http_and_transient_error_fails_for_retry(app: A
         Some("valid_token_kept_on_503")
     );
     assert!(Notification::find_or_fail(notif.id).await?.fcm_sent_at.is_none());
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn delivering_and_handover_trip_statuses_notify_driver_and_dispatcher(_app: Application) -> laravel::Result<()> {
+    let http = client::fake().with(
+        "fcm.googleapis.com/*",
+        client::response()
+            .status(200)
+            .json(json!({ "name": "projects/tms/messages/3" })),
+    );
+    let dispatcher = create!(User::factory() {
+        fcm_token: "dispatcher_token",
+    })
+    .await?;
+    let driver_user = create!(User::factory() {
+        fcm_token: "driver_token",
+    })
+    .await?;
+    let driver = create!(Driver::factory() { user: &driver_user }).await?;
+    let order = create!(Order::factory() { order_code: "ASG-100" }).await?;
+    let trip = create!(Trip::factory() {
+        order: &order,
+        driver: &driver,
+        created_by: dispatcher.id,
+        status: TripStatus::Delivering,
+        started_at: "2026-12-26T08:00:00+07:00".parse::<laravel::time::Timestamp>()?,
+    })
+    .await?;
+
+    trips::change_status(trip.id, TripStatus::Handover, "2026-12-26T09:00:00+07:00".parse()?).await?;
+    trips::change_status(trip.id, TripStatus::Delivering, "2026-12-26T09:10:00+07:00".parse()?).await?;
+    trips::change_status(trip.id, TripStatus::Delivered, "2026-12-26T10:00:00+07:00".parse()?).await?;
+
+    let driver_kinds: Vec<String> = Notification::query()
+        .filter(Notification::user_id.eq(driver_user.id))
+        .order_by(Notification::id.asc())
+        .pluck(Notification::kind)
+        .await?;
+    let dispatcher_kinds: Vec<String> = Notification::query()
+        .filter(Notification::user_id.eq(dispatcher.id))
+        .order_by(Notification::id.asc())
+        .pluck(Notification::kind)
+        .await?;
+
+    assert_eq!(driver_kinds, vec!["trip_handover", "trip_delivered"]);
+    assert_eq!(dispatcher_kinds, vec!["trip_handover", "trip_delivered"]);
+    http.assert_sent_count(4);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn post_http_db_failure_allows_safe_retry_with_collapse_key_and_persists_fcm_sent_at(
+    app: Application,
+) -> laravel::Result<()> {
+    let http = client::fake().with(
+        "fcm.googleapis.com/*",
+        client::response()
+            .status(200)
+            .json(json!({ "name": "projects/tms/messages/4" })),
+    );
+    let user_a = create!(User::factory() {
+        fcm_token: "fcm_token_anh_a",
+    })
+    .await?;
+    let notif = create!(Notification::factory() {
+        user: &user_a,
+        kind: "trip_sent",
+    })
+    .await?;
+
+    db::query!(
+        "CREATE FUNCTION fail_fcm_sent_at_update() RETURNS trigger LANGUAGE plpgsql AS $$
+         BEGIN
+             IF NEW.fcm_sent_at IS NOT NULL THEN
+                 RAISE EXCEPTION 'simulated db failure after fcm push';
+             END IF;
+             RETURN NEW;
+         END $$"
+    )
+    .statement()
+    .await?;
+    db::query!(
+        "CREATE TRIGGER test_fail_fcm_sent_at BEFORE UPDATE ON notifications
+         FOR EACH ROW EXECUTE FUNCTION fail_fcm_sent_at_update()"
+    )
+    .statement()
+    .await?;
+
+    app.job(SendFcmNotification {
+        notification_id: notif.id,
+    })
+    .await
+    .assert_failed();
+
+    http.assert_sent_count(1);
+    assert!(Notification::find_or_fail(notif.id).await?.fcm_sent_at.is_none());
+
+    db::query!("DROP TRIGGER test_fail_fcm_sent_at ON notifications")
+        .statement()
+        .await?;
+    db::query!("DROP FUNCTION fail_fcm_sent_at_update()")
+        .statement()
+        .await?;
+
+    app.job(SendFcmNotification {
+        notification_id: notif.id,
+    })
+    .attempt(2)
+    .await
+    .assert_succeeded();
+
+    http.assert_sent_count(2);
+    assert!(Notification::find_or_fail(notif.id).await?.fcm_sent_at.is_some());
+
+    let expected_collapse = notif.id.to_string();
+    for request in http.sent() {
+        let body = request.data();
+        assert_eq!(body["message"]["android"]["collapse_key"], expected_collapse);
+        assert_eq!(body["message"]["android"]["notification"]["tag"], expected_collapse);
+    }
+
+    // Subsequent replay once fcm_sent_at is saved sends nothing.
+    app.job(SendFcmNotification {
+        notification_id: notif.id,
+    })
+    .attempt(3)
+    .await
+    .assert_succeeded();
+    http.assert_sent_count(2);
 
     Ok(())
 }

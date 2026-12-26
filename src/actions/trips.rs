@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use laravel::db::{self, DatabaseError};
 use laravel::errors::Status;
 use laravel::model::ModelNotFound;
@@ -5,7 +7,8 @@ use laravel::time::Timestamp;
 
 use crate::actions::maintenance;
 use crate::jobs::charges::CalculateTripCharge;
-use crate::models::{Trip, TripKind, TripStatus};
+use crate::models::{Driver, Order, Trip, TripKind, TripStatus};
+use crate::services::notifications::{self, NewNotification};
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error, Status)]
 pub enum TripStatusError {
@@ -79,9 +82,73 @@ pub async fn change_status(trip_id: u64, to: TripStatus, at: Timestamp) -> larav
             CalculateTripCharge { trip_id }.dispatch().await?;
         }
 
+        if matches!(to, TripStatus::Delivered | TripStatus::Handover) {
+            Box::pin(notify_trip_status_change(&trip, to, at)).await?;
+        }
+
         Ok(trip)
     })
     .await
+}
+
+async fn notify_trip_status_change(trip: &Trip, to: TripStatus, at: Timestamp) -> laravel::Result<()> {
+    let driver_user_id = match trip.driver_id {
+        Some(driver_id) => Driver::find(driver_id).await?.map(|driver| driver.user_id),
+        None => None,
+    };
+
+    let mut recipients = HashSet::new();
+    if let Some(user_id) = driver_user_id {
+        recipients.insert(user_id);
+    }
+    if let Some(dispatcher_id) = trip.created_by {
+        recipients.insert(dispatcher_id);
+    }
+    if recipients.is_empty() {
+        return Ok(());
+    }
+
+    let order_code = match trip.order_id {
+        Some(order_id) => Order::find(order_id).await?.map(|order| order.order_code),
+        None => None,
+    };
+    let reference = order_code.as_deref().unwrap_or(&trip.trip_code);
+
+    let (kind, title, body, dedupe_prefix) = match to {
+        TripStatus::Delivered => (
+            "trip_delivered",
+            "Chuyến đã giao xong",
+            format!("Chuyến {reference} đã giao hàng xong"),
+            format!("trip_delivered:{}", trip.id),
+        ),
+        TripStatus::Handover => (
+            "trip_handover",
+            "Yêu cầu bàn giao chuyến",
+            format!("Chuyến {reference} đang chờ bàn giao lái xe"),
+            format!("trip_handover:{}:{}", trip.id, at.as_second()),
+        ),
+        _ => return Ok(()),
+    };
+
+    for user_id in recipients {
+        notifications::notify(NewNotification {
+            user_id,
+            kind: kind.to_owned(),
+            title: title.to_owned(),
+            body: body.clone(),
+            data: serde_json::json!({
+                "trip_id": trip.id,
+                "trip_code": trip.trip_code,
+                "order_id": trip.order_id,
+                "order_code": order_code,
+                "status": to,
+            }),
+            dedupe_key: format!("{dedupe_prefix}:{user_id}"),
+        })
+        .await?;
+    }
+
+    Ok(())
 }
 
 fn is_running_conflict(error: &laravel::Error) -> bool {

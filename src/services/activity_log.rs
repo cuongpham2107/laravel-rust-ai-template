@@ -13,10 +13,13 @@ use crate::models::{
 };
 
 const REQUEST_CONTEXT_KEY: &str = "activity_log.request_context";
+const ACTOR_ID_KEY: &str = "activity_log.actor_id";
 const MAX_USER_AGENT_LEN: usize = 200;
+const MAX_SEARCH_LIMIT: usize = 500;
 
 tokio::task_local! {
     static TASK_REQUEST_CONTEXT: RequestContext;
+    static TASK_ACTOR_ID: Option<u64>;
 }
 
 /// Dữ liệu ghi nhận một dòng nhật ký thao tác hoặc ngữ cảnh xóa bản ghi.
@@ -80,12 +83,25 @@ where
     TASK_REQUEST_CONTEXT.scope(request_context, future).await
 }
 
+/// Gắn `actor_id` hiện tại trong phạm vi thực thi `future` cho các hàm không nhận `&User`.
+pub async fn with_actor<F, T>(actor_id: u64, future: F) -> T
+where
+    F: Future<Output = T>,
+{
+    if Context::current().is_some() {
+        context::add_hidden(ACTOR_ID_KEY, actor_id);
+    }
+
+    TASK_ACTOR_ID.scope(Some(actor_id), future).await
+}
+
 /// Ghi một dòng nhật ký thao tác vào `activity_logs`, tự đính kèm IP và trình duyệt rút gọn nếu có.
 pub async fn record(entry: ActivityEntry) -> laravel::Result<()> {
+    let actor_id = entry.actor_id.or_else(current_actor_id);
     if i64::try_from(entry.subject_id).is_err() {
         return Err(laravel::Error::msg("subject_id exceeds i64::MAX"));
     }
-    if let Some(actor_id) = entry.actor_id
+    if let Some(actor_id) = actor_id
         && i64::try_from(actor_id).is_err()
     {
         return Err(laravel::Error::msg("actor_id exceeds i64::MAX"));
@@ -101,7 +117,7 @@ pub async fn record(entry: ActivityEntry) -> laravel::Result<()> {
     let user_agent = req_ctx.user_agent.as_deref().and_then(shorten_user_agent);
 
     create!(ActivityLog {
-        actor_id: entry.actor_id,
+        actor_id: actor_id,
         subject_type: entry.subject_type,
         subject_id: entry.subject_id,
         event: entry.event,
@@ -354,7 +370,7 @@ pub async fn search_by_order_or_plate(query: &str, limit: usize) -> laravel::Res
         condition |= ActivityLog::subject_type.is_in(["trip_leg", "TripLeg"]) & ActivityLog::subject_id.is_in(&leg_ids);
     }
 
-    let limit_u64 = u64::try_from(limit).unwrap_or(u64::MAX);
+    let limit_u64 = u64::try_from(limit.min(MAX_SEARCH_LIMIT)).unwrap_or(500);
     let rows = ActivityLog::query()
         .filter(condition)
         .order_by(ActivityLog::created_at.desc())
@@ -364,6 +380,18 @@ pub async fn search_by_order_or_plate(query: &str, limit: usize) -> laravel::Res
         .await?;
 
     Ok(rows.into_iter().map(ActivityRecord::from).collect())
+}
+
+fn current_actor_id() -> Option<u64> {
+    if let Ok(Some(actor_id)) = TASK_ACTOR_ID.try_with(|id| *id) {
+        return Some(actor_id);
+    }
+
+    if Context::current().is_some() {
+        return context::get_hidden::<u64>(ACTOR_ID_KEY);
+    }
+
+    None
 }
 
 fn current_request_context() -> RequestContext {

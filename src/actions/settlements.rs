@@ -144,6 +144,21 @@ pub async fn settle(trip_id: u64, actor: &User) -> laravel::Result<TripSettlemen
 
         insert_settlement_items(&settlement, &charge, &waits, &fees).await?;
 
+        let order_code = order.as_ref().map(|ord| ord.order_code.clone());
+        Box::pin(activity_log::record(ActivityEntry {
+            actor_id: Some(actor_id),
+            subject_type: "trip_settlement".to_owned(),
+            subject_id: settlement.id,
+            event: "settled".to_owned(),
+            description: format!("Chốt cước chuyến {}", settlement.trip_id),
+            properties: serde_json::json!({
+                "trip_id": settlement.trip_id,
+                "order_code": order_code,
+                "total": settlement.total.to_string(),
+            }),
+        }))
+        .await?;
+
         Ok(settlement)
     })
     .await

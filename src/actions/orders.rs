@@ -255,7 +255,24 @@ pub async fn assign(order_id: u64, assignment: Assignment, dispatcher: &User) ->
         .await;
 
         match created {
-            Ok(trip) => Ok(trip),
+            Ok(trip) => {
+                Box::pin(activity_log::record(ActivityEntry {
+                    actor_id: Some(dispatcher.id),
+                    subject_type: "order".to_owned(),
+                    subject_id: order.id,
+                    event: "assigned".to_owned(),
+                    description: format!("Gán xe cho đơn {}", order.order_code),
+                    properties: serde_json::json!({
+                        "order_code": order.order_code,
+                        "trip_id": trip.id,
+                        "vehicle_id": vehicle.id,
+                        "driver_id": assignment.driver_id,
+                    }),
+                }))
+                .await?;
+
+                Ok(trip)
+            }
             Err(error) if is_order_trip_conflict(&error) => Err(DispatchError::AlreadyAssigned.into()),
             Err(error) => Err(error),
         }
