@@ -5,7 +5,8 @@ use laravel::time::civil::{Date, date};
 
 use crate::admin::AdminNavGroup;
 use crate::admin::pages::{
-    driver_duty, driver_monthly_km, driver_timesheet, google_map_tracking, vehicle_km, vehicle_km_cycle,
+    driver_duty, driver_monthly_km, driver_shift_calendar, driver_timesheet, google_map_tracking, vehicle_km,
+    vehicle_km_cycle,
 };
 use crate::admin::resources::ActivityLogResource;
 use crate::models::{AdminPolicy, User};
@@ -78,6 +79,7 @@ pub fn register_dashboard_reports_and_maps(panel: Panel<User, halogen::Admin>) -
         .authenticated_routes(|route| {
             route.get("/driver-duty-reports", driver_duty::show);
             route.get("/driver-monthly-km-reports", driver_monthly_km::show);
+            route.get("/driver-shifts/calendar", driver_shift_calendar::show);
             route.get("/driver-monthly-km-reports/export", driver_monthly_km::export);
             route.get("/driver-timesheet-reports", driver_timesheet::show);
             route.get("/driver-timesheet-reports/export", driver_timesheet::export);

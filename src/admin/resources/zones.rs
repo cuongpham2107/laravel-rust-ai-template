@@ -16,6 +16,14 @@ use crate::models::{Area, User, Zone, ZonePolicy};
     record_title_attribute = Zone::name
 )]
 impl halogen::ResourceHooks for ZoneResource {
+    fn query(
+        query: laravel::db::Builder<Zone>,
+        _user: Option<&User>,
+        _configuration: &(),
+    ) -> laravel::db::Builder<Zone> {
+        query.with_count(Zone::locations)
+    }
+
     fn form(form: Form<Zone>) -> Form<Zone> {
         form.components((
             Select::relationship(Zone::area_id, Area::name)
@@ -47,6 +55,7 @@ impl halogen::ResourceHooks for ZoneResource {
                     .label("Khu vực")
                     .searchable()
                     .sortable(),
+                TextColumn::count(Zone::locations).label("Số địa điểm"),
                 IconColumn::new(Zone::is_active).label("Hoạt động").boolean(),
             ))
             .filters((

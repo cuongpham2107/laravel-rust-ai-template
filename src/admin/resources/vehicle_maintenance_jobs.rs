@@ -7,16 +7,21 @@ use laravel::validation::InvalidInput;
 use serde::{Deserialize, Serialize};
 
 use halogen::action::{ActionDefinition, ActionResult, Actions, EditAction, InputField, ResourceAction};
+use halogen::entries::{Infolist, TextEntry};
 use halogen::form::{DatePicker, DateTimePicker, Form, FormData, Select, TextInput, Textarea};
 use halogen::table::{SelectFilter, Table, TextColumn};
-use halogen::{Color, Icon, Notification, Status};
+use halogen::{Color, HasOptions, Icon, Notification, Status};
+use laravel::db::Builder;
+use laravel::model::update;
 
-use crate::actions::maintenance::{self, CompleteMaintenanceJob, NewMaintenanceJob, UpdateMaintenancePlan};
+use crate::actions::maintenance::{self, CompleteMaintenanceJobDetails, NewMaintenanceJob, UpdateMaintenancePlan};
 use crate::admin::AdminNavGroup;
 use crate::models::{
     MaintenanceJobType, MaintenancePriority, MaintenanceStatus, Trip, User, VehicleMaintenanceJob,
     VehicleMaintenanceJobPolicy,
 };
+
+const VIETNAM_TZ: &str = "Asia/Ho_Chi_Minh";
 
 fn parse_job_type(raw: Option<&str>) -> Option<MaintenanceJobType> {
     match raw {
@@ -287,19 +292,25 @@ impl halogen::Action<VehicleMaintenanceJobResource> for UpdateMaintenancePlanAct
 #[derive(halogen::Input, Serialize, Deserialize)]
 pub struct CompleteMaintenanceJobInput {
     #[serde(default)]
-    pub actual_cost: Option<Decimal>,
+    pub completed_at: Option<Date>,
     #[serde(default)]
     pub km_at_service: Option<Decimal>,
     #[serde(default)]
-    pub next_service_date: Option<Date>,
+    pub actual_cost: Option<Decimal>,
+    #[serde(default)]
+    pub garage: Option<String>,
+    #[serde(default)]
+    pub technician: Option<String>,
     #[serde(default)]
     pub notes: Option<String>,
 }
 
 impl CompleteMaintenanceJobInput {
-    const ACTUAL_COST: InputField<Self, Option<Decimal>> = InputField::new("actual_cost");
+    const COMPLETED_AT: InputField<Self, Option<Date>> = InputField::new("completed_at");
     const KM_AT_SERVICE: InputField<Self, Option<Decimal>> = InputField::new("km_at_service");
-    const NEXT_SERVICE_DATE: InputField<Self, Option<Date>> = InputField::new("next_service_date");
+    const ACTUAL_COST: InputField<Self, Option<Decimal>> = InputField::new("actual_cost");
+    const GARAGE: InputField<Self, Option<String>> = InputField::new("garage");
+    const TECHNICIAN: InputField<Self, Option<String>> = InputField::new("technician");
     const NOTES: InputField<Self, Option<String>> = InputField::new("notes");
 }
 
@@ -313,15 +324,26 @@ impl halogen::Action<VehicleMaintenanceJobResource> for CompleteMaintenanceJobAc
         definition: ActionDefinition<VehicleMaintenanceJob, CompleteMaintenanceJobInput>,
     ) -> ActionDefinition<VehicleMaintenanceJob, CompleteMaintenanceJobInput> {
         definition
-            .label("Hoàn thành phiếu")
+            .label("Hoàn thành BDSC")
             .icon(Icon::Check)
             .color(Color::Success)
             .requires_confirmation()
+            .modal_heading("Hoàn thành công việc bảo dưỡng")
+            .modal_submit_action_label("Xác nhận hoàn thành")
             .visible_with(|job| matches!(job.status, MaintenanceStatus::Pending | MaintenanceStatus::InProgress))
             .schema((
-                TextInput::new(CompleteMaintenanceJobInput::ACTUAL_COST).label("Chi phí thực tế"),
-                TextInput::new(CompleteMaintenanceJobInput::KM_AT_SERVICE).label("Km tại xưởng"),
-                DatePicker::new(CompleteMaintenanceJobInput::NEXT_SERVICE_DATE).label("Ngày bảo dưỡng tiếp"),
+                DatePicker::new(CompleteMaintenanceJobInput::COMPLETED_AT)
+                    .label("Ngày hoàn thành")
+                    .required(),
+                TextInput::new(CompleteMaintenanceJobInput::KM_AT_SERVICE)
+                    .label("Km lúc làm")
+                    .numeric()
+                    .required(),
+                TextInput::new(CompleteMaintenanceJobInput::ACTUAL_COST)
+                    .label("Chi phí thực tế")
+                    .numeric(),
+                TextInput::new(CompleteMaintenanceJobInput::GARAGE).label("Garage"),
+                TextInput::new(CompleteMaintenanceJobInput::TECHNICIAN).label("Kỹ thuật viên"),
                 Textarea::new(CompleteMaintenanceJobInput::NOTES).label("Ghi chú"),
             ))
     }
@@ -335,13 +357,22 @@ impl halogen::Action<VehicleMaintenanceJobResource> for CompleteMaintenanceJobAc
         _user: &User,
         input: CompleteMaintenanceJobInput,
     ) -> laravel::Result<ActionResult> {
-        maintenance::complete_job(
+        let completed_at = input.completed_at.map(|date| {
+            date.at(0, 0, 0, 0)
+                .in_tz(VIETNAM_TZ)
+                .expect("Asia/Ho_Chi_Minh is a valid timezone")
+                .timestamp()
+        });
+        maintenance::complete_job_detailed(
             job.id,
-            CompleteMaintenanceJob {
+            CompleteMaintenanceJobDetails {
                 actual_cost: input.actual_cost,
                 km_at_service: input.km_at_service,
-                next_service_date: input.next_service_date,
+                next_service_date: None,
                 notes: input.notes,
+                garage: input.garage,
+                technician: input.technician,
+                completed_at,
             },
         )
         .await?;
@@ -404,10 +435,60 @@ impl halogen::ResourceHooks for VehicleMaintenanceJobResource {
             TextInput::new(VehicleMaintenanceJob::remind_before_days)
                 .label("Nhắc trước (ngày)")
                 .integer(),
-            TextInput::new(VehicleMaintenanceJob::estimated_cost).label("Chi phí dự kiến"),
+            TextInput::new(VehicleMaintenanceJob::estimated_cost)
+                .label("Chi phí dự kiến")
+                .numeric(),
+            TextInput::new(VehicleMaintenanceJob::actual_cost)
+                .label("Chi phí thực tế")
+                .numeric(),
             TextInput::new(VehicleMaintenanceJob::garage).label("Gara"),
             TextInput::new(VehicleMaintenanceJob::technician).label("Kỹ thuật viên"),
+            TextInput::new(VehicleMaintenanceJob::km_at_service)
+                .label("Km lúc bảo dưỡng")
+                .numeric(),
+            DatePicker::new(VehicleMaintenanceJob::next_service_date).label("Bảo dưỡng tiếp theo"),
             Textarea::new(VehicleMaintenanceJob::notes).label("Ghi chú"),
+            DateTimePicker::new(VehicleMaintenanceJob::completed_at).label("Hoàn thành lúc"),
+        ))
+    }
+
+    fn infolist(infolist: Infolist<VehicleMaintenanceJob>) -> Infolist<VehicleMaintenanceJob> {
+        infolist.components((
+            TextEntry::new(VehicleMaintenanceJob::vehicle_id).label("Biển số xe"),
+            TextEntry::new(VehicleMaintenanceJob::title).label("Tên công việc"),
+            TextEntry::new(VehicleMaintenanceJob::job_type)
+                .label("Loại bảo dưỡng")
+                .badge()
+                .labels(MaintenanceJobType::options()),
+            TextEntry::new(VehicleMaintenanceJob::priority)
+                .label("Mức ưu tiên")
+                .badge()
+                .labels(MaintenancePriority::options()),
+            TextEntry::new(VehicleMaintenanceJob::status)
+                .label("Trạng thái")
+                .badge()
+                .labels([
+                    (MaintenanceStatus::Pending, "Chờ thực hiện"),
+                    (MaintenanceStatus::InProgress, "Đang thực hiện"),
+                    (MaintenanceStatus::Completed, "Hoàn thành"),
+                    (MaintenanceStatus::Cancelled, "Hủy"),
+                ]),
+            TextEntry::new(VehicleMaintenanceJob::description).label("Mô tả"),
+            TextEntry::new(VehicleMaintenanceJob::planned_date)
+                .label("Ngày dự kiến")
+                .date(),
+            TextEntry::new(VehicleMaintenanceJob::completed_at)
+                .label("Hoàn thành lúc")
+                .date_time(),
+            TextEntry::new(VehicleMaintenanceJob::estimated_cost).label("Chi phí dự kiến"),
+            TextEntry::new(VehicleMaintenanceJob::actual_cost).label("Chi phí thực tế"),
+            TextEntry::new(VehicleMaintenanceJob::garage).label("Xưởng sửa chữa"),
+            TextEntry::new(VehicleMaintenanceJob::technician).label("Thợ sửa chữa"),
+            TextEntry::new(VehicleMaintenanceJob::km_at_service).label("Km tại sửa chữa"),
+            TextEntry::new(VehicleMaintenanceJob::next_service_date)
+                .label("Lần bảo dưỡng tiếp theo")
+                .date(),
+            TextEntry::new(VehicleMaintenanceJob::notes).label("Ghi chú"),
         ))
     }
 
@@ -434,37 +515,146 @@ impl halogen::ResourceHooks for VehicleMaintenanceJobResource {
                     .label("Ngày dự kiến")
                     .date()
                     .sortable(),
+                TextColumn::new(VehicleMaintenanceJob::estimated_cost).label("Chi phí dự kiến"),
+                TextColumn::new(VehicleMaintenanceJob::actual_cost).label("Chi phí thực tế"),
+                TextColumn::new(VehicleMaintenanceJob::km_at_service).label("Km bảo dưỡng"),
+                TextColumn::new(VehicleMaintenanceJob::next_service_date)
+                    .label("Ngày bảo dưỡng tiếp")
+                    .date(),
                 TextColumn::computed("status_label", |job: &VehicleMaintenanceJob| status_label(job.status))
-                    .label("Trạng thái"),
+                    .label("Trạng thái")
+                    .badge(),
+                TextColumn::new(VehicleMaintenanceJob::completed_at)
+                    .label("Hoàn tất lúc")
+                    .date_time(),
                 TextColumn::new(VehicleMaintenanceJob::garage).label("Gara"),
+                TextColumn::new(VehicleMaintenanceJob::technician).label("Kỹ thuật viên"),
             ))
-            .filters((SelectFilter::query("status")
-                .label("Trạng thái")
-                .placeholder("Tất cả")
-                .options([
-                    ("pending", "Chờ thực hiện"),
-                    ("in_progress", "Đang thực hiện"),
-                    ("completed", "Hoàn thành"),
-                    ("cancelled", "Đã hủy"),
-                ])
-                .query_with(
-                    |query: laravel::db::Builder<VehicleMaintenanceJob>, _user: &User, values: &[String]| match values
-                        .first()
-                        .map(String::as_str)
-                    {
-                        Some("pending") => query.filter(VehicleMaintenanceJob::status.eq(MaintenanceStatus::Pending)),
-                        Some("in_progress") => {
-                            query.filter(VehicleMaintenanceJob::status.eq(MaintenanceStatus::InProgress))
-                        }
-                        Some("completed") => {
-                            query.filter(VehicleMaintenanceJob::status.eq(MaintenanceStatus::Completed))
-                        }
-                        Some("cancelled") => {
-                            query.filter(VehicleMaintenanceJob::status.eq(MaintenanceStatus::Cancelled))
-                        }
-                        _ => query,
-                    },
-                ),))
+            .filters((
+                SelectFilter::query("search")
+                    .label("Tìm kiếm")
+                    .search_results_with(super::helpers::search_term_options)
+                    .option_labels_with(super::helpers::label_terms)
+                    .query_with(
+                        |query: Builder<VehicleMaintenanceJob>, _user: &User, values: &[String]| {
+                            let Some(term) = values.first().filter(|value| !value.is_empty()) else {
+                                return query;
+                            };
+                            let pattern = format!("%{}%", term.to_lowercase());
+                            let condition: laravel::db::Condition = laravel::db::raw!(
+                                "lower(vehicle_maintenance_jobs.title) LIKE {pattern}
+                             OR lower(COALESCE(vehicle_maintenance_jobs.garage, '')) LIKE {pattern}
+                             OR lower(COALESCE(vehicle_maintenance_jobs.technician, '')) LIKE {pattern}
+                             OR lower(COALESCE(vehicle_maintenance_jobs.notes, '')) LIKE {pattern}"
+                            )
+                            .into();
+                            query.filter(condition)
+                        },
+                    ),
+                SelectFilter::query("status")
+                    .label("Trạng thái")
+                    .placeholder("Tất cả")
+                    .options([
+                        ("pending", "Chờ thực hiện"),
+                        ("in_progress", "Đang thực hiện"),
+                        ("completed", "Hoàn thành"),
+                        ("cancelled", "Đã hủy"),
+                    ])
+                    .query_with(
+                        |query: Builder<VehicleMaintenanceJob>, _user: &User, values: &[String]| match values
+                            .first()
+                            .map(String::as_str)
+                        {
+                            Some("pending") => {
+                                query.filter(VehicleMaintenanceJob::status.eq(MaintenanceStatus::Pending))
+                            }
+                            Some("in_progress") => {
+                                query.filter(VehicleMaintenanceJob::status.eq(MaintenanceStatus::InProgress))
+                            }
+                            Some("completed") => {
+                                query.filter(VehicleMaintenanceJob::status.eq(MaintenanceStatus::Completed))
+                            }
+                            Some("cancelled") => {
+                                query.filter(VehicleMaintenanceJob::status.eq(MaintenanceStatus::Cancelled))
+                            }
+                            _ => query,
+                        },
+                    ),
+                SelectFilter::query("job_type")
+                    .label("Loại phiếu")
+                    .options([
+                        ("periodic_maintenance", "Bảo dưỡng định kỳ"),
+                        ("repair", "Sửa chữa"),
+                        ("inspection", "Kiểm tra"),
+                        ("registration", "Đăng ký"),
+                        ("insurance", "Bảo hiểm"),
+                    ])
+                    .query_with(
+                        |query: Builder<VehicleMaintenanceJob>, _user: &User, values: &[String]| {
+                            let Some(job_type) = values.first().and_then(|value| parse_job_type(Some(value.as_str())))
+                            else {
+                                return query;
+                            };
+                            query.filter(VehicleMaintenanceJob::job_type.eq(job_type))
+                        },
+                    ),
+                SelectFilter::query("priority")
+                    .label("Ưu tiên")
+                    .options([
+                        ("urgent", "Khẩn cấp"),
+                        ("high", "Ưu tiên cao"),
+                        ("medium", "Trung bình"),
+                        ("low", "Thấp"),
+                    ])
+                    .query_with(
+                        |query: Builder<VehicleMaintenanceJob>, _user: &User, values: &[String]| {
+                            let Some(priority) = values.first().and_then(|value| parse_priority(Some(value.as_str())))
+                            else {
+                                return query;
+                            };
+                            query.filter(VehicleMaintenanceJob::priority.eq(priority))
+                        },
+                    ),
+                SelectFilter::query("planned_from")
+                    .label("Dự kiến từ ngày")
+                    .search_results_with(super::helpers::search_term_options)
+                    .option_labels_with(super::helpers::label_terms)
+                    .query_with(
+                        |query: Builder<VehicleMaintenanceJob>, _user: &User, values: &[String]| {
+                            let Some(date) = values.first().and_then(|value| super::helpers::parse_date(value)) else {
+                                return query;
+                            };
+                            query.filter(VehicleMaintenanceJob::planned_date.ge(date))
+                        },
+                    ),
+                SelectFilter::query("planned_to")
+                    .label("Dự kiến đến ngày")
+                    .search_results_with(super::helpers::search_term_options)
+                    .option_labels_with(super::helpers::label_terms)
+                    .query_with(
+                        |query: Builder<VehicleMaintenanceJob>, _user: &User, values: &[String]| {
+                            let Some(date) = values.first().and_then(|value| super::helpers::parse_date(value)) else {
+                                return query;
+                            };
+                            query.filter(VehicleMaintenanceJob::planned_date.le(date))
+                        },
+                    ),
+            ))
+            .search_with(|query: Builder<VehicleMaintenanceJob>, _user: &User, search: &str| {
+                let term = search.trim();
+                if term.is_empty() {
+                    return query;
+                }
+                let pattern = format!("%{}%", term.to_lowercase());
+                let condition: laravel::db::Condition = laravel::db::raw!(
+                    "lower(vehicle_maintenance_jobs.title) LIKE {pattern}
+                     OR lower(COALESCE(vehicle_maintenance_jobs.garage, '')) LIKE {pattern}
+                     OR lower(COALESCE(vehicle_maintenance_jobs.technician, '')) LIKE {pattern}
+                     OR lower(COALESCE(vehicle_maintenance_jobs.notes, '')) LIKE {pattern}"
+                )
+                .into();
+                query.filter(condition)
+            })
             .default_sort(VehicleMaintenanceJob::created_at, halogen::table::SortDirection::Desc)
     }
 
@@ -473,6 +663,57 @@ impl halogen::ResourceHooks for VehicleMaintenanceJobResource {
         user: &User,
     ) -> laravel::Result<VehicleMaintenanceJob> {
         create_job_from_form(data, user).await
+    }
+
+    async fn save_record(
+        mut record: VehicleMaintenanceJob,
+        data: FormData<VehicleMaintenanceJob>,
+        _user: &User,
+    ) -> laravel::Result<VehicleMaintenanceJob> {
+        update!(record {
+            vehicle_id: data.get(VehicleMaintenanceJob::vehicle_id).unwrap_or(record.vehicle_id),
+            job_type: data.get(VehicleMaintenanceJob::job_type).unwrap_or(record.job_type),
+            priority: data.get(VehicleMaintenanceJob::priority).unwrap_or(record.priority),
+            title: data
+                .get(VehicleMaintenanceJob::title)
+                .unwrap_or_else(|| record.title.clone()),
+            description: data
+                .get(VehicleMaintenanceJob::description)
+                .unwrap_or_else(|| record.description.clone()),
+            planned_date: data
+                .get(VehicleMaintenanceJob::planned_date)
+                .unwrap_or(record.planned_date),
+            remind_before_days: data
+                .get(VehicleMaintenanceJob::remind_before_days)
+                .unwrap_or(record.remind_before_days),
+            estimated_cost: data
+                .get(VehicleMaintenanceJob::estimated_cost)
+                .unwrap_or_else(|| record.estimated_cost.clone()),
+            actual_cost: data
+                .get(VehicleMaintenanceJob::actual_cost)
+                .unwrap_or_else(|| record.actual_cost.clone()),
+            garage: data
+                .get(VehicleMaintenanceJob::garage)
+                .unwrap_or_else(|| record.garage.clone()),
+            technician: data
+                .get(VehicleMaintenanceJob::technician)
+                .unwrap_or_else(|| record.technician.clone()),
+            km_at_service: data
+                .get(VehicleMaintenanceJob::km_at_service)
+                .unwrap_or_else(|| record.km_at_service.clone()),
+            next_service_date: data
+                .get(VehicleMaintenanceJob::next_service_date)
+                .unwrap_or(record.next_service_date),
+            notes: data
+                .get(VehicleMaintenanceJob::notes)
+                .unwrap_or_else(|| record.notes.clone()),
+            completed_at: data
+                .get(VehicleMaintenanceJob::completed_at)
+                .unwrap_or(record.completed_at),
+        })
+        .await?;
+
+        Ok(record)
     }
 
     fn record_actions(actions: Actions<Self>) -> Actions<Self> {
@@ -544,5 +785,14 @@ async fn create_job_from_form(
     let job_id = trip
         .maintenance_job_id
         .ok_or_else(|| laravel::Error::msg("missing maintenance job"))?;
-    VehicleMaintenanceJob::find_or_fail(job_id).await
+    let mut job = VehicleMaintenanceJob::find_or_fail(job_id).await?;
+    update!(job {
+        actual_cost: data.get(VehicleMaintenanceJob::actual_cost).flatten(),
+        km_at_service: data.get(VehicleMaintenanceJob::km_at_service).flatten(),
+        next_service_date: data.get(VehicleMaintenanceJob::next_service_date).flatten(),
+        completed_at: data.get(VehicleMaintenanceJob::completed_at).flatten(),
+    })
+    .await?;
+
+    Ok(job)
 }

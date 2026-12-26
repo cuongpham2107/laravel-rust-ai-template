@@ -1,7 +1,8 @@
+use halogen::action::{Actions, ResourceUrlAction};
 use halogen::entries::{Infolist, RepeatableEntry, TextEntry};
 use halogen::form::{Form, FormData, Repeater, Section, Select, TextInput, Textarea, Toggle};
 use halogen::table::{IconColumn, SelectFilter, Table, TernaryFilter, TextColumn};
-use halogen::{HasOptions, Icon, Input, Notification, Status};
+use halogen::{Color, HasOptions, Icon, Input, Notification, Status};
 use laravel::db::{Builder, Json};
 use laravel::model::Relation;
 use serde::{Deserialize, Serialize};
@@ -185,10 +186,64 @@ impl halogen::ResourceHooks for FeeRateResource {
                 IconColumn::new(FeeRate::is_active).label("Hoạt động").boolean(),
             ))
             .filters((
-                SelectFilter::relationship(FeeRate::fee_type, FeeType::name).label("Loại phí"),
+                SelectFilter::query("fee_type_id")
+                    .label("Loại phí")
+                    .search_results_with(super::helpers::search_fee_types)
+                    .option_labels_with(super::helpers::label_fee_types)
+                    .query_with(|query: Builder<FeeRate>, _user: &User, values: &[String]| {
+                        let Some(id) = values.first().and_then(|value| value.parse::<u64>().ok()) else {
+                            return query;
+                        };
+                        query.filter(FeeRate::fee_type_id.eq(id))
+                    }),
+                SelectFilter::query("customer_id")
+                    .label("Khách hàng")
+                    .search_results_with(super::helpers::search_customers)
+                    .option_labels_with(super::helpers::label_customers)
+                    .query_with(|query: Builder<FeeRate>, _user: &User, values: &[String]| {
+                        let Some(id) = values.first().and_then(|value| value.parse::<u64>().ok()) else {
+                            return query;
+                        };
+                        query.filter(FeeRate::customer_id.eq(id))
+                    }),
+                SelectFilter::new(FeeRate::calc_method)
+                    .label("Cách tính")
+                    .enum_options(),
+                SelectFilter::new(FeeRate::location_match_mode)
+                    .label("Kiểu khớp địa điểm")
+                    .enum_options(),
+                SelectFilter::query("pickup_location_id")
+                    .label("Điểm lấy hàng")
+                    .search_results_with(super::helpers::search_locations)
+                    .option_labels_with(super::helpers::label_locations)
+                    .query_with(|query: Builder<FeeRate>, _user: &User, values: &[String]| {
+                        let Some(id) = values.first().and_then(|value| value.parse::<u64>().ok()) else {
+                            return query;
+                        };
+                        query.filter(FeeRate::pickup_location_id.eq(id))
+                    }),
+                SelectFilter::query("destination_zone_id")
+                    .label("Vùng giao hàng")
+                    .search_results_with(super::helpers::search_zones)
+                    .option_labels_with(super::helpers::label_zones)
+                    .query_with(|query: Builder<FeeRate>, _user: &User, values: &[String]| {
+                        let Some(id) = values.first().and_then(|value| value.parse::<u64>().ok()) else {
+                            return query;
+                        };
+                        query.filter(FeeRate::destination_zone_id.eq(id))
+                    }),
                 TernaryFilter::new(FeeRate::auto_apply).label("Tự động áp dụng"),
                 TernaryFilter::new(FeeRate::is_active).label("Hoạt động"),
             ))
+    }
+
+    fn index_header_actions(actions: Actions<Self>, _configuration: &()) -> Actions<Self> {
+        actions.add_resource_url(
+            ResourceUrlAction::new("Tải file mẫu")
+                .icon(Icon::Download)
+                .color(Color::Gray)
+                .url_with(|_user: &User| Ok("/admin/fee-rates/template".to_owned())),
+        )
     }
 
     fn infolist(infolist: Infolist<FeeRate>) -> Infolist<FeeRate> {

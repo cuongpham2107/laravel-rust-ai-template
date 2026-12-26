@@ -1,3 +1,4 @@
+use halogen::entries::{Infolist, TextEntry};
 use halogen::form::{Form, FormData, Select, TextInput, Textarea, Toggle};
 use halogen::table::{IconColumn, Table, TernaryFilter, TextColumn};
 use halogen::{Icon, Input, Notification, Status};
@@ -113,7 +114,7 @@ impl halogen::ResourceHooks for CustomerResource {
                 .max_length(255),
             TextInput::new(Customer::tax_code).label("Mã số thuế").max_length(255),
             TextInput::new(Customer::fuel_adjustment_percent)
-                .label("% phụ phí nhiên liệu")
+                .label("% điều chỉnh giá dầu")
                 .numeric()
                 .default(Decimal::from(0)),
             TextInput::new(Customer::cancel_trip_percent)
@@ -153,6 +154,34 @@ impl halogen::ResourceHooks for CustomerResource {
                 IconColumn::new(Customer::is_active).label("Hoạt động").boolean(),
             ))
             .filters((TernaryFilter::new(Customer::is_active).label("Hoạt động"),))
+    }
+
+    fn infolist(infolist: Infolist<Customer>) -> Infolist<Customer> {
+        infolist.components((
+            TextEntry::new(Customer::name).label("Khách hàng"),
+            TextEntry::new(Customer::code).label("Mã KH").badge(),
+            TextEntry::new(Customer::phone).label("Điện thoại").copyable(),
+            TextEntry::new(Customer::email).label("Email").copyable(),
+            TextEntry::new(Customer::contact_person).label("Người liên hệ"),
+            TextEntry::new(Customer::tax_code).label("Mã số thuế"),
+            TextEntry::new(Customer::address).label("Địa chỉ"),
+            TextEntry::new(Customer::fuel_adjustment_percent).label("% điều chỉnh giá dầu"),
+            TextEntry::new(Customer::cancel_trip_percent).label("% cước hủy chuyến"),
+            TextEntry::new(Customer::is_active)
+                .label("Trạng thái hoạt động")
+                .badge()
+                .labels([(true, "Hoạt động"), (false, "Không hoạt động")]),
+            TextEntry::computed("default_location", |customer: &Customer| {
+                customer
+                    .customer_locations
+                    .iter()
+                    .find(|link| link.is_default)
+                    .and_then(|link| link.location.try_loaded())
+                    .map(|location| location.name.clone())
+                    .unwrap_or_default()
+            })
+            .label("Địa điểm mặc định"),
+        ))
     }
 
     async fn mutate_before_fill(

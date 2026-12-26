@@ -1,8 +1,73 @@
 use laravel::db;
+use laravel::hash;
 use laravel::model::{create, update};
 use laravel::str;
+use laravel::validation::InvalidInput;
 
 use crate::models::{PersonalAccessToken, User};
+
+async fn ensure_can_manage_account(actor: &User) -> laravel::Result<()> {
+    if actor.has_role("super_admin").await? {
+        return Ok(());
+    }
+    let allowed = actor.has_permission("Manage:StaffAccounts").await?
+        || actor.has_permission("Update:User").await?
+        || actor.has_permission("Update:Driver").await?;
+    if !allowed {
+        return Err(laravel::abort_with(403, "Bạn không có quyền quản lý tài khoản này."));
+    }
+    Ok(())
+}
+
+/// Đặt lại mật khẩu và thu hồi toàn bộ API token hiện có của tài khoản nhân viên/lái xe.
+pub async fn reset_user_password(user_id: u64, new_password: &str, actor: &User) -> laravel::Result<()> {
+    ensure_can_manage_account(actor).await?;
+    if new_password.trim().is_empty() {
+        return Err(InvalidInput::new()
+            .with("new_password", "Vui lòng nhập mật khẩu mới.")
+            .into());
+    }
+    let password = hash::make(new_password).await?;
+
+    db::transaction(async |_| {
+        let mut user = User::query().lock_for_update().find_or_fail(user_id).await?;
+        update!(user { password: password }).await?;
+        PersonalAccessToken::query()
+            .filter(PersonalAccessToken::user_id.eq(user_id))
+            .delete()
+            .await?;
+        Ok::<_, laravel::Error>(())
+    })
+    .await?;
+
+    Ok(())
+}
+
+/// Khóa hoặc mở khóa tài khoản; khi khóa thì thu hồi ngay mọi phiên API token đang hoạt động.
+pub async fn set_user_active(user_id: u64, is_active: bool, actor: &User) -> laravel::Result<User> {
+    ensure_can_manage_account(actor).await?;
+
+    let user = db::transaction(async |_| {
+        let mut user = User::query().lock_for_update().find_or_fail(user_id).await?;
+        update!(user { is_active: is_active }).await?;
+        if !is_active {
+            PersonalAccessToken::query()
+                .filter(PersonalAccessToken::user_id.eq(user_id))
+                .delete()
+                .await?;
+            update!(user {
+                fcm_token: None::<String>,
+            })
+            .await?;
+        }
+        Ok::<_, laravel::Error>(user)
+    })
+    .await?;
+
+    User::clear_rbac_cache();
+
+    Ok(user)
+}
 
 #[derive(Debug, Clone)]
 pub struct LoginCredentials {

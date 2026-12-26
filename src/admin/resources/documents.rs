@@ -1,7 +1,8 @@
-use halogen::action::{ActionDefinition, Actions, ResourceAction};
+use halogen::action::{ActionDefinition, Actions, ResourceAction, ResourceUrlAction};
+use halogen::entries::{Infolist, TextEntry};
 use halogen::form::{DatePicker, FileUpload, Form, FormData, Select, TextInput, Textarea};
 use halogen::table::{SelectFilter, Table, TextColumn};
-use halogen::{Action, ActionResult, HasOptions, Icon, Input, Notification, Status};
+use halogen::{Action, ActionResult, Color, HasOptions, Icon, Input, Notification, Status};
 use laravel::auth::Access;
 use laravel::db::Builder;
 use laravel::model::{Relation, create, update};
@@ -203,6 +204,37 @@ impl halogen::ResourceHooks for DocumentResource {
         ))
     }
 
+    fn infolist(infolist: Infolist<Document>) -> Infolist<Document> {
+        infolist.components((
+            TextEntry::computed("owner_display", |document: &Document| {
+                if let Some(vehicle) = document.vehicle.as_ref() {
+                    format!("Xe {}", vehicle.plate_number)
+                } else if let Some(driver) = document.driver.as_ref() {
+                    let user = driver.user.try_loaded();
+                    let name = user.map_or_else(|| format!("#{}", driver.id), |user| user.name.clone());
+                    format!("Lái xe {name}")
+                } else {
+                    String::new()
+                }
+            })
+            .label("Xe / Lái xe"),
+            TextEntry::new(Document::doc_type)
+                .label("Loại giấy tờ")
+                .badge()
+                .labels(DocumentType::options()),
+            TextEntry::new(Document::number).label("Số chứng chỉ"),
+            TextEntry::new(Document::issued_by).label("Cơ quan cấp"),
+            TextEntry::new(Document::issued_on).label("Ngày cấp").date(),
+            TextEntry::new(Document::expires_on).label("Ngày hết hạn").date(),
+            TextEntry::new(Document::license_class).label("Hạng GPLX"),
+            TextEntry::new(Document::renewal_cost).label("Chi phí gia hạn"),
+            TextEntry::new(Document::last_renewed_on)
+                .label("Lần gia hạn cuối")
+                .date(),
+            TextEntry::new(Document::notes).label("Ghi chú"),
+        ))
+    }
+
     fn table(table: Table<Document>) -> Table<Document> {
         table
             .columns((
@@ -278,11 +310,26 @@ impl halogen::ResourceHooks for DocumentResource {
                             }
                         }
                     }),
+                SelectFilter::query("owner_type")
+                    .label("Đối tượng")
+                    .options([("vehicle", "Xe"), ("driver", "Lái xe")])
+                    .query_with(|query: Builder<Document>, _user: &User, values: &[String]| {
+                        match values.first().map(String::as_str) {
+                            Some("vehicle") => query.filter(Document::vehicle_id.is_not_null()),
+                            Some("driver") => query.filter(Document::driver_id.is_not_null()),
+                            _ => query,
+                        }
+                    }),
             ))
     }
 
     fn index_header_actions(actions: Actions<Self>, _configuration: &()) -> Actions<Self> {
-        actions.add_resource_action::<ImportDocumentsAction>()
+        actions.add_resource_action::<ImportDocumentsAction>().add_resource_url(
+            ResourceUrlAction::new("Tải file mẫu")
+                .icon(Icon::Download)
+                .color(Color::Gray)
+                .url_with(|_user: &User| Ok("/admin/documents/template".to_owned())),
+        )
     }
 
     async fn mutate_before_create(data: &mut FormData<Document>, _input: &(), user: &User) -> laravel::Result<()> {

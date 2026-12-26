@@ -13,6 +13,7 @@
       "resources/js/pages/Admin/TripStatistics.tsx",
       "resources/js/pages/Admin/DriverDutyReport.tsx",
       "resources/js/pages/Admin/DriverMonthlyKmReport.tsx",
+      "resources/js/pages/Admin/DriverShiftCalendar.tsx",
       "resources/js/pages/Admin/DriverTimesheetReport.tsx",
       "resources/js/pages/Admin/GoogleMapTracking.tsx",
       "resources/js/pages/Admin/VehicleKmCycleReport.tsx",
@@ -43,6 +44,12 @@
       "_ReportFilters-C8_ZJd63.js"
     ]
   },
+  "resources/js/pages/Admin/DriverShiftCalendar.tsx": {
+    "file": "DriverShiftCalendar-p-l1m-No.js",
+    "name": "DriverShiftCalendar",
+    "src": "resources/js/pages/Admin/DriverShiftCalendar.tsx",
+    "isDynamicEntry": true
+  },
   "resources/js/pages/Admin/DriverTimesheetReport.tsx": {
     "file": "DriverTimesheetReport-D-bHX1hv.js",
     "name": "DriverTimesheetReport",
@@ -53,7 +60,7 @@
     ]
   },
   "resources/js/pages/Admin/GoogleMapTracking.tsx": {
-    "file": "GoogleMapTracking-BrILbk6T.js",
+    "file": "GoogleMapTracking-CktXnyr_.js",
     "name": "GoogleMapTracking",
     "src": "resources/js/pages/Admin/GoogleMapTracking.tsx",
     "isDynamicEntry": true

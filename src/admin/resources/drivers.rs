@@ -1,15 +1,20 @@
+use halogen::action::{ActionDefinition, ActionResult, Actions, EditAction};
 use halogen::form::{DatePicker, Form, FormData, Operation, Section, Select, TextInput, Textarea, Toggle};
 use halogen::table::{SelectFilter, Table, TextColumn};
-use halogen::{HasOptions, Icon, Input, Notification, Status};
-use laravel::db::Builder;
+use halogen::{Color, HasOptions, Icon, Input, Notification, Status};
+use laravel::auth::{Ability, Access};
+use laravel::db::{self, Builder};
 use laravel::hash;
 use laravel::model::{create, update};
+use laravel::time::ToSpan;
 use laravel::validation::InvalidInput;
 use serde::{Deserialize, Serialize};
 
 use crate::actions::{auth, roles};
 use crate::admin::{AdminNavGroup, db_errors};
-use crate::models::{Driver, DriverPolicy, Role, User, Vehicle, WorkShift};
+use crate::models::{DocumentType, Driver, DriverPolicy, Role, User, Vehicle, WorkShift};
+
+use super::helpers::ResetUserPasswordInput;
 
 #[derive(Input, Serialize, Deserialize)]
 pub struct DriverInput {
@@ -41,6 +46,85 @@ fn normalize_phone_opt(raw: Option<String>) -> Option<String> {
     if normalized.is_empty() { None } else { Some(normalized) }
 }
 
+#[derive(halogen::Action)]
+pub struct ResetDriverPassword;
+
+impl halogen::Action<DriverResource> for ResetDriverPassword {
+    type Input = ResetUserPasswordInput;
+
+    fn definition(
+        definition: ActionDefinition<Driver, ResetUserPasswordInput>,
+    ) -> ActionDefinition<Driver, ResetUserPasswordInput> {
+        definition
+            .label("Đổi mật khẩu")
+            .icon(Icon::KeyRound)
+            .color(Color::Warning)
+            .modal_heading("Đổi mật khẩu lái xe")
+            .schema((TextInput::new(ResetUserPasswordInput::NEW_PASSWORD)
+                .label("Mật khẩu mới")
+                .password()
+                .required(),))
+    }
+
+    async fn authorize(user: &User, driver: &Driver) -> laravel::Result<Access> {
+        Ability::check(DriverPolicy::update, Some(user), driver).await
+    }
+
+    async fn handle(driver: &mut Driver, user: &User, input: ResetUserPasswordInput) -> laravel::Result<ActionResult> {
+        auth::reset_user_password(driver.user_id, &input.new_password, user).await?;
+        Ok(ActionResult::success("Đã đổi mật khẩu lái xe."))
+    }
+}
+
+#[derive(halogen::Action)]
+pub struct LockDriverAccount;
+
+impl halogen::Action<DriverResource> for LockDriverAccount {
+    type Input = ();
+
+    fn definition(definition: ActionDefinition<Driver, ()>) -> ActionDefinition<Driver, ()> {
+        definition
+            .label("Khóa tài khoản")
+            .icon(Icon::LockKeyhole)
+            .color(Color::Danger)
+            .requires_confirmation()
+            .visible_with(|driver: &Driver| driver.user.try_loaded().is_none_or(|user| user.is_active))
+    }
+
+    async fn authorize(user: &User, driver: &Driver) -> laravel::Result<Access> {
+        Ability::check(DriverPolicy::update, Some(user), driver).await
+    }
+
+    async fn handle(driver: &mut Driver, user: &User, _input: ()) -> laravel::Result<ActionResult> {
+        auth::set_user_active(driver.user_id, false, user).await?;
+        Ok(ActionResult::success("Đã khóa tài khoản lái xe."))
+    }
+}
+
+#[derive(halogen::Action)]
+pub struct UnlockDriverAccount;
+
+impl halogen::Action<DriverResource> for UnlockDriverAccount {
+    type Input = ();
+
+    fn definition(definition: ActionDefinition<Driver, ()>) -> ActionDefinition<Driver, ()> {
+        definition
+            .label("Mở khóa tài khoản")
+            .icon(Icon::LockKeyholeOpen)
+            .color(Color::Success)
+            .visible_with(|driver: &Driver| driver.user.try_loaded().is_some_and(|user| !user.is_active))
+    }
+
+    async fn authorize(user: &User, driver: &Driver) -> laravel::Result<Access> {
+        Ability::check(DriverPolicy::update, Some(user), driver).await
+    }
+
+    async fn handle(driver: &mut Driver, user: &User, _input: ()) -> laravel::Result<ActionResult> {
+        auth::set_user_active(driver.user_id, true, user).await?;
+        Ok(ActionResult::success("Đã mở khóa tài khoản lái xe."))
+    }
+}
+
 #[halogen::resource(
     model = Driver,
     policy = DriverPolicy,
@@ -52,7 +136,7 @@ fn normalize_phone_opt(raw: Option<String>) -> Option<String> {
 )]
 impl halogen::ResourceHooks for DriverResource {
     fn query(query: Builder<Driver>, _user: Option<&User>, _config: &()) -> Builder<Driver> {
-        query.with((Driver::user, Driver::vehicle))
+        query.with((Driver::user, Driver::vehicle, Driver::documents))
     }
 
     fn record_title(driver: &Driver) -> String {
@@ -133,6 +217,18 @@ impl halogen::ResourceHooks for DriverResource {
                     .badge()
                     .labels(WorkShift::options()),
                 TextColumn::new(Driver::station).label("Trạm / Bãi").searchable(),
+                TextColumn::computed("license_expiry", |driver: &Driver| {
+                    document_expiry_text(driver, DocumentType::DrivingLicense)
+                })
+                .label("Hạn GPLX"),
+                TextColumn::computed("aviation_security_expiry", |driver: &Driver| {
+                    document_expiry_text(driver, DocumentType::AviationSecurity)
+                })
+                .label("Hạn CC ANHK"),
+                TextColumn::computed("dangerous_goods_expiry", |driver: &Driver| {
+                    document_expiry_text(driver, DocumentType::DangerousGoodsCert)
+                })
+                .label("Hạn CC Hàng nguy hiểm"),
                 TextColumn::computed("is_active", |driver: &Driver| {
                     if driver.user.try_loaded().is_some_and(|u| u.is_active) {
                         "Hoạt động"
@@ -149,7 +245,119 @@ impl halogen::ResourceHooks for DriverResource {
                     .label("Xe phân công")
                     .searchable()
                     .preload(),
+                SelectFilter::query("role")
+                    .label("Vai trò")
+                    .options([
+                        ("driver", "Lái xe"),
+                        ("Quản lý điều phối", "Quản lý điều phối"),
+                        ("Nhân viên điều phối", "Nhân viên điều phối"),
+                    ])
+                    .query_with(|query: Builder<Driver>, _user: &User, values: &[String]| {
+                        let Some(role_name) = values.first().filter(|value| !value.is_empty()) else {
+                            return query;
+                        };
+                        let condition: laravel::db::Condition = db::raw!(
+                            "drivers.user_id IN (
+                                SELECT ur.user_id FROM user_roles ur
+                                INNER JOIN roles r ON r.id = ur.role_id
+                                WHERE r.name = {role_name}
+                            )"
+                        )
+                        .into();
+                        query.filter(condition)
+                    }),
+                SelectFilter::query("station")
+                    .label("Điểm trực")
+                    .options([
+                        ("NBA", "NBA (Nội Bài)"),
+                        ("BN", "BN (Bắc Ninh)"),
+                        ("TN", "TN (Thái Nguyên)"),
+                    ])
+                    .query_with(|query: Builder<Driver>, _user: &User, values: &[String]| {
+                        match values.first().filter(|value| !value.is_empty()) {
+                            Some(station) => query.filter(Driver::station.eq(station)),
+                            None => query,
+                        }
+                    }),
+                SelectFilter::query("is_active")
+                    .label("Trạng thái")
+                    .options([("active", "Đang hoạt động"), ("inactive", "Tắt hoạt động")])
+                    .query_with(|query: Builder<Driver>, _user: &User, values: &[String]| {
+                        let active = values.first().map(String::as_str) != Some("inactive");
+                        if values.is_empty() {
+                            return query;
+                        }
+                        let condition: laravel::db::Condition =
+                            db::raw!("drivers.user_id IN (SELECT id FROM users WHERE is_active = {active})").into();
+                        query.filter(condition)
+                    }),
+                SelectFilter::query("cert_status")
+                    .label("Chứng chỉ")
+                    .options([
+                        ("expired", "Có CC đã hết hạn"),
+                        ("expiring_soon", "Có CC sắp hết hạn (30 ngày)"),
+                    ])
+                    .query_with(|query: Builder<Driver>, _user: &User, values: &[String]| {
+                        let Some(choice) = values.first().map(String::as_str) else {
+                            return query;
+                        };
+                        let today = super::helpers::vn_today();
+                        let until = today.checked_add(30.days()).unwrap_or(today);
+                        let condition: laravel::db::Condition = match choice {
+                            "expired" => db::raw!(
+                                "EXISTS (
+                                    SELECT 1 FROM documents d
+                                    WHERE d.driver_id = drivers.id
+                                      AND d.deleted_at IS NULL
+                                      AND d.doc_type IN ('driving_license', 'aviation_security', 'dangerous_goods_cert')
+                                      AND d.expires_on IS NOT NULL
+                                      AND d.expires_on < {today}
+                                )"
+                            )
+                            .into(),
+                            "expiring_soon" => db::raw!(
+                                "EXISTS (
+                                    SELECT 1 FROM documents d
+                                    WHERE d.driver_id = drivers.id
+                                      AND d.deleted_at IS NULL
+                                      AND d.doc_type IN ('driving_license', 'aviation_security', 'dangerous_goods_cert')
+                                      AND d.expires_on IS NOT NULL
+                                      AND d.expires_on >= {today}
+                                      AND d.expires_on <= {until}
+                                )"
+                            )
+                            .into(),
+                            _ => return query,
+                        };
+                        query.filter(condition)
+                    }),
             ))
+            .search_with(|query: Builder<Driver>, _user: &User, search: &str| {
+                let trimmed = search.trim();
+                if trimmed.is_empty() {
+                    return query;
+                }
+                let pattern = format!("%{}%", trimmed.to_lowercase());
+                let condition: laravel::db::Condition = db::raw!(
+                    "drivers.user_id IN (
+                        SELECT id FROM users
+                        WHERE lower(name) LIKE {pattern}
+                           OR lower(email) LIKE {pattern}
+                           OR COALESCE(phone, '') LIKE {pattern}
+                           OR COALESCE(employee_code, '') LIKE {pattern}
+                    )"
+                )
+                .into();
+                query.filter(condition)
+            })
+    }
+
+    fn record_actions(actions: Actions<Self>) -> Actions<Self> {
+        actions
+            .add::<EditAction>()
+            .add::<ResetDriverPassword>()
+            .add::<LockDriverAccount>()
+            .add::<UnlockDriverAccount>()
     }
 
     async fn mutate_before_fill(data: &mut FormData<Driver>, driver: &Driver, _user: &User) -> laravel::Result<()> {
@@ -273,4 +481,14 @@ impl halogen::ResourceHooks for DriverResource {
     fn saved_notification(_record: &Driver) -> Option<Notification> {
         Some(Notification::new("Đã cập nhật lái xe").status(Status::Success))
     }
+}
+
+fn document_expiry_text(driver: &Driver, doc_type: DocumentType) -> String {
+    driver
+        .documents
+        .iter()
+        .filter(|document| document.doc_type == doc_type && document.deleted_at.is_none())
+        .filter_map(|document| document.expires_on)
+        .max()
+        .map_or_else(|| "Chưa cập nhật".to_owned(), |date| date.to_string())
 }
