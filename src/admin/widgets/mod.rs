@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use halogen::widgets::{ChartWidget, Context, Dataset, Stat, StatsOverviewWidget, Widget};
 use laravel::db;
@@ -10,8 +10,8 @@ use serde::Serialize;
 
 use crate::admin::pages::dashboard::DashboardPeriodFilter;
 use crate::models::{
-    Document, Order, Trip, TripKmReport, TripLeg, TripSettlement, TripStatus, User, Vehicle, VehicleAvailability,
-    VehicleKmCycle,
+    Document, Driver, DriverShift, Order, OrderStatus, Trip, TripKmReport, TripLeg, TripStatus, User, Vehicle,
+    VehicleAvailability, VehicleKmCycle, VehicleOwnership,
 };
 
 const VIETNAM_TZ: &str = "Asia/Ho_Chi_Minh";
@@ -26,6 +26,31 @@ pub struct DashboardStats {
     pub pending_handovers: usize,
     pub pending_km_reports: usize,
     pub expiring_documents: usize,
+    pub company_vehicles_ready: usize,
+    pub company_vehicles_total: usize,
+    pub active_drivers: usize,
+    pub total_drivers: usize,
+    pub in_process_orders: usize,
+    pub completed_today_orders: usize,
+}
+
+/// Định dạng số tiền VNĐ dạng `3.500.000 đ`.
+fn format_vnd(value: f64) -> String {
+    let rounded = value.round() as i64;
+    let negative = rounded < 0;
+    let digits = rounded.abs().to_string();
+    let mut grouped = String::new();
+    for (index, ch) in digits.chars().enumerate() {
+        if index > 0 && (digits.len() - index).is_multiple_of(3) {
+            grouped.push('.');
+        }
+        grouped.push(ch);
+    }
+    if negative {
+        format!("-{grouped} đ")
+    } else {
+        format!("{grouped} đ")
+    }
 }
 
 /// Hàng thẻ tóm tắt ca trực lái xe hiển thị trên báo cáo trực ca.
@@ -123,7 +148,11 @@ pub async fn dashboard_stats_for(filters: &DashboardPeriodFilter) -> laravel::Re
     let (period_start, period_end) = filters.bounds();
 
     let today_trips = Trip::query()
-        .filter(Trip::completed_at.ge(today_start) & Trip::completed_at.lt(tomorrow_start))
+        .filter(
+            (Trip::started_at.ge(today_start) & Trip::started_at.lt(tomorrow_start))
+                | (Trip::completed_at.ge(today_start) & Trip::completed_at.lt(tomorrow_start))
+                | (Trip::started_at.is_null() & Trip::created_at.ge(today_start) & Trip::created_at.lt(tomorrow_start)),
+        )
         .count()
         .await?;
 
@@ -162,6 +191,66 @@ pub async fn dashboard_stats_for(filters: &DashboardPeriodFilter) -> laravel::Re
         .count()
         .await?;
 
+    let company_vehicles = Vehicle::query()
+        .filter(
+            Vehicle::is_not_deleted() & Vehicle::is_active.eq(true) & Vehicle::ownership.eq(VehicleOwnership::Company),
+        )
+        .get()
+        .await?;
+    let company_vehicle_ids: Vec<u64> = company_vehicles.iter().map(|vehicle| vehicle.id).collect();
+    let running_company: HashSet<u64> = if company_vehicle_ids.is_empty() {
+        HashSet::new()
+    } else {
+        Trip::query()
+            .filter(
+                Trip::vehicle_id.is_in(&company_vehicle_ids)
+                    & Trip::status.is_in([TripStatus::Started, TripStatus::Delivering, TripStatus::Delivered]),
+            )
+            .get()
+            .await?
+            .into_iter()
+            .map(|trip| trip.vehicle_id)
+            .collect()
+    };
+    let company_vehicles_ready = company_vehicles
+        .iter()
+        .filter(|vehicle| {
+            vehicle.availability == VehicleAvailability::Available && !running_company.contains(&vehicle.id)
+        })
+        .count();
+
+    let active_drivers = DriverShift::query()
+        .filter(DriverShift::ended_at.is_null())
+        .count()
+        .await?;
+    let drivers = Driver::query().with(Driver::user).get().await?;
+    let total_drivers = drivers.iter().filter(|driver| driver.user.is_active).count();
+
+    let orders = Order::query().with(Order::trip).get().await?;
+    let in_process_orders = orders
+        .iter()
+        .filter(|order| {
+            matches!(
+                order.status(),
+                OrderStatus::Assigned | OrderStatus::Sent | OrderStatus::InTransit | OrderStatus::Handover
+            )
+        })
+        .count();
+    let completed_today_orders = orders
+        .iter()
+        .filter(|order| {
+            if order.status() != OrderStatus::Completed {
+                return false;
+            }
+            let Some(trip) = order.trip.as_ref() else {
+                return false;
+            };
+            trip.completed_at
+                .or(trip.delivered_at)
+                .is_some_and(|at| at >= today_start && at < tomorrow_start)
+        })
+        .count();
+
     Ok(DashboardStats {
         today_trips: usize::try_from(today_trips)?,
         month_trips: period_trip_ids.len(),
@@ -169,6 +258,12 @@ pub async fn dashboard_stats_for(filters: &DashboardPeriodFilter) -> laravel::Re
         pending_handovers: usize::try_from(pending_handovers)?,
         pending_km_reports: usize::try_from(pending_km_reports)?,
         expiring_documents: usize::try_from(expiring_documents)?,
+        company_vehicles_ready,
+        company_vehicles_total: company_vehicles.len(),
+        active_drivers: usize::try_from(active_drivers)?,
+        total_drivers,
+        in_process_orders,
+        completed_today_orders,
     })
 }
 
@@ -214,6 +309,26 @@ impl Widget for OperationalStatsWidget {
             Stat::new(
                 "Giấy tờ sắp hết hạn",
                 i64::try_from(stats.expiring_documents).unwrap_or(i64::MAX),
+            ),
+            Stat::new(
+                "Xe công ty sẵn sàng",
+                format!("{} / {}", stats.company_vehicles_ready, stats.company_vehicles_total),
+            ),
+            Stat::new(
+                "Tài xế trong ca",
+                format!("{} / {}", stats.active_drivers, stats.total_drivers),
+            ),
+            Stat::new(
+                "Đơn hàng đang xử lý",
+                i64::try_from(stats.in_process_orders).unwrap_or(i64::MAX),
+            ),
+            Stat::new(
+                "Hoàn thành hôm nay",
+                i64::try_from(stats.completed_today_orders).unwrap_or(i64::MAX),
+            ),
+            Stat::new(
+                "Chuyến xe hôm nay",
+                i64::try_from(stats.today_trips).unwrap_or(i64::MAX),
             ),
         ]))
     }
@@ -737,6 +852,14 @@ impl Widget for OperationsKpiTrendChartWidget {
     }
 }
 
+#[derive(db::FromRow)]
+struct BillingChargeRow {
+    total: f64,
+    missing_price: bool,
+    missing_weight: bool,
+    locked: bool,
+}
+
 #[derive(Widget)]
 pub struct BillingOverviewStatsWidget;
 
@@ -749,27 +872,47 @@ impl Widget for BillingOverviewStatsWidget {
 
     async fn content(context: &Context<'_, Self>) -> laravel::Result<StatsOverviewWidget> {
         let (from, to) = context.filters().bounds();
+        let rows: Vec<BillingChargeRow> = db::query!(
+            "SELECT c.total::double precision AS total,
+                    (c.base_price IS NULL) AS missing_price,
+                    COALESCE(o.chargeable_weight IS NULL, false) AS missing_weight,
+                    EXISTS (
+                        SELECT 1 FROM trip_settlements s
+                        WHERE s.trip_id = t.id AND s.voided_at IS NULL
+                    ) AS locked
+             FROM trip_charges c
+             JOIN trips t ON t.id = c.trip_id
+             LEFT JOIN orders o ON o.id = t.order_id
+             WHERE t.status <> 'cancelled'
+               AND o.cancelled_at IS NULL
+               AND COALESCE(t.completed_at, t.delivered_at, t.started_at, t.planned_at, o.planned_loading_at, t.created_at) >= {from}
+               AND COALESCE(t.completed_at, t.delivered_at, t.started_at, t.planned_at, o.planned_loading_at, t.created_at) < {to}"
+        )
+        .select_as()
+        .await?;
 
-        let settlements = TripSettlement::query()
-            .filter(
-                TripSettlement::voided_at.is_null()
-                    & TripSettlement::settled_at.ge(from)
-                    & TripSettlement::settled_at.lt(to),
-            )
-            .get()
-            .await?;
-        let revenue = settlements
-            .iter()
-            .fold(Decimal::from(0), |total, settlement| total + &settlement.total);
-        let trip_count = Trip::query()
-            .filter(Trip::completed_at.ge(from) & Trip::completed_at.lt(to))
-            .count()
-            .await?;
+        let total_revenue: f64 = rows.iter().map(|row| row.total).sum();
+        let locked_rows: Vec<&BillingChargeRow> = rows.iter().filter(|row| row.locked).collect();
+        let unlocked_rows: Vec<&BillingChargeRow> = rows.iter().filter(|row| !row.locked).collect();
+        let locked_total: f64 = locked_rows.iter().map(|row| row.total).sum();
+        let unlocked_total: f64 = unlocked_rows.iter().map(|row| row.total).sum();
+        let missing_price_count = rows.iter().filter(|row| row.missing_price).count();
+        let missing_weight_count = rows.iter().filter(|row| row.missing_weight).count();
 
         Ok(StatsOverviewWidget::new([
-            Stat::new("Doanh thu tháng này", revenue.to_f64().unwrap_or(0.0)),
-            Stat::new("Phiếu chốt cước", i64::try_from(settlements.len())?),
-            Stat::new("Chuyến hoàn thành", i64::try_from(trip_count)?),
+            Stat::new("Tổng cước Hàng ngoài", format_vnd(total_revenue))
+                .description(format!("{} chuyến có cước", rows.len())),
+            Stat::new("Đơn thiếu giá / tải trọng", i64::try_from(missing_price_count)?).description(
+                if missing_weight_count > 0 {
+                    format!("{missing_weight_count} đơn chưa nhập trọng tải cước")
+                } else {
+                    "Theo dõi các đơn cần bổ sung đơn giá".to_owned()
+                },
+            ),
+            Stat::new("Chưa khoá bảng kê", i64::try_from(unlocked_rows.len())?)
+                .description(format!("{} chờ đối soát", format_vnd(unlocked_total))),
+            Stat::new("Đã khoá bảng kê", i64::try_from(locked_rows.len())?)
+                .description(format!("{} đã chốt", format_vnd(locked_total))),
         ]))
     }
 }
@@ -787,10 +930,15 @@ impl Widget for ExternalRevenueChartWidget {
     async fn content(context: &Context<'_, Self>) -> laravel::Result<ChartWidget> {
         let (from, to) = context.filters().bounds();
         let rows: Vec<DailyMoneyRow> = db::query!(
-            "SELECT to_char(s.settled_at AT TIME ZONE 'Asia/Ho_Chi_Minh', 'YYYY-MM-DD') AS day,
-                    COALESCE(SUM(s.total), 0)::double precision AS total
-             FROM trip_settlements s
-             WHERE s.voided_at IS NULL AND s.settled_at >= {from} AND s.settled_at < {to}
+            "SELECT to_char(COALESCE(t.completed_at, t.delivered_at, t.started_at, t.planned_at, o.planned_loading_at, t.created_at) AT TIME ZONE 'Asia/Ho_Chi_Minh', 'YYYY-MM-DD') AS day,
+                    COALESCE(SUM(c.total), 0)::double precision AS total
+             FROM trip_charges c
+             JOIN trips t ON t.id = c.trip_id
+             LEFT JOIN orders o ON o.id = t.order_id
+             WHERE t.status <> 'cancelled'
+               AND o.cancelled_at IS NULL
+               AND COALESCE(t.completed_at, t.delivered_at, t.started_at, t.planned_at, o.planned_loading_at, t.created_at) >= {from}
+               AND COALESCE(t.completed_at, t.delivered_at, t.started_at, t.planned_at, o.planned_loading_at, t.created_at) < {to}
              GROUP BY 1
              ORDER BY 1"
         )
@@ -803,6 +951,61 @@ impl Widget for ExternalRevenueChartWidget {
         Ok(ChartWidget::area()
             .labels(labels)
             .dataset(Dataset::new("Doanh thu", values)))
+    }
+}
+
+#[derive(Widget)]
+pub struct ExternalMonthlyRevenueChartWidget;
+
+impl Widget for ExternalMonthlyRevenueChartWidget {
+    type User = User;
+    type Filters = DashboardPeriodFilter;
+    type Content = ChartWidget;
+
+    const HEADING: Option<&'static str> = Some("So sánh cước Hàng ngoài theo tháng");
+
+    async fn content(_context: &Context<'_, Self>) -> laravel::Result<ChartWidget> {
+        let (today, _) = vn_now();
+        let current_month = date(today.year(), today.month(), 1);
+        let previous_month = current_month.minus(1.month());
+        let two_months_ago = previous_month.minus(1.month());
+        let next_month = current_month.plus(1.month());
+        let from = vn_midnight(two_months_ago);
+        let to = vn_midnight(next_month);
+
+        let rows: Vec<PeriodMoneyRow> = db::query!(
+            "SELECT to_char(COALESCE(t.completed_at, t.delivered_at, t.started_at, t.planned_at, o.planned_loading_at, t.created_at) AT TIME ZONE 'Asia/Ho_Chi_Minh', 'YYYY-MM') AS period,
+                    COALESCE(SUM(c.total), 0)::double precision AS total
+             FROM trip_charges c
+             JOIN trips t ON t.id = c.trip_id
+             LEFT JOIN orders o ON o.id = t.order_id
+             WHERE t.status <> 'cancelled'
+               AND o.cancelled_at IS NULL
+               AND COALESCE(t.completed_at, t.delivered_at, t.started_at, t.planned_at, o.planned_loading_at, t.created_at) >= {from}
+               AND COALESCE(t.completed_at, t.delivered_at, t.started_at, t.planned_at, o.planned_loading_at, t.created_at) < {to}
+             GROUP BY 1
+             ORDER BY 1"
+        )
+        .select_as()
+        .await?;
+
+        let by_period: BTreeMap<String, f64> = rows.into_iter().map(|row| (row.period, row.total)).collect();
+        let buckets = [two_months_ago, previous_month, current_month];
+        let labels: Vec<String> = buckets
+            .iter()
+            .map(|day| format!("T{:02}/{}", day.month(), day.year()))
+            .collect();
+        let values: Vec<f64> = buckets
+            .iter()
+            .map(|day| {
+                let key = format!("{:04}-{:02}", day.year(), day.month());
+                by_period.get(&key).copied().unwrap_or(0.0)
+            })
+            .collect();
+
+        Ok(ChartWidget::bar()
+            .labels(labels)
+            .dataset(Dataset::new("Cước Hàng ngoài (VNĐ)", values)))
     }
 }
 
@@ -851,11 +1054,17 @@ impl Widget for TopCustomerBillingWidget {
     async fn content(context: &Context<'_, Self>) -> laravel::Result<ChartWidget> {
         let (from, to) = context.filters().bounds();
         let rows: Vec<CustomerMoneyRow> = db::query!(
-            "SELECT s.customer_name AS customer_name,
-                    COALESCE(SUM(s.total), 0)::double precision AS total
-             FROM trip_settlements s
-             WHERE s.voided_at IS NULL AND s.settled_at >= {from} AND s.settled_at < {to}
-             GROUP BY s.customer_name
+            "SELECT COALESCE(cu.name, 'Khác') AS customer_name,
+                    COALESCE(SUM(c.total), 0)::double precision AS total
+             FROM trip_charges c
+             JOIN trips t ON t.id = c.trip_id
+             LEFT JOIN orders o ON o.id = t.order_id
+             LEFT JOIN customers cu ON cu.id = c.customer_id
+             WHERE t.status <> 'cancelled'
+               AND o.cancelled_at IS NULL
+               AND COALESCE(t.completed_at, t.delivered_at, t.started_at, t.planned_at, o.planned_loading_at, t.created_at) >= {from}
+               AND COALESCE(t.completed_at, t.delivered_at, t.started_at, t.planned_at, o.planned_loading_at, t.created_at) < {to}
+             GROUP BY COALESCE(cu.name, 'Khác')
              ORDER BY total DESC
              LIMIT 5"
         )

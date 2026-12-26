@@ -3,6 +3,7 @@ pub mod pages;
 pub mod resources;
 pub mod widgets;
 
+use halogen::csp::Directive;
 use halogen::custom::CustomPage;
 use halogen::i18n::Label;
 use halogen::schema::{Autocomplete, Checkbox, Component, FieldBase, Form, TextInput, TextInputType};
@@ -237,6 +238,16 @@ pub fn panel() -> Panel<User, Admin> {
         .timezone("Asia/Ho_Chi_Minh")
         .database_transactions()
         .without_login()
+        .content_security_policy(
+            Directive::ImgSrc,
+            [
+                "https://*.tile.openstreetmap.org",
+                "https://mt0.google.com",
+                "https://mt1.google.com",
+                "https://mt2.google.com",
+                "https://mt3.google.com",
+            ],
+        )
         .auth_middleware(reject_out_of_range_ids)
         .dashboard::<AdminDashboard>()
         .navigation_groups([

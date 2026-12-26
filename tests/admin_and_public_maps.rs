@@ -2,7 +2,7 @@ use app::actions::roles;
 use app::http::handlers::public_tracking;
 use app::models::{
     Area, Customer, Driver, Location, Order, Role, RouteStop, StopKind, Trip, TripStatus, User, Vehicle,
-    VehiclePosition,
+    VehicleAvailability, VehicleOwnership, VehiclePosition,
 };
 use app::seeders;
 use laravel::model::create;
@@ -85,6 +85,161 @@ async fn google_map_tracking_marks_stale_gps_and_forbids_without_permission(app:
         .await
         .assert_ok()
         .assert_json_path("vehicles.0.vehicle_id", online_vehicle.id);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn google_map_tracking_defaults_to_company_fleet_with_details_and_csp(app: Application) -> laravel::Result<()> {
+    seeders::roles().await?;
+    app.travel_to(at("2026-12-26T10:00:00+07:00"));
+
+    let dispatcher = create!(User::factory() { is_active: true }).await?;
+    assign_role(&dispatcher, "Nhân viên điều phối").await?;
+    let driver_user = create!(User::factory() {
+        name: "Nguyễn Văn Map",
+        phone: Some("0987654321".to_owned()),
+        is_active: true,
+    })
+    .await?;
+    let driver = create!(Driver::factory() { user: &driver_user }).await?;
+
+    let running_vehicle = create!(Vehicle::factory() {
+        plate_number: "29C-44444",
+        availability: VehicleAvailability::Available,
+    })
+    .await?;
+    create!(Vehicle::factory() {
+        plate_number: "29C-44445",
+        availability: VehicleAvailability::Available,
+    })
+    .await?;
+    create!(Vehicle::factory() {
+        plate_number: "29C-44446",
+        availability: VehicleAvailability::Maintenance,
+    })
+    .await?;
+    create!(Vehicle::factory() {
+        plate_number: "29C-44447",
+        availability: VehicleAvailability::Off,
+    })
+    .await?;
+    let rent_vehicle = create!(Vehicle::factory() {
+        plate_number: "29C-44448",
+        ownership: VehicleOwnership::Rent,
+    })
+    .await?;
+    create!(VehiclePosition::factory() {
+        vehicle: &running_vehicle,
+        lat: Decimal::from(21),
+        lng: Decimal::from(105),
+        speed: Some(Decimal::from(43)),
+        address: Some("Hà Nội".to_owned()),
+        recorded_at: at("2026-12-26T09:58:00+07:00"),
+    })
+    .await?;
+
+    let area = Area::factory().create().await?;
+    let customer = Customer::factory().create().await?;
+    let pickup = create!(Location::factory() {
+        name: "NCTS",
+        address: "Nội Bài",
+        lat: Decimal::from(21),
+        lng: Decimal::from(105),
+    })
+    .await?;
+    let delivery = create!(Location::factory() {
+        name: "KCN Yên Bình",
+        address: "Phổ Yên",
+        lat: Decimal::from(21),
+        lng: Decimal::from(105),
+    })
+    .await?;
+    let order = create!(Order::factory() {
+        area: &area,
+        customer: &customer,
+    })
+    .await?;
+    create!(RouteStop::factory() {
+        order: &order,
+        kind: StopKind::Pickup,
+        sequence: 1,
+        location: &pickup,
+    })
+    .await?;
+    create!(RouteStop::factory() {
+        order: &order,
+        kind: StopKind::Delivery,
+        sequence: 2,
+        location: &delivery,
+    })
+    .await?;
+    let trip = create!(Trip::factory() {
+        order: &order,
+        vehicle: &running_vehicle,
+        driver: &driver,
+        status: TripStatus::Delivering,
+        started_at: at("2026-12-26T09:30:00+07:00"),
+    })
+    .await?;
+
+    let response = app.get("/admin/google-map-tracking").acting_as(&dispatcher).await;
+    let csp = response
+        .header("content-security-policy")
+        .unwrap_or_default()
+        .to_owned();
+    assert!(csp.contains("https://mt1.google.com"), "csp missing google tile: {csp}");
+    assert!(
+        csp.contains("https://*.tile.openstreetmap.org"),
+        "csp missing osm tile: {csp}"
+    );
+    let page = response.assert_ok().assert_inertia();
+    page.component("Admin/GoogleMapTracking")
+        .equals("fleet_scope", "company")
+        .equals("stats.total_vehicles", 4)
+        .equals("stats.running_count", 1)
+        .equals("stats.available_count", 1)
+        .equals("stats.maintenance_count", 1)
+        .equals("stats.off_count", 1);
+    let vehicles = page.page().props["vehicles"]
+        .as_array()
+        .expect("vehicles array")
+        .clone();
+    assert_eq!(vehicles.len(), 4);
+    assert!(vehicles.iter().all(|vehicle| vehicle["plate_number"] != "29C-44448"));
+    let running = vehicles
+        .iter()
+        .find(|vehicle| vehicle["vehicle_id"] == running_vehicle.id)
+        .expect("running vehicle");
+    assert_eq!(running["driver_name"], "Nguyễn Văn Map");
+    assert_eq!(running["driver_phone"], "0987654321");
+    assert_eq!(running["vehicle_type"], "Xe thường");
+    assert_eq!(running["trip_code"], trip.trip_code);
+    assert_eq!(running["route_summary"], "NCTS → KCN Yên Bình");
+    assert_eq!(running["speed"].as_f64(), Some(43.0));
+    assert_eq!(running["address"], "Hà Nội");
+    assert!(running["last_gps_update"].is_string());
+    assert_eq!(running["position"]["is_stale"], false);
+
+    app.get("/admin/google-map-tracking?ownership=all")
+        .acting_as(&dispatcher)
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .component("Admin/GoogleMapTracking")
+        .equals("fleet_scope", "all")
+        .equals("stats.total_vehicles", 5);
+    app.get("/admin/google-map-tracking?ownership=rent")
+        .acting_as(&dispatcher)
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .component("Admin/GoogleMapTracking")
+        .equals("fleet_scope", "rent")
+        .equals("stats.total_vehicles", 1)
+        .satisfies("vehicles", move |vehicles: Vec<Value>| {
+            vehicles.len() == 1 && vehicles[0]["vehicle_id"] == rent_vehicle.id
+        });
 
     Ok(())
 }
