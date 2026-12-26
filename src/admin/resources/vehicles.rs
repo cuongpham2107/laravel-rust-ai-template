@@ -105,6 +105,9 @@ fn format_shift_drivers(vehicle: &Vehicle) -> String {
 #[halogen::resource(
     model = Vehicle,
     policy = VehiclePolicy,
+    simple,
+    model_label = "Phương tiện",
+    plural_model_label = "Phương tiện",
     input = VehicleInput,
     slug = "vehicles",
     navigation_group = AdminNavGroup::Management,
@@ -124,65 +127,69 @@ impl halogen::ResourceHooks for VehicleResource {
 
     fn form(form: Form<Vehicle>) -> Form<Vehicle> {
         form.components((
-            TextInput::new(Vehicle::plate_number)
-                .label("Biển kiểm soát")
-                .required()
-                .max_length(255)
-                .unique(),
-            TextInput::new(Vehicle::registration_number)
-                .label("Số đăng ký")
-                .max_length(255),
-            Select::new(Vehicle::vehicle_type)
-                .label("Loại xe")
-                .enum_options()
-                .default(VehicleType::Normal)
-                .required(),
-            Select::new(Vehicle::owner_id)
-                .label("Chủ xe")
-                .search_results_with(search_owners)
-                .option_label_with(label_owner)
-                .required(),
-            Select::new(Vehicle::ownership)
-                .label("Hình thức sở hữu")
-                .enum_options()
-                .default(VehicleOwnership::Company)
-                .required(),
-            Select::new(Vehicle::availability)
-                .label("Trạng thái sẵn sàng")
-                .enum_options()
-                .default(VehicleAvailability::Available)
-                .required(),
-            TextInput::new(Vehicle::make).label("Hãng xe").max_length(255),
-            TextInput::new(Vehicle::model_year).label("Năm sản xuất").integer(),
-            TextInput::new(Vehicle::load_capacity)
-                .label("Tải trọng (tấn)")
-                .numeric(),
-            TextInput::new(Vehicle::door_count).label("Số cửa").integer(),
-            TextInput::new(Vehicle::cargo_volume)
-                .label("Thể tích thùng (m³)")
-                .numeric(),
-            TextInput::new(Vehicle::odometer_km)
-                .label("Số công tơ mét (km)")
-                .numeric(),
-            TextInput::new(Vehicle::km_limit)
-                .label("Định mức km")
-                .integer()
-                .min_value(0)
-                .default(3000)
-                .required(),
-            TextInput::new(Vehicle::external_driver_name)
-                .label("Lái xe thuê ngoài")
-                .max_length(255),
-            Select::new(VehicleInput::even_driver_id)
-                .label("Lái xe ca chẵn")
-                .search_results_with(super::helpers::search_drivers)
-                .option_label_with(|id: u64| async move { super::helpers::option_label_driver(id).await }),
-            Select::new(VehicleInput::odd_driver_id)
-                .label("Lái xe ca lẻ")
-                .search_results_with(super::helpers::search_drivers)
-                .option_label_with(|id: u64| async move { super::helpers::option_label_driver(id).await }),
-            Textarea::new(Vehicle::notes).label("Ghi chú"),
-            Toggle::new(Vehicle::is_active).label("Đang hoạt động").default(true),
+            EntrySection::new("Thông tin phương tiện").columns(2).schema((
+                TextInput::new(Vehicle::plate_number)
+                    .label("Biển kiểm soát")
+                    .required()
+                    .max_length(255)
+                    .unique(),
+                TextInput::new(Vehicle::registration_number)
+                    .label("Số đăng ký")
+                    .max_length(255),
+                Select::new(Vehicle::vehicle_type)
+                    .label("Loại xe")
+                    .enum_options()
+                    .default(VehicleType::Normal)
+                    .required(),
+                Select::new(Vehicle::ownership)
+                    .label("Hình thức sở hữu")
+                    .enum_options()
+                    .default(VehicleOwnership::Company)
+                    .required(),
+                Select::new(Vehicle::availability)
+                    .label("Trạng thái sẵn sàng")
+                    .enum_options()
+                    .default(VehicleAvailability::Available)
+                    .required(),
+                Select::new(Vehicle::owner_id)
+                    .label("Chủ xe")
+                    .search_results_with(search_owners)
+                    .option_label_with(label_owner)
+                    .required(),
+                TextInput::new(Vehicle::make).label("Hãng xe").max_length(255),
+                TextInput::new(Vehicle::model_year).label("Năm sản xuất").integer(),
+                TextInput::new(Vehicle::load_capacity)
+                    .label("Tải trọng (tấn)")
+                    .numeric(),
+                TextInput::new(Vehicle::door_count).label("Số cửa").integer(),
+                TextInput::new(Vehicle::cargo_volume)
+                    .label("Thể tích thùng (m³)")
+                    .numeric(),
+                TextInput::new(Vehicle::odometer_km)
+                    .label("Số công tơ mét (km)")
+                    .numeric(),
+                TextInput::new(Vehicle::km_limit)
+                    .label("Định mức km")
+                    .integer()
+                    .min_value(0)
+                    .default(3000)
+                    .required(),
+            )),
+            EntrySection::new("Phân công & ghi chú").columns(2).schema((
+                Select::new(VehicleInput::even_driver_id)
+                    .label("Lái xe ca chẵn")
+                    .search_results_with(super::helpers::search_drivers)
+                    .option_label_with(|id: u64| async move { super::helpers::option_label_driver(id).await }),
+                Select::new(VehicleInput::odd_driver_id)
+                    .label("Lái xe ca lẻ")
+                    .search_results_with(super::helpers::search_drivers)
+                    .option_label_with(|id: u64| async move { super::helpers::option_label_driver(id).await }),
+                TextInput::new(Vehicle::external_driver_name)
+                    .label("Lái xe thuê ngoài")
+                    .max_length(255),
+                Toggle::new(Vehicle::is_active).label("Đang hoạt động").default(true),
+                Textarea::new(Vehicle::notes).label("Ghi chú").column_span_full(),
+            )),
         ))
     }
 

@@ -1,6 +1,6 @@
 use halogen::action::{ActionDefinition, Actions, ResourceAction, ResourceUrlAction};
 use halogen::entries::{Infolist, TextEntry};
-use halogen::form::{DatePicker, FileUpload, Form, FormData, Select, TextInput, Textarea};
+use halogen::form::{DatePicker, FileUpload, Form, FormData, Section, Select, TextInput, Textarea};
 use halogen::table::{SelectFilter, Table, TextColumn};
 use halogen::{Action, ActionResult, Color, HasOptions, Icon, Input, Notification, Status};
 use laravel::auth::Access;
@@ -157,6 +157,9 @@ impl ResourceAction<DocumentResource> for ImportDocumentsAction {
 #[halogen::resource(
     model = Document,
     policy = DocumentPolicy,
+    simple,
+    model_label = "Giấy tờ xe",
+    plural_model_label = "Giấy tờ xe",
     slug = "documents",
     navigation_group = AdminNavGroup::Maintenance,
     navigation_icon = Icon::FileText,
@@ -179,29 +182,33 @@ impl halogen::ResourceHooks for DocumentResource {
 
     fn form(form: Form<Document>) -> Form<Document> {
         form.components((
-            Select::new(Document::doc_type)
-                .label("Loại giấy tờ")
-                .enum_options()
-                .required(),
-            Select::relationship(Document::vehicle_id, Vehicle::plate_number)
-                .label("Xe")
-                .searchable()
-                .preload(),
-            Select::new(Document::driver_id)
-                .label("Lái xe")
-                .search_results_with(search_drivers)
-                .option_label_with(label_driver),
-            TextInput::new(Document::number).label("Số giấy tờ").max_length(255),
-            TextInput::new(Document::issued_by).label("Nơi cấp").max_length(255),
-            DatePicker::new(Document::issued_on).label("Ngày cấp"),
-            DatePicker::new(Document::expires_on).label("Ngày hết hạn"),
-            Select::new(Document::license_class).label("Hạng GPLX").enum_options(),
-            TextInput::new(Document::renewal_cost)
-                .label("Chi phí gia hạn (VNĐ)")
-                .numeric()
-                .min_value(0.0),
-            DatePicker::new(Document::last_renewed_on).label("Ngày gia hạn gần nhất"),
-            Textarea::new(Document::notes).label("Ghi chú"),
+            Section::new("Thông tin giấy tờ").columns(2).schema((
+                Select::new(Document::doc_type)
+                    .label("Loại giấy tờ")
+                    .enum_options()
+                    .required(),
+                Select::relationship(Document::vehicle_id, Vehicle::plate_number)
+                    .label("Xe")
+                    .searchable()
+                    .preload(),
+                Select::new(Document::driver_id)
+                    .label("Lái xe")
+                    .search_results_with(search_drivers)
+                    .option_label_with(label_driver),
+                TextInput::new(Document::number).label("Số giấy tờ").max_length(255),
+                TextInput::new(Document::issued_by).label("Nơi cấp").max_length(255),
+                DatePicker::new(Document::issued_on).label("Ngày cấp"),
+                DatePicker::new(Document::expires_on).label("Ngày hết hạn"),
+                Select::new(Document::license_class).label("Hạng GPLX").enum_options(),
+            )),
+            Section::new("Gia hạn & ghi chú").columns(2).schema((
+                TextInput::new(Document::renewal_cost)
+                    .label("Chi phí gia hạn (VNĐ)")
+                    .numeric()
+                    .min_value(0.0),
+                DatePicker::new(Document::last_renewed_on).label("Ngày gia hạn gần nhất"),
+                Textarea::new(Document::notes).label("Ghi chú").column_span_full(),
+            )),
         ))
     }
 

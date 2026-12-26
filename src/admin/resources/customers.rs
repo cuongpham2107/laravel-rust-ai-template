@@ -1,5 +1,5 @@
 use halogen::entries::{Infolist, TextEntry};
-use halogen::form::{Form, FormData, Select, TextInput, Textarea, Toggle};
+use halogen::form::{Form, FormData, Section, Select, TextInput, Textarea, Toggle};
 use halogen::table::{IconColumn, Table, TernaryFilter, TextColumn};
 use halogen::{Icon, Input, Notification, Status};
 use laravel::db::{self, Builder};
@@ -81,6 +81,9 @@ async fn sync_default_location(customer_id: u64, default_location_id: Option<u64
 #[halogen::resource(
     model = Customer,
     policy = CustomerPolicy,
+    simple,
+    model_label = "Khách hàng",
+    plural_model_label = "Khách hàng",
     input = CustomerInput,
     slug = "customers",
     navigation_group = AdminNavGroup::Management,
@@ -98,35 +101,39 @@ impl halogen::ResourceHooks for CustomerResource {
 
     fn form(form: Form<Customer>) -> Form<Customer> {
         form.components((
-            TextInput::new(Customer::code)
-                .label("Mã khách hàng")
-                .required()
-                .max_length(255)
-                .unique(),
-            TextInput::new(Customer::name)
-                .label("Tên khách hàng")
-                .required()
-                .max_length(255),
-            TextInput::new(Customer::phone).label("Số điện thoại").max_length(255),
-            TextInput::new(Customer::email).label("Email").email().max_length(255),
-            Textarea::new(Customer::address).label("Địa chỉ"),
-            TextInput::new(Customer::contact_person)
-                .label("Người liên hệ")
-                .max_length(255),
-            TextInput::new(Customer::tax_code).label("Mã số thuế").max_length(255),
-            TextInput::new(Customer::fuel_adjustment_percent)
-                .label("% điều chỉnh giá dầu")
-                .numeric()
-                .default(Decimal::from(0)),
-            TextInput::new(Customer::cancel_trip_percent)
-                .label("% cước hủy chuyến")
-                .numeric()
-                .default(Decimal::from(0)),
-            Select::new(CustomerInput::default_location_id)
-                .label("Địa điểm mặc định")
-                .search_results_with(search_locations)
-                .option_label_with(label_location),
-            Toggle::new(Customer::is_active).label("Đang hoạt động").default(true),
+            Section::new("Thông tin khách hàng").columns(2).schema((
+                TextInput::new(Customer::code)
+                    .label("Mã khách hàng")
+                    .required()
+                    .max_length(255)
+                    .unique(),
+                TextInput::new(Customer::name)
+                    .label("Tên khách hàng")
+                    .required()
+                    .max_length(255),
+                TextInput::new(Customer::phone).label("Số điện thoại").max_length(255),
+                TextInput::new(Customer::email).label("Email").email().max_length(255),
+                TextInput::new(Customer::contact_person)
+                    .label("Người liên hệ")
+                    .max_length(255),
+                TextInput::new(Customer::tax_code).label("Mã số thuế").max_length(255),
+                Textarea::new(Customer::address).label("Địa chỉ").column_span_full(),
+                Select::new(CustomerInput::default_location_id)
+                    .label("Địa điểm mặc định")
+                    .search_results_with(search_locations)
+                    .option_label_with(label_location),
+            )),
+            Section::new("Thiết lập giá & trạng thái").columns(2).schema((
+                TextInput::new(Customer::fuel_adjustment_percent)
+                    .label("% điều chỉnh giá dầu")
+                    .numeric()
+                    .default(Decimal::from(0)),
+                TextInput::new(Customer::cancel_trip_percent)
+                    .label("% cước hủy chuyến")
+                    .numeric()
+                    .default(Decimal::from(0)),
+                Toggle::new(Customer::is_active).label("Đang hoạt động").default(true),
+            )),
         ))
     }
 

@@ -3,7 +3,7 @@ use laravel::db::Builder;
 use laravel::model::Relation;
 
 use halogen::action::{ActionDefinition, ActionResult, Actions, EditAction};
-use halogen::form::{DatePicker, Form, Select, Textarea};
+use halogen::form::{DatePicker, Form, Section, Select, Textarea};
 use halogen::table::{SelectFilter, Table, TextColumn};
 use halogen::{Color, Icon, Notification, Status};
 
@@ -88,6 +88,9 @@ impl halogen::Action<OvertimeRegistrationResource> for RejectOvertime {
 #[halogen::resource(
     model = OvertimeRegistration,
     policy = OvertimeRegistrationPolicy,
+    simple,
+    model_label = "Đăng ký tăng cường",
+    plural_model_label = "Đăng ký tăng cường",
     navigation_group = AdminNavGroup::Activities,
     navigation_icon = Icon::CalendarDays,
     navigation_label = "Đăng ký tăng cường",
@@ -117,7 +120,7 @@ impl halogen::ResourceHooks for OvertimeRegistrationResource {
     }
 
     fn form(form: Form<OvertimeRegistration>) -> Form<OvertimeRegistration> {
-        form.components((
+        form.components((Section::new("Thông tin đăng ký tăng cường").columns(2).schema((
             Select::new(OvertimeRegistration::driver_id)
                 .label("Tài xế")
                 .search_results_with(super::helpers::search_drivers)
@@ -134,8 +137,10 @@ impl halogen::ResourceHooks for OvertimeRegistrationResource {
             DatePicker::new(OvertimeRegistration::overtime_date)
                 .label("Ngày tăng cường")
                 .required(),
-            Textarea::new(OvertimeRegistration::notes).label("Ghi chú"),
-        ))
+            Textarea::new(OvertimeRegistration::notes)
+                .label("Ghi chú")
+                .column_span_full(),
+        )),))
     }
 
     fn table(table: Table<OvertimeRegistration>) -> Table<OvertimeRegistration> {

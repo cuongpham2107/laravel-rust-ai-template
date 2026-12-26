@@ -128,6 +128,9 @@ impl halogen::Action<DriverResource> for UnlockDriverAccount {
 #[halogen::resource(
     model = Driver,
     policy = DriverPolicy,
+    simple,
+    model_label = "Tài xế",
+    plural_model_label = "Tài xế",
     input = DriverInput,
     slug = "drivers",
     navigation_group = AdminNavGroup::Management,

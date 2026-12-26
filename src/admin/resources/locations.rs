@@ -33,6 +33,9 @@ fn validate_zone_requirement(data: &FormData<Location>, existing: Option<&Locati
 #[halogen::resource(
     model = Location,
     policy = LocationPolicy,
+    simple,
+    model_label = "Địa điểm",
+    plural_model_label = "Địa điểm",
     slug = "locations",
     navigation_group = AdminNavGroup::Management,
     navigation_icon = Icon::MapPin,
@@ -47,26 +50,33 @@ impl halogen::ResourceHooks for LocationResource {
 
     fn form(form: Form<Location>) -> Form<Location> {
         form.components((
-            Select::new(Location::loc_type)
-                .label("Loại địa điểm")
-                .enum_options()
-                .default(LocationType::Warehouse)
-                .required(),
-            Select::relationship(Location::zone_id, Zone::name)
-                .label("Vùng")
-                .searchable()
-                .preload(),
-            TextInput::new(Location::code)
-                .label("Mã địa điểm")
-                .max_length(255)
-                .unique(),
-            TextInput::new(Location::name)
-                .label("Tên địa điểm")
-                .required()
-                .max_length(255),
-            Textarea::new(Location::address).label("Địa chỉ"),
-            Textarea::new(Location::statement_address).label("Địa chỉ bảng kê"),
-            Textarea::new(Location::old_address).label("Địa chỉ cũ"),
+            Section::new("Thông tin địa điểm").columns(2).schema((
+                Select::new(Location::loc_type)
+                    .label("Loại địa điểm")
+                    .enum_options()
+                    .default(LocationType::Warehouse)
+                    .required(),
+                Select::relationship(Location::zone_id, Zone::name)
+                    .label("Vùng")
+                    .searchable()
+                    .preload(),
+                TextInput::new(Location::code)
+                    .label("Mã địa điểm")
+                    .max_length(255)
+                    .unique(),
+                TextInput::new(Location::name)
+                    .label("Tên địa điểm")
+                    .required()
+                    .max_length(255),
+                Textarea::new(Location::address).label("Địa chỉ").column_span_full(),
+                Textarea::new(Location::statement_address)
+                    .label("Địa chỉ bảng kê")
+                    .column_span_full(),
+                Textarea::new(Location::old_address)
+                    .label("Địa chỉ cũ")
+                    .column_span_full(),
+                Toggle::new(Location::is_active).label("Đang hoạt động").default(true),
+            )),
             Section::new("Tọa độ & Geofence").columns(2).schema((
                 TextInput::new(Location::lat).label("Vĩ độ (Lat)").numeric(),
                 TextInput::new(Location::lng).label("Kinh độ (Lng)").numeric(),
@@ -112,7 +122,6 @@ impl halogen::ResourceHooks for LocationResource {
                     .numeric()
                     .visible_when(field(Location::geofence_type).eq("rectangle")),
             )),
-            Toggle::new(Location::is_active).label("Đang hoạt động").default(true),
         ))
     }
 

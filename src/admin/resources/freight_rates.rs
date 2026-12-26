@@ -68,6 +68,9 @@ impl ResourceAction<FreightRateResource> for ImportFreightRatesAction {
 #[halogen::resource(
     model = FreightRate,
     policy = FreightRatePolicy,
+    simple,
+    model_label = "Đơn giá vận chuyển",
+    plural_model_label = "Đơn giá vận chuyển",
     input = FreightRateInput,
     slug = "freight-rates",
     navigation_group = AdminNavGroup::FreightAndBilling,
@@ -104,17 +107,16 @@ impl halogen::ResourceHooks for FreightRateResource {
 
     fn form(form: Form<FreightRate>) -> Form<FreightRate> {
         form.components((
-            Section::new("Thông tin bảng giá").columns(2).schema((
+            Section::new("Tuyến & khách hàng").columns(2).schema((
                 Select::relationship(FreightRate::customer_id, Customer::name)
                     .label("Khách hàng")
                     .required()
                     .searchable()
                     .preload(),
-                Select::new(FreightRate::cargo_type)
-                    .label("Loại hàng")
-                    .enum_options()
-                    .default(CargoType::Gcr)
-                    .required(),
+                TextInput::new(FreightRateInput::rate_type)
+                    .label("Loại giá")
+                    .default("Chuẩn")
+                    .max_length(255),
                 Select::relationship(FreightRate::origin_zone_id, Zone::name)
                     .label("Vùng đi")
                     .required()
@@ -125,42 +127,47 @@ impl halogen::ResourceHooks for FreightRateResource {
                     .required()
                     .searchable()
                     .preload(),
-                TextInput::new(FreightRateInput::rate_type)
-                    .label("Loại giá")
-                    .default("Chuẩn")
-                    .max_length(255),
+            )),
+            Section::new("Giá").columns(2).schema((
+                Select::new(FreightRate::cargo_type)
+                    .label("Loại hàng")
+                    .enum_options()
+                    .default(CargoType::Gcr)
+                    .required(),
                 Select::new(FreightRate::pricing_method)
                     .label("Cách tính giá")
                     .enum_options()
                     .default(PricingMethod::ByVehicle)
                     .required(),
+                Repeater::new(FreightRateInput::tiers)
+                    .label("Danh sách bậc giá")
+                    .add_action_label("Thêm bậc giá")
+                    .default_items(1)
+                    .column_span_full()
+                    .schema(|item: Form<FreightRateTierRow>| {
+                        item.columns(2).components((
+                            Select::new(FreightRateTierRow::vehicle_types)
+                                .label("Loại xe")
+                                .enum_options()
+                                .multiple()
+                                .column_span_full(),
+                            TextInput::new(FreightRateTierRow::tonnage).label("Số tấn").numeric(),
+                            TextInput::new(FreightRateTierRow::from_ton).label("Từ tấn").numeric(),
+                            TextInput::new(FreightRateTierRow::to_ton).label("Đến tấn").numeric(),
+                            TextInput::new(FreightRateTierRow::price)
+                                .label("Đơn giá (VNĐ)")
+                                .numeric()
+                                .min_value(0.0)
+                                .required(),
+                            TextInput::new(FreightRateTierRow::label)
+                                .label("Nhãn bậc giá")
+                                .max_length(255),
+                        ))
+                    }),
                 DatePicker::new(FreightRate::effective_from).label("Hiệu lực từ ngày"),
                 DatePicker::new(FreightRate::effective_to).label("Hiệu lực đến ngày"),
-                Textarea::new(FreightRate::notes).label("Ghi chú"),
+                Textarea::new(FreightRate::notes).label("Ghi chú").column_span_full(),
             )),
-            Section::new("Các bậc giá").schema((Repeater::new(FreightRateInput::tiers)
-                .label("Danh sách bậc giá")
-                .add_action_label("Thêm bậc giá")
-                .default_items(1)
-                .schema(|item: Form<FreightRateTierRow>| {
-                    item.columns(2).components((
-                        Select::new(FreightRateTierRow::vehicle_types)
-                            .label("Loại xe")
-                            .enum_options()
-                            .multiple(),
-                        TextInput::new(FreightRateTierRow::tonnage).label("Số tấn").numeric(),
-                        TextInput::new(FreightRateTierRow::from_ton).label("Từ tấn").numeric(),
-                        TextInput::new(FreightRateTierRow::to_ton).label("Đến tấn").numeric(),
-                        TextInput::new(FreightRateTierRow::price)
-                            .label("Đơn giá (VNĐ)")
-                            .numeric()
-                            .min_value(0.0)
-                            .required(),
-                        TextInput::new(FreightRateTierRow::label)
-                            .label("Nhãn bậc giá")
-                            .max_length(255),
-                    ))
-                }),)),
         ))
     }
 

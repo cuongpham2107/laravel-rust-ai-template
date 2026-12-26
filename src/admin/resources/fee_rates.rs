@@ -69,6 +69,9 @@ async fn label_zone(id: u64) -> laravel::Result<Option<String>> {
 #[halogen::resource(
     model = FeeRate,
     policy = FeeRatePolicy,
+    simple,
+    model_label = "Đơn giá phí khác",
+    plural_model_label = "Đơn giá phí khác",
     input = FeeRateInput,
     slug = "fee-rates",
     navigation_group = AdminNavGroup::FreightAndBilling,
@@ -140,11 +143,12 @@ impl halogen::ResourceHooks for FeeRateResource {
                     .numeric()
                     .default(0),
                 Toggle::new(FeeRate::is_active).label("Đang hoạt động").default(true),
-                Textarea::new(FeeRate::description).label("Mô tả"),
+                Textarea::new(FeeRate::description).label("Mô tả").column_span_full(),
             )),
             Section::new("Phạm vi địa điểm / vùng áp dụng").schema((Repeater::new(FeeRateInput::places)
                 .label("Nơi áp dụng")
                 .add_action_label("Thêm nơi áp dụng")
+                .column_span_full()
                 .schema(|item: Form<FeeRatePlaceRow>| {
                     item.columns(2).components((
                         Select::new(FeeRatePlaceRow::location_id)

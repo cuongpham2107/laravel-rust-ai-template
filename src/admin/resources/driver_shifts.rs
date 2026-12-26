@@ -7,7 +7,7 @@ use halogen::action::{
     ActionDefinition, ActionResult, Actions, EditAction, InputField, ResourceAction, ResourceUrlAction,
 };
 use halogen::entries::{Infolist, RepeatableEntry, TextEntry};
-use halogen::form::{DateTimePicker, Form, Select, TextInput};
+use halogen::form::{DateTimePicker, Form, Section, Select, TextInput};
 use halogen::table::{SelectFilter, Table, TextColumn};
 use halogen::{Color, Icon, Notification, Status};
 
@@ -214,6 +214,9 @@ impl halogen::Action<DriverShiftResource> for EndShiftAction {
 #[halogen::resource(
     model = DriverShift,
     policy = DriverShiftPolicy,
+    simple,
+    model_label = "Ca trực lái xe",
+    plural_model_label = "Ca trực lái xe",
     navigation_group = AdminNavGroup::Activities,
     navigation_icon = Icon::Clock,
     navigation_label = "Ca trực",
@@ -229,7 +232,7 @@ impl halogen::ResourceHooks for DriverShiftResource {
     }
 
     fn form(form: Form<DriverShift>) -> Form<DriverShift> {
-        form.components((
+        form.components((Section::new("Thông tin ca trực").columns(2).schema((
             Select::new(DriverShift::driver_id)
                 .label("Lái xe")
                 .search_results_with(super::helpers::search_drivers)
@@ -247,7 +250,7 @@ impl halogen::ResourceHooks for DriverShiftResource {
                 .label("Bắt đầu ca")
                 .required(),
             DateTimePicker::new(DriverShift::ended_at).label("Kết thúc ca"),
-        ))
+        )),))
     }
 
     fn table(table: Table<DriverShift>) -> Table<DriverShift> {

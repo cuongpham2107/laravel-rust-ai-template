@@ -1,5 +1,5 @@
 use halogen::action::{Actions, ResourceUrlAction};
-use halogen::form::{Form, FormData, TextInput, Textarea, Toggle};
+use halogen::form::{Form, FormData, Section, TextInput, Textarea, Toggle};
 use halogen::table::{IconColumn, SelectFilter, Table, TernaryFilter, TextColumn};
 use halogen::{Color, Icon, Notification, Status};
 use laravel::db::Builder;
@@ -11,6 +11,9 @@ use crate::models::{FeeType, FeeTypePolicy, User};
 #[halogen::resource(
     model = FeeType,
     policy = FeeTypePolicy,
+    simple,
+    model_label = "Danh mục phí",
+    plural_model_label = "Danh mục phí",
     slug = "fee-types",
     navigation_group = AdminNavGroup::FreightAndBilling,
     navigation_icon = Icon::List,
@@ -24,7 +27,7 @@ impl halogen::ResourceHooks for FeeTypeResource {
     }
 
     fn form(form: Form<FeeType>) -> Form<FeeType> {
-        form.components((
+        form.components((Section::new("Thông tin loại phí").columns(2).schema((
             TextInput::new(FeeType::code)
                 .label("Mã loại phí")
                 .required()
@@ -39,8 +42,8 @@ impl halogen::ResourceHooks for FeeTypeResource {
                 .numeric()
                 .default(0),
             Toggle::new(FeeType::is_active).label("Đang hoạt động").default(true),
-            Textarea::new(FeeType::description).label("Mô tả"),
-        ))
+            Textarea::new(FeeType::description).label("Mô tả").column_span_full(),
+        )),))
     }
 
     fn table(table: Table<FeeType>) -> Table<FeeType> {

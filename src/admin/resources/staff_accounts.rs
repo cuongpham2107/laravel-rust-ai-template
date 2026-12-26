@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use halogen::action::{ActionDefinition, ActionResult, Actions, DeleteAction, EditAction};
 use halogen::form::{
     Change, Check, CheckboxList, Form, FormData, Offer, Operation, Read, RelatedOption, RelatedOptions, RelatedValue,
-    Save, TextInput, Toggle,
+    Save, Section, TextInput, Toggle,
 };
 use halogen::table::{SelectFilter, Table, TextColumn, ToggleColumn};
 use halogen::{Color, Icon, Notification, Status};
@@ -293,6 +293,9 @@ impl halogen::Action<StaffAccountResource> for UnlockStaffAccount {
 #[halogen::resource(
     model = User,
     policy = UserPolicy,
+    simple,
+    model_label = "Nhân viên",
+    plural_model_label = "Tài khoản nhân viên",
     slug = "nhan-vien",
     navigation_group = AdminNavGroup::Configuration,
     navigation_icon = Icon::Users,
@@ -315,29 +318,32 @@ impl halogen::ResourceHooks for StaffAccountResource {
 
     fn form(form: Form<User>) -> Form<User> {
         form.components((
-            TextInput::new(User::name).label("Họ tên").required().max_length(255),
-            TextInput::new(User::email)
-                .label("Email")
-                .email()
-                .required()
-                .max_length(255)
-                .unique(),
-            TextInput::new(User::employee_code)
-                .label("Mã nhân viên")
-                .max_length(255)
-                .unique(),
-            TextInput::new(User::phone)
-                .label("Số điện thoại")
-                .max_length(255)
-                .dehydrate_state_with(normalize_phone_json)
-                .unique(),
-            TextInput::new(User::password)
-                .password()
-                .revealable()
-                .label("Mật khẩu")
-                .required_on(Operation::Create),
-            Toggle::new(User::is_active).label("Đang hoạt động").default(true),
-            CheckboxList::related("roles", StaffRoles).label("Vai trò").columns(2),
+            Section::new("Thông tin tài khoản").columns(2).schema((
+                TextInput::new(User::name).label("Họ tên").required().max_length(255),
+                TextInput::new(User::email)
+                    .label("Email")
+                    .email()
+                    .required()
+                    .max_length(255)
+                    .unique(),
+                TextInput::new(User::employee_code)
+                    .label("Mã nhân viên")
+                    .max_length(255)
+                    .unique(),
+                TextInput::new(User::phone)
+                    .label("Số điện thoại")
+                    .max_length(255)
+                    .dehydrate_state_with(normalize_phone_json)
+                    .unique(),
+                TextInput::new(User::password)
+                    .password()
+                    .revealable()
+                    .label("Mật khẩu")
+                    .required_on(Operation::Create),
+                Toggle::new(User::is_active).label("Đang hoạt động").default(true),
+            )),
+            Section::new("Phân quyền")
+                .schema((CheckboxList::related("roles", StaffRoles).label("Vai trò").columns(2),)),
         ))
     }
 
