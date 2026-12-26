@@ -1,0 +1,120 @@
+use laravel::db;
+use laravel::model::create;
+use laravel::str;
+
+use crate::models::{PersonalAccessToken, User};
+
+#[derive(Debug, Clone)]
+pub struct LoginCredentials {
+    pub identifier: String,
+    pub password: String,
+}
+
+/// Chuẩn hóa số điện thoại Việt Nam (`+84...` hoặc `84...` thành `0...`).
+#[must_use]
+pub fn normalize_phone(raw: &str) -> String {
+    let cleaned: String = raw
+        .trim()
+        .chars()
+        .filter(|ch| ch.is_ascii_digit() || *ch == '+')
+        .collect();
+
+    if let Some(rest) = cleaned.strip_prefix("+84") {
+        format!("0{rest}")
+    } else if let Some(rest) = cleaned.strip_prefix("84")
+        && cleaned.len() >= 10
+    {
+        format!("0{rest}")
+    } else {
+        cleaned
+    }
+}
+
+/// Tìm tài khoản đang hoạt động (`is_active = true`) theo email, số điện thoại (`84...` → `0...`)
+/// hoặc mã nhân viên không phân biệt hoa/thường.
+pub async fn resolve_active_user(identifier: &str) -> laravel::Result<Option<User>> {
+    let trimmed = identifier.trim();
+    if trimmed.is_empty() {
+        return Ok(None);
+    }
+
+    let phone = normalize_phone(trimmed);
+    let found: Vec<(i64,)> = db::query!(
+        "SELECT id
+         FROM users
+         WHERE is_active = true
+           AND (
+               lower(email) = lower({trimmed})
+               OR phone = {phone}
+               OR (employee_code IS NOT NULL AND lower(employee_code) = lower({trimmed}))
+           )
+         LIMIT 1"
+    )
+    .select_as()
+    .await?;
+
+    let Some((id,)) = found.into_iter().next() else {
+        return Ok(None);
+    };
+
+    User::find(u64::try_from(id)?).await
+}
+
+/// Cấp token API cá nhân cho `user`; trả về bản rõ một lần duy nhất và chỉ lưu mã băm SHA-256.
+pub async fn issue_api_token(user: &User, name: &str) -> laravel::Result<String> {
+    let raw_token = str::random(64);
+    let token_hash = PersonalAccessToken::hash_token(&raw_token);
+
+    create!(PersonalAccessToken {
+        user_id: user.id,
+        name,
+        token_hash,
+    })
+    .await?;
+
+    Ok(raw_token)
+}
+
+/// Xác thực token Bearer theo mã băm SHA-256 và kiểm tra hạn/trạng thái kích hoạt.
+pub async fn authenticate_api_token(raw_token: &str) -> laravel::Result<Option<User>> {
+    let token_hash = PersonalAccessToken::hash_token(raw_token);
+    let Some(token) = PersonalAccessToken::query()
+        .filter(PersonalAccessToken::token_hash.eq(&token_hash))
+        .first()
+        .await?
+    else {
+        return Ok(None);
+    };
+
+    if token.expires_at.is_some_and(|expires| expires <= laravel::now().into()) {
+        return Ok(None);
+    }
+
+    let Some(user) = User::find(token.user_id).await? else {
+        return Ok(None);
+    };
+
+    if !user.is_active {
+        return Ok(None);
+    }
+
+    Ok(Some(user))
+}
+
+/// Thu hồi token API; từ chối nếu token không thuộc về `actor`.
+pub async fn revoke_api_token(raw_token: &str, actor: &User) -> laravel::Result<()> {
+    let token_hash = PersonalAccessToken::hash_token(raw_token);
+    let Some(token) = PersonalAccessToken::query()
+        .filter(PersonalAccessToken::token_hash.eq(&token_hash))
+        .first()
+        .await?
+    else {
+        return Err(laravel::abort(404));
+    };
+
+    if token.user_id != actor.id {
+        return Err(laravel::abort_with(403, "Bạn không có quyền thu hồi token này."));
+    }
+
+    token.delete().await
+}

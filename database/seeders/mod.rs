@@ -1,17 +1,35 @@
+mod roles;
+
 use laravel::db::seeder;
 use laravel::model::create;
 
-use crate::models::User;
+use crate::actions::roles as role_actions;
+use crate::models::{Role, User};
+
+pub use roles::roles;
 
 #[seeder(default, without_events)]
 pub async fn database() -> laravel::Result<()> {
-    // User::factory().count(10).create().await?;
+    roles().await?;
 
-    create!(User::factory() {
-        name: "Test User",
-        email: "test@example.com",
-    })
-    .await?;
+    let admin = match User::query().filter(User::email.eq("admin@tms.local")).first().await? {
+        Some(existing) => existing,
+        None => {
+            create!(User::factory() {
+                name: "Quản trị viên",
+                email: "admin@tms.local",
+                employee_code: Some("NV001"),
+                phone: Some("0900000001"),
+                password: "Admin@123456",
+                is_active: true,
+            })
+            .await?
+        }
+    };
+
+    if let Some(super_role) = Role::query().filter(Role::name.eq("super_admin")).first().await? {
+        role_actions::sync_user_roles(admin.id, &[super_role.id]).await?;
+    }
 
     Ok(())
 }

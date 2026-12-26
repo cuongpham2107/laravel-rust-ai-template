@@ -10,11 +10,15 @@ publish = false
 name = "app"
 
 [dependencies]
+halogen = "0.7.0"
+halogen-react = "0.7.0"
+hex = "0.4"
 laravel-rust = { version = "0.5", features = ["database-postgres"] }
 mimalloc = "0.1"
 rust_xlsxwriter = "0.105"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha2 = "0.11"
 thiserror = "2"
 tokio = { version = "1", features = ["fs", "io-util", "macros"] }
 tracing = "0.1"

@@ -1,3 +1,4 @@
+use laravel::auth::policy;
 use laravel::model::{BelongsTo, Faker, HasMany, HasOne, IntoCreate, create, factory, model};
 use laravel::numeric::Decimal;
 use laravel::prelude::*;
@@ -103,6 +104,31 @@ impl Order {
             TripStatus::Delivered | TripStatus::Completed => OrderStatus::Completed,
             TripStatus::Cancelled => OrderStatus::Cancelled,
         }
+    }
+}
+
+pub struct OrderPolicy;
+
+#[policy]
+impl OrderPolicy {
+    pub async fn view_any(user: &User) -> laravel::Result<bool> {
+        user.has_permission("ViewAny:Order").await
+    }
+
+    pub async fn view(user: &User, _order: &Order) -> laravel::Result<bool> {
+        user.has_permission("View:Order").await
+    }
+
+    pub async fn create(user: &User) -> laravel::Result<bool> {
+        user.has_permission("Create:Order").await
+    }
+
+    pub async fn update(user: &User, _order: &Order) -> laravel::Result<bool> {
+        user.has_permission("Update:Order").await
+    }
+
+    pub async fn delete(user: &User, _order: &Order) -> laravel::Result<bool> {
+        user.has_permission("Delete:Order").await
     }
 }
 

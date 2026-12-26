@@ -1,3 +1,4 @@
+use laravel::auth::policy;
 use laravel::db::Condition;
 use laravel::model::{BelongsTo, Faker, HasMany, HasOne, IntoCreate, create, factory, model};
 use laravel::numeric::Decimal;
@@ -5,7 +6,9 @@ use laravel::prelude::*;
 use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
 
-use crate::models::{Document, Driver, Trip, VehicleKmCycle, VehicleMaintenanceJob, VehicleOwner, VehiclePosition};
+use crate::models::{
+    Document, Driver, Trip, User, VehicleKmCycle, VehicleMaintenanceJob, VehicleOwner, VehiclePosition,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Enum)]
 #[serde(rename_all = "snake_case")]
@@ -83,6 +86,31 @@ pub struct Vehicle {
 impl Vehicle {
     pub fn is_not_deleted() -> Condition {
         Self::deleted_at.is_null()
+    }
+}
+
+pub struct VehiclePolicy;
+
+#[policy]
+impl VehiclePolicy {
+    pub async fn view_any(user: &User) -> laravel::Result<bool> {
+        user.has_permission("ViewAny:Vehicle").await
+    }
+
+    pub async fn view(user: &User, _vehicle: &Vehicle) -> laravel::Result<bool> {
+        user.has_permission("View:Vehicle").await
+    }
+
+    pub async fn create(user: &User) -> laravel::Result<bool> {
+        user.has_permission("Create:Vehicle").await
+    }
+
+    pub async fn update(user: &User, _vehicle: &Vehicle) -> laravel::Result<bool> {
+        user.has_permission("Update:Vehicle").await
+    }
+
+    pub async fn delete(user: &User, _vehicle: &Vehicle) -> laravel::Result<bool> {
+        user.has_permission("Delete:Vehicle").await
     }
 }
 

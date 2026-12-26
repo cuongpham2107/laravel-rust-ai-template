@@ -1,10 +1,11 @@
+use laravel::auth::policy;
 use laravel::model::{BelongsTo, Faker, HasMany, IntoCreate, create, factory, model};
 use laravel::prelude::*;
 use laravel::time::Timestamp;
 use laravel::time::civil::Date;
 use serde::{Deserialize, Serialize};
 
-use crate::models::{CargoType, Customer, FreightRateTier, Zone};
+use crate::models::{CargoType, Customer, FreightRateTier, User, Zone};
 
 /// Tính cước theo số tấn của xe, hoặc theo khoảng cân nặng của từng phiếu giao hàng.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Enum)]
@@ -42,6 +43,31 @@ pub struct FreightRate {
     pub destination_zone: BelongsTo<Zone>,
     #[has_many]
     pub tiers: HasMany<FreightRateTier>,
+}
+
+pub struct FreightRatePolicy;
+
+#[policy]
+impl FreightRatePolicy {
+    pub async fn view_any(user: &User) -> laravel::Result<bool> {
+        user.has_permission("ViewAny:FreightRate").await
+    }
+
+    pub async fn view(user: &User, _rate: &FreightRate) -> laravel::Result<bool> {
+        user.has_permission("View:FreightRate").await
+    }
+
+    pub async fn create(user: &User) -> laravel::Result<bool> {
+        user.has_permission("Create:FreightRate").await
+    }
+
+    pub async fn update(user: &User, _rate: &FreightRate) -> laravel::Result<bool> {
+        user.has_permission("Update:FreightRate").await
+    }
+
+    pub async fn delete(user: &User, _rate: &FreightRate) -> laravel::Result<bool> {
+        user.has_permission("Delete:FreightRate").await
+    }
 }
 
 #[factory(FreightRate)]

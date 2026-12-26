@@ -1,10 +1,11 @@
+use laravel::auth::policy;
 use laravel::model::{BelongsTo, Faker, HasMany, IntoCreate, create, factory, model};
 use laravel::numeric::Decimal;
 use laravel::prelude::*;
 use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
 
-use crate::models::{Customer, FeeRatePlace, FeeType, Location, Zone};
+use crate::models::{Customer, FeeRatePlace, FeeType, Location, User, Zone};
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Enum)]
 #[serde(rename_all = "snake_case")]
@@ -61,6 +62,31 @@ pub struct FeeRate {
     pub destination_zone: BelongsTo<Option<Zone>>,
     #[has_many]
     pub places: HasMany<FeeRatePlace>,
+}
+
+pub struct FeeRatePolicy;
+
+#[policy]
+impl FeeRatePolicy {
+    pub async fn view_any(user: &User) -> laravel::Result<bool> {
+        user.has_permission("ViewAny:FeeRate").await
+    }
+
+    pub async fn view(user: &User, _rate: &FeeRate) -> laravel::Result<bool> {
+        user.has_permission("View:FeeRate").await
+    }
+
+    pub async fn create(user: &User) -> laravel::Result<bool> {
+        user.has_permission("Create:FeeRate").await
+    }
+
+    pub async fn update(user: &User, _rate: &FeeRate) -> laravel::Result<bool> {
+        user.has_permission("Update:FeeRate").await
+    }
+
+    pub async fn delete(user: &User, _rate: &FeeRate) -> laravel::Result<bool> {
+        user.has_permission("Delete:FeeRate").await
+    }
 }
 
 #[factory(FeeRate)]

@@ -1,8 +1,9 @@
+use laravel::auth::policy;
 use laravel::model::{BelongsTo, Faker, HasMany, IntoCreate, create, factory, model};
 use laravel::numeric::Decimal;
 use laravel::time::Timestamp;
 
-use crate::models::{CargoType, Customer, FreightRate, Trip, TripChargeFee, TripChargeNote, TripChargeWait};
+use crate::models::{CargoType, Customer, FreightRate, Trip, TripChargeFee, TripChargeNote, TripChargeWait, User};
 
 /// Cước tạm tính của chuyến, tính lại được cho đến khi chốt thành `TripSettlement`.
 #[model]
@@ -61,6 +62,31 @@ pub struct TripCharge {
     pub waits: HasMany<TripChargeWait>,
     #[has_many]
     pub fees: HasMany<TripChargeFee>,
+}
+
+pub struct TripChargePolicy;
+
+#[policy]
+impl TripChargePolicy {
+    pub async fn view_any(user: &User) -> laravel::Result<bool> {
+        user.has_permission("ViewAny:TripCharge").await
+    }
+
+    pub async fn view(user: &User, _charge: &TripCharge) -> laravel::Result<bool> {
+        user.has_permission("View:TripCharge").await
+    }
+
+    pub async fn create(user: &User) -> laravel::Result<bool> {
+        user.has_permission("Create:TripCharge").await
+    }
+
+    pub async fn update(user: &User, _charge: &TripCharge) -> laravel::Result<bool> {
+        user.has_permission("Update:TripCharge").await
+    }
+
+    pub async fn delete(user: &User, _charge: &TripCharge) -> laravel::Result<bool> {
+        user.has_permission("Delete:TripCharge").await
+    }
 }
 
 #[factory(TripCharge)]

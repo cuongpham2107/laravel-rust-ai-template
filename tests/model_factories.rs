@@ -2,12 +2,12 @@ use app::models::{
     Area, CargoType, CheckpointType, Customer, CustomerLocation, Document, DocumentType, Driver, DriverShift,
     FeeCalcMethod, FeeRate, FeeRatePlace, FeeType, FreightRate, FreightRateTier, GeoCheckStatus, GeofenceType,
     HandoverReason, KmReportStatus, LicenseClass, Location, LocationMatchMode, LocationType, MaintenanceJobType,
-    MaintenancePriority, MaintenanceStatus, Order, OrderType, OvertimeRegistration, OvertimeStatus, PositionSource,
-    PricingMethod, RouteStop, RouteTravelTime, SettlementItemKind, ShiftType, ShiftVehicle, StopKind, Trip, TripCharge,
-    TripChargeFee, TripChargeNote, TripChargeWait, TripCheckpoint, TripKind, TripKmReport, TripLeg, TripPhoto,
-    TripSettlement, TripSettlementItem, TripStatus, User, Vehicle, VehicleAvailability, VehicleGpsLog, VehicleKmCycle,
-    VehicleMaintenanceJob, VehicleOwner, VehicleOwnership, VehiclePosition, VehicleType, WaitingFeeRate,
-    WaitingFeeTier, WaitingMode, WaitingStops, WorkShift, Zone,
+    MaintenancePriority, MaintenanceStatus, Order, OrderType, OvertimeRegistration, OvertimeStatus, Permission,
+    PersonalAccessToken, PositionSource, PricingMethod, Role, RouteStop, RouteTravelTime, SettlementItemKind,
+    ShiftType, ShiftVehicle, StopKind, Trip, TripCharge, TripChargeFee, TripChargeNote, TripChargeWait, TripCheckpoint,
+    TripKind, TripKmReport, TripLeg, TripPhoto, TripSettlement, TripSettlementItem, TripStatus, User, Vehicle,
+    VehicleAvailability, VehicleGpsLog, VehicleKmCycle, VehicleMaintenanceJob, VehicleOwner, VehicleOwnership,
+    VehiclePosition, VehicleType, WaitingFeeRate, WaitingFeeTier, WaitingMode, WaitingStops, WorkShift, Zone,
 };
 use laravel::Application;
 use laravel::db;
@@ -65,6 +65,9 @@ async fn every_table_has_a_factory_and_loads_its_relationships(_app: Application
         Location { zone }
         Order { area, customer, creator, trip, stops }
         OvertimeRegistration { driver, confirmer }
+        Permission { }
+        PersonalAccessToken { user }
+        Role { }
         RouteStop { order, trip, location, checkpoints }
         RouteTravelTime { from_location, to_location }
         ShiftVehicle { shift, vehicle }
@@ -90,6 +93,12 @@ async fn every_table_has_a_factory_and_loads_its_relationships(_app: Application
         WaitingFeeTier { waiting_fee_rate }
         Zone { area, locations }
     }
+
+    let role = Role::factory().create().await?;
+    let permission = Permission::factory().create().await?;
+    let user = User::factory().create().await?;
+    app::actions::roles::sync_permissions(role.id, &[permission.id]).await?;
+    app::actions::roles::sync_user_roles(user.id, &[role.id]).await?;
 
     let tables: Vec<(String,)> =
         db::query!("SELECT table_name::text FROM information_schema.tables WHERE table_schema = 'public' ORDER BY 1")

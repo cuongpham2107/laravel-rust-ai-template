@@ -1,7 +1,8 @@
+use laravel::auth::policy;
 use laravel::model::{Faker, HasMany, IntoCreate, create, factory, model};
 use laravel::time::Timestamp;
 
-use crate::models::{OrderType, Zone};
+use crate::models::{OrderType, User, Zone};
 
 /// Khu vực (NBA, TN, BN…), chỉ để phân loại chuyến khi tạo đơn và thống kê.
 /// Không dùng để tính giá: giá tính theo `Zone`.
@@ -24,6 +25,31 @@ pub struct Area {
 
     #[has_many]
     pub zones: HasMany<Zone>,
+}
+
+pub struct AreaPolicy;
+
+#[policy]
+impl AreaPolicy {
+    pub async fn view_any(user: &User) -> laravel::Result<bool> {
+        user.has_permission("ViewAny:Area").await
+    }
+
+    pub async fn view(user: &User, _area: &Area) -> laravel::Result<bool> {
+        user.has_permission("View:Area").await
+    }
+
+    pub async fn create(user: &User) -> laravel::Result<bool> {
+        user.has_permission("Create:Area").await
+    }
+
+    pub async fn update(user: &User, _area: &Area) -> laravel::Result<bool> {
+        user.has_permission("Update:Area").await
+    }
+
+    pub async fn delete(user: &User, _area: &Area) -> laravel::Result<bool> {
+        user.has_permission("Delete:Area").await
+    }
 }
 
 #[factory(Area)]

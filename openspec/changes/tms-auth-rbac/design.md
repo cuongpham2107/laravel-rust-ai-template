@@ -9,7 +9,7 @@ Lý do làm xem ở [proposal.md](proposal.md). Các quy tắc nằm ở hai đ�
 **Goals:**
 
 - Cài đặt khung Panel Halogen chuẩn tại `/admin`, dùng session guard duy nhất trên `User` (đúng skill `auth-and-authorization`).
-- Lưu vai trò và quyền động trong PostgreSQL tương đương Spatie, nạp cache nhẹ trong request để 22 Policy chạy nhanh, không N+1.
+- Lưu vai trò và quyền động trong PostgreSQL tương đương Spatie, nạp cache nhẹ trong request để 22 Policy model + `AdminPolicy` (tổng 23 struct Policy) chạy nhanh, không N+1.
 - Có sẵn bảng `personal_access_tokens` (hash SHA-256) để `tms-api-driver` dùng lại cho xác thực Bearer token của app mobile.
 
 **Non-Goals:**
@@ -92,7 +92,7 @@ Khai báo Halogen Panel `/admin`, 7 nhóm menu tiếng Việt, trang `StaffAccou
 
 | Test cũ | Hành vi cũ | Hành vi mới | Quyết định |
 | --- | --- | --- | --- |
-| Gói `spatie/laravel-permission` + Filament Shield | Bảng Spatie PHP và Livewire | 4 bảng RBAC thuần PostgreSQL + 22 `#[policy]` Rust + Halogen React | Chốt 25/12/2026: dùng Halogen + RBAC động |
+| Gói `spatie/laravel-permission` + Filament Shield | Bảng Spatie PHP và Livewire | 4 bảng RBAC thuần PostgreSQL + 22 `#[policy]` model & `AdminPolicy` (tổng 23 struct Policy) Rust + Halogen React | Chốt 25/12/2026: dùng Halogen + RBAC động |
 
 ### Bỏ
 
@@ -103,10 +103,10 @@ Khai báo Halogen Panel `/admin`, 7 nhóm menu tiếng Việt, trang `StaffAccou
 ## Risks / Trade-offs
 
 - [Phiên bản crate `halogen` và `halogen-react` cần khớp chính xác `laravel-rust` 0.5.0] → Kiểm tra tương thích `cargo check` ngay ở việc 1.1 trước khi viết các resource.
-- [22 Policy gọi truy vấn quyền lặp lại trên 1 trang bảng nhiều dòng] → Nạp sẵn danh sách quyền của `User` một lần trong middleware request (request-scoped cache) để tránh N+1.
+- [22 Policy model + `AdminPolicy` (tổng 23 struct Policy) gọi truy vấn quyền lặp lại trên 1 trang bảng nhiều dòng] → Nạp sẵn danh sách quyền của `User` một lần trong middleware request (request-scoped cache) để tránh N+1.
 
 ## Migration Plan
 
 1. Cài `halogen`, `halogen-react` (Cargo) và `@halogenhq/core`, `@halogenhq/react` (npm).
 2. Chạy migration 5 bảng RBAC + token và seeder `RolePermissionMatrixSeeder`.
-3. Cài đặt 22 Policy, Panel `/admin`, `RoleResource` và `StaffAccounts`.
+3. Cài đặt 22 Policy model + `AdminPolicy` (tổng 23 struct Policy), Panel `/admin`, `RoleResource` và `StaffAccounts`.

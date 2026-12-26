@@ -1,7 +1,8 @@
+use laravel::auth::policy;
 use laravel::model::{Faker, HasMany, IntoCreate, create, factory, model};
 use laravel::time::Timestamp;
 
-use crate::models::FeeRate;
+use crate::models::{FeeRate, User};
 
 /// Danh mục loại phí khác: nâng hạ, bốc xếp, vé cao tốc… Đơn giá nằm ở `FeeRate`.
 #[model]
@@ -19,6 +20,31 @@ pub struct FeeType {
 
     #[has_many]
     pub rates: HasMany<FeeRate>,
+}
+
+pub struct FeeTypePolicy;
+
+#[policy]
+impl FeeTypePolicy {
+    pub async fn view_any(user: &User) -> laravel::Result<bool> {
+        user.has_permission("ViewAny:FeeType").await
+    }
+
+    pub async fn view(user: &User, _fee_type: &FeeType) -> laravel::Result<bool> {
+        user.has_permission("View:FeeType").await
+    }
+
+    pub async fn create(user: &User) -> laravel::Result<bool> {
+        user.has_permission("Create:FeeType").await
+    }
+
+    pub async fn update(user: &User, _fee_type: &FeeType) -> laravel::Result<bool> {
+        user.has_permission("Update:FeeType").await
+    }
+
+    pub async fn delete(user: &User, _fee_type: &FeeType) -> laravel::Result<bool> {
+        user.has_permission("Delete:FeeType").await
+    }
 }
 
 #[factory(FeeType)]
