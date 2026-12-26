@@ -1,14 +1,17 @@
-use laravel::http::middleware::Throttle;
+use laravel::http::middleware::{Throttle, ValidateSignature};
 use laravel::prelude::*;
 
 use crate::http::handlers::api;
-use crate::http::handlers::welcome;
+use crate::http::handlers::{tracking, welcome};
 use crate::http::middleware::validate_tracking_signature;
 
 pub fn routes(route: &mut Router) {
     route.get("/", welcome::show);
     route.get("/privacy-policy", api::downloads::privacy_policy);
     route.get("/trips/{trip}/photos/download", api::downloads::trip_photos_zip);
+    route
+        .get("/trips/{trip}/tracking", tracking::show)
+        .middleware(ValidateSignature);
     route
         .get("/exports/trip-excel/{export_id}", api::downloads::trip_excel_export)
         .middleware(validate_tracking_signature);

@@ -5,11 +5,18 @@
     "src": "resources/js/halogen-extensions.ts",
     "isEntry": true,
     "dynamicImports": [
+      "resources/js/pages/Admin/DispatchBoard.tsx",
       "resources/js/pages/Admin/TripStatistics.tsx"
     ]
   },
+  "resources/js/pages/Admin/DispatchBoard.tsx": {
+    "file": "DispatchBoard-BCP6e8pG.js",
+    "name": "DispatchBoard",
+    "src": "resources/js/pages/Admin/DispatchBoard.tsx",
+    "isDynamicEntry": true
+  },
   "resources/js/pages/Admin/TripStatistics.tsx": {
-    "file": "TripStatistics-it9mTDkF.js",
+    "file": "TripStatistics-BaB0P4an.js",
     "name": "TripStatistics",
     "src": "resources/js/pages/Admin/TripStatistics.tsx",
     "isDynamicEntry": true

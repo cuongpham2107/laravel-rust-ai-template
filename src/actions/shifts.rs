@@ -123,6 +123,16 @@ pub async fn open(input: OpenShift) -> laravel::Result<DriverShift> {
     }
 }
 
+/// Mở nhiều ca một lượt, mỗi ca theo đúng quy tắc của [`open`].
+pub async fn bulk_open(inputs: Vec<OpenShift>) -> laravel::Result<Vec<DriverShift>> {
+    let mut shifts = Vec::with_capacity(inputs.len());
+    for input in inputs {
+        shifts.push(open(input).await?);
+    }
+
+    Ok(shifts)
+}
+
 /// Trả xe đang giữ giữa ca ở `end_km` sau khi kiểm tra không còn chuyến chưa xong và km trong giới
 /// hạn `+600 km`.
 pub async fn leave_vehicle(shift_id: u64, driver_id: u64, end_km: Decimal) -> laravel::Result<ShiftVehicle> {

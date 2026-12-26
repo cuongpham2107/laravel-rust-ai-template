@@ -4,7 +4,6 @@ use halogen::custom::{CustomPage, PageHandler, PageHandlers};
 use halogen::i18n::Label;
 use halogen::schema::{Icon, Width};
 use halogen::{Admin, Panel, PanelPage};
-use halogen_react::React;
 use laravel::auth::{Access, Authenticated};
 use laravel::http::{Download, Query, Request, UploadedFile};
 use laravel::numeric::Decimal;
@@ -79,14 +78,10 @@ impl CustomPage for TripStatisticsReport {
     }
 }
 
-/// Đăng ký Custom Page `TripStatisticsReport`, asset module React và các route xuất/nhập Excel vào Panel `/admin`.
+/// Đăng ký Custom Page `TripStatisticsReport` và các route xuất/nhập Excel vào Panel `/admin`.
 pub fn register_billing_page(panel: Panel<User, Admin>) -> Panel<User, Admin> {
     panel
         .custom_page::<TripStatisticsReport>()
-        .asset_module(
-            halogen::AssetModule::new(React, "/halogen-extensions/extensions.js")
-                .pages([TripStatisticsReport::COMPONENT]),
-        )
         .authenticated_routes(|route| {
             route.get("/trip-statistics/export-statement", export_statement_get);
             route.post("/trip-statistics/export-statement", export_statement_post);

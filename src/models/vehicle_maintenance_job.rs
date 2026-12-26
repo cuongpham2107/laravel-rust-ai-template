@@ -9,22 +9,31 @@ use serde::{Deserialize, Serialize};
 
 use crate::models::{User, Vehicle};
 
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Enum)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Enum, halogen::HasLabel, halogen::HasOptions)]
 #[serde(rename_all = "snake_case")]
 pub enum MaintenanceJobType {
+    #[label("Bảo dưỡng định kỳ")]
     PeriodicMaintenance,
+    #[label("Sửa chữa")]
     Repair,
+    #[label("Kiểm tra")]
     Inspection,
+    #[label("Đăng kiểm")]
     Registration,
+    #[label("Bảo hiểm")]
     Insurance,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Enum)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Enum, halogen::HasLabel, halogen::HasOptions)]
 #[serde(rename_all = "snake_case")]
 pub enum MaintenancePriority {
+    #[label("Khẩn cấp")]
     Urgent,
+    #[label("Cao")]
     High,
+    #[label("Trung bình")]
     Medium,
+    #[label("Thấp")]
     Low,
 }
 

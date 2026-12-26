@@ -1,4 +1,5 @@
 use laravel::auth::policy;
+use laravel::db::{self, Builder, Condition};
 use laravel::model::{BelongsTo, Faker, HasMany, HasOne, IntoCreate, create, factory, model};
 use laravel::numeric::Decimal;
 use laravel::prelude::*;
@@ -20,14 +21,58 @@ pub enum OrderStatus {
     Cancelled,
 }
 
+impl OrderStatus {
+    #[must_use]
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Draft => "draft",
+            Self::Assigned => "assigned",
+            Self::Sent => "sent",
+            Self::InTransit => "in_transit",
+            Self::Handover => "handover",
+            Self::Completed => "completed",
+            Self::Cancelled => "cancelled",
+        }
+    }
+
+    #[must_use]
+    pub fn label_vi(self) -> &'static str {
+        match self {
+            Self::Draft => "Nháp",
+            Self::Assigned => "Đã gán",
+            Self::Sent => "Đã gửi",
+            Self::InTransit => "Đang vận chuyển",
+            Self::Handover => "Chờ đổi lái",
+            Self::Completed => "Hoàn thành",
+            Self::Cancelled => "Đã hủy",
+        }
+    }
+
+    #[must_use]
+    pub fn parse_key(raw: &str) -> Option<Self> {
+        match raw {
+            "draft" => Some(Self::Draft),
+            "assigned" => Some(Self::Assigned),
+            "sent" => Some(Self::Sent),
+            "in_transit" => Some(Self::InTransit),
+            "handover" => Some(Self::Handover),
+            "completed" => Some(Self::Completed),
+            "cancelled" => Some(Self::Cancelled),
+            _ => None,
+        }
+    }
+}
+
 /// `Hhhk` là đơn hàng hóa hàng không, `External` là đơn hàng ngoài.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Enum, halogen::HasLabel, halogen::HasOptions)]
 pub enum OrderType {
     #[label("HHHK")]
     #[serde(rename = "HHHK")]
+    #[label("HHHK")]
     Hhhk,
     #[label("Hàng ngoài")]
     #[serde(rename = "external")]
+    #[label("Hàng ngoài")]
     External,
 }
 
@@ -108,6 +153,41 @@ impl Order {
             TripStatus::Delivered | TripStatus::Completed => OrderStatus::Completed,
             TripStatus::Cancelled => OrderStatus::Cancelled,
         }
+    }
+
+    /// Lọc SQL khớp tuyệt đối với `Order::status()`; `delivered_at` được ưu tiên trước trạng thái chuyến.
+    pub fn apply_status_filter(query: Builder<Order>, status: OrderStatus) -> Builder<Order> {
+        let condition: Condition = match status {
+            OrderStatus::Draft => {
+                db::raw!("NOT EXISTS (SELECT 1 FROM trips WHERE trips.order_id = orders.id) AND orders.cancelled_at IS NULL")
+                    .into()
+            }
+            OrderStatus::Assigned => db::raw!(
+                "EXISTS (SELECT 1 FROM trips WHERE trips.order_id = orders.id AND trips.delivered_at IS NULL AND trips.status = 'pending' AND trips.sent_at IS NULL)"
+            )
+            .into(),
+            OrderStatus::Sent => db::raw!(
+                "EXISTS (SELECT 1 FROM trips WHERE trips.order_id = orders.id AND trips.delivered_at IS NULL AND ((trips.status = 'pending' AND trips.sent_at IS NOT NULL) OR trips.status = 'started'))"
+            )
+            .into(),
+            OrderStatus::InTransit => db::raw!(
+                "EXISTS (SELECT 1 FROM trips WHERE trips.order_id = orders.id AND trips.delivered_at IS NULL AND trips.status = 'delivering')"
+            )
+            .into(),
+            OrderStatus::Handover => db::raw!(
+                "EXISTS (SELECT 1 FROM trips WHERE trips.order_id = orders.id AND trips.delivered_at IS NULL AND trips.status = 'handover')"
+            )
+            .into(),
+            OrderStatus::Completed => db::raw!(
+                "EXISTS (SELECT 1 FROM trips WHERE trips.order_id = orders.id AND (trips.delivered_at IS NOT NULL OR trips.status IN ('delivered', 'completed')))"
+            )
+            .into(),
+            OrderStatus::Cancelled => db::raw!(
+                "(EXISTS (SELECT 1 FROM trips WHERE trips.order_id = orders.id AND trips.delivered_at IS NULL AND trips.status = 'cancelled')) OR (NOT EXISTS (SELECT 1 FROM trips WHERE trips.order_id = orders.id) AND orders.cancelled_at IS NOT NULL)"
+            )
+            .into(),
+        };
+        query.filter(condition)
     }
 }
 

@@ -15,5 +15,12 @@
             "@/*": ["./resources/js/*"]
         }
     },
-    "include": ["resources/js/**/*.ts", "resources/js/**/*.tsx", "tests/**/*.ts", "e2e.config.ts", "vite.config.ts"]
+    "include": [
+        "resources/js/**/*.ts",
+        "resources/js/**/*.tsx",
+        "tests/**/*.ts",
+        "e2e.config.ts",
+        "vite.config.ts",
+        "vite.extensions.config.ts"
+    ]
 }

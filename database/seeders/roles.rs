@@ -46,6 +46,12 @@ const RESOURCE_CATALOG: &[(&str, &str, &str)] = &[
 const EXTRA_PERMISSIONS: &[(&str, &str, &str, Level)] = &[
     ("View:Dashboard", "Tổng quan", "Xem bảng điều hành", Level::X),
     (
+        "View:VehicleDispatchBoard",
+        "Vận hành",
+        "Xem bảng điều phối vận hành",
+        Level::X,
+    ),
+    (
         "View:TripStatisticsReport",
         "Cước vận chuyển",
         "Xem bảng tổng hợp cước",

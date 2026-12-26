@@ -1,14 +1,14 @@
-import { Alert as e, AlertDescription as t, AlertTitle as n, Button as r, Card as i, CardContent as a, CardHeader as o, CardTitle as s, Dialog as c, DialogContent as l, DialogDescription as u, DialogFooter as ee, DialogHeader as d, DialogTitle as f, Input as p, Label as m, StatusBadge as h, Tabs as te, TabsContent as g, TabsList as ne, TabsTrigger as _, toast as v } from "@halogenhq/react";
-import { router as re } from "@inertiajs/react";
-import { useEffect as ie, useRef as ae, useState as y } from "react";
-import { Fragment as b, jsx as x, jsxs as S } from "react/jsx-runtime";
+import { router as e } from "@inertiajs/react";
+import { useEffect as t, useRef as n, useState as r } from "react";
+import { Fragment as i, jsx as a, jsxs as o } from "react/jsx-runtime";
+import { Alert as s, AlertDescription as c, AlertTitle as ee, Button as l, Card as u, CardContent as d, CardHeader as f, CardTitle as p, Dialog as m, DialogContent as h, DialogDescription as g, DialogFooter as _, DialogHeader as v, DialogTitle as te, Input as y, Label as b, StatusBadge as x, Tabs as ne, TabsContent as S, TabsList as re, TabsTrigger as C, toast as w } from "@halogenhq/react";
 // resources/js/pages/Admin/TripStatistics.tsx
-var C = "h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50";
-function w() {
+var T = "h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50";
+function E() {
 	let e = /(?:^|;\s*)XSRF-TOKEN=([^;]*)/.exec(document.cookie);
 	return e?.[1] ? decodeURIComponent(e[1]) : void 0;
 }
-async function T(e, t) {
+async function D(e, t) {
 	let n = await e.text(), r = `${t} (${e.status})`;
 	try {
 		let e = JSON.parse(n);
@@ -18,8 +18,8 @@ async function T(e, t) {
 	}
 	return r;
 }
-async function E(e, t) {
-	let n = w(), r = await fetch(e, {
+async function O(e, t) {
+	let n = E(), r = await fetch(e, {
 		method: "POST",
 		credentials: "same-origin",
 		headers: {
@@ -29,11 +29,11 @@ async function E(e, t) {
 		},
 		body: JSON.stringify(t)
 	});
-	if (!r.ok) throw Error(await T(r, "Yêu cầu thất bại"));
+	if (!r.ok) throw Error(await D(r, "Yêu cầu thất bại"));
 	return await r.json();
 }
-async function oe(e, t, n, r) {
-	let i = w(), a = await fetch(e, {
+async function ie(e, t, n, r) {
+	let i = E(), a = await fetch(e, {
 		method: "POST",
 		credentials: "same-origin",
 		headers: {
@@ -43,268 +43,268 @@ async function oe(e, t, n, r) {
 		},
 		body: JSON.stringify(t)
 	});
-	if (!a.ok) throw Error(await T(a, r));
+	if (!a.ok) throw Error(await D(a, r));
 	let o = await a.blob(), s = URL.createObjectURL(o), c = document.createElement("a");
 	c.href = s, c.download = n, document.body.appendChild(c), c.click(), c.remove(), URL.revokeObjectURL(s);
 }
-function D(e) {
+function k(e) {
 	if (e == null || e === "") return "0 đ";
 	let t = Number(e);
 	return Number.isFinite(t) ? `${new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 0 }).format(t)} đ` : String(e);
 }
-function se(e) {
-	return e === "settled" ? /* @__PURE__ */ x(h, {
+function ae(e) {
+	return e === "settled" ? /* @__PURE__ */ a(x, {
 		color: "success",
 		children: "Đã chốt"
-	}) : e === "voided" ? /* @__PURE__ */ x(h, {
+	}) : e === "voided" ? /* @__PURE__ */ a(x, {
 		color: "warning",
 		children: "Đã hủy chốt"
-	}) : /* @__PURE__ */ x(h, {
+	}) : /* @__PURE__ */ a(x, {
 		color: "gray",
 		children: "Chưa chốt"
 	});
 }
-function ce(e) {
+function oe(e) {
 	return e === "engine_on" ? "Nổ máy" : e === "engine_off" ? "Không nổ máy" : e === "normal" ? "Thông thường" : "Chưa chọn";
 }
-function O({ props: O }) {
-	let [k, le] = y(O.filters.preset), [ue, de] = y(O.filters.date_from ?? ""), [fe, pe] = y(O.filters.date_to ?? ""), [A, me] = y(O.filters.customer_id ? String(O.filters.customer_id) : ""), [j, he] = y(O.filters.area_id ? String(O.filters.area_id) : ""), [M, ge] = y(O.filters.order_type ?? ""), [_e, ve] = y(O.filters.settlement_status), [N, ye] = y(O.filters.search), [P, be] = y([]), [F, xe] = y(O.filters.customer_id ? String(O.filters.customer_id) : O.options.customers[0] ? String(O.options.customers[0].id) : ""), [I, Se] = y(O.options.templates[0]?.key ?? "ASGL"), [Ce, L] = y(null), [R, z] = y(!1), we = ae(null), [Te, B] = y(!1), [V, Ee] = y(null), [De, Oe] = y("waits"), [H, ke] = y(O.options.fee_types[0] ? String(O.options.fee_types[0].id) : ""), [U, Ae] = y(""), [W, je] = y("1"), [G, Me] = y(""), [Ne, Pe] = y(""), [Fe, Ie] = y(""), [Le, K] = y([]), [Re, ze] = y(""), [Be, Ve] = y(""), [He, Ue] = y(""), [We, Ge] = y(""), [Ke, qe] = y(""), [q, J] = y(null), [Je, Ye] = y(""), [Xe, Ze] = y(""), [Qe, $e] = y(""), [Y, X] = y(null), [et, tt] = y("");
-	ie(() => {
-		le(O.filters.preset), de(O.filters.date_from ?? ""), pe(O.filters.date_to ?? ""), me(O.filters.customer_id ? String(O.filters.customer_id) : ""), he(O.filters.area_id ? String(O.filters.area_id) : ""), ge(O.filters.order_type ?? ""), ve(O.filters.settlement_status), ye(O.filters.search);
-	}, [O.filters]);
+function A({ props: A }) {
+	let [j, se] = r(A.filters.preset), [M, ce] = r(A.filters.date_from ?? ""), [le, ue] = r(A.filters.date_to ?? ""), [de, fe] = r(A.filters.customer_id ? String(A.filters.customer_id) : ""), [pe, me] = r(A.filters.area_id ? String(A.filters.area_id) : ""), [N, he] = r(A.filters.order_type ?? ""), [ge, _e] = r(A.filters.settlement_status), [P, ve] = r(A.filters.search), [F, ye] = r([]), [I, be] = r(A.filters.customer_id ? String(A.filters.customer_id) : A.options.customers[0] ? String(A.options.customers[0].id) : ""), [L, xe] = r(A.options.templates[0]?.key ?? "ASGL"), [Se, R] = r(null), [z, B] = r(!1), Ce = n(null), [we, V] = r(!1), [H, Te] = r(null), [Ee, De] = r("waits"), [U, Oe] = r(A.options.fee_types[0] ? String(A.options.fee_types[0].id) : ""), [W, ke] = r(""), [G, Ae] = r("1"), [K, je] = r(""), [Me, Ne] = r(""), [Pe, Fe] = r(""), [Ie, q] = r([]), [Le, Re] = r(""), [ze, Be] = r(""), [Ve, He] = r(""), [Ue, We] = r(""), [Ge, Ke] = r(""), [J, Y] = r(null), [qe, Je] = r(""), [Ye, Xe] = r(""), [Ze, Qe] = r(""), [$e, X] = r(null), [et, tt] = r("");
+	t(() => {
+		se(A.filters.preset), ce(A.filters.date_from ?? ""), ue(A.filters.date_to ?? ""), fe(A.filters.customer_id ? String(A.filters.customer_id) : ""), me(A.filters.area_id ? String(A.filters.area_id) : ""), he(A.filters.order_type ?? ""), _e(A.filters.settlement_status), ve(A.filters.search);
+	}, [A.filters]);
 	function Z(e) {
-		Ee(e), K(e.notes.map((e) => ({
+		Te(e), q(e.notes.map((e) => ({
 			number: e.number ?? "",
 			actual_kg: e.actual_kg ?? "",
 			chargeable_kg: e.chargeable_kg ?? ""
-		}))), ze(e.charge?.base_price ?? ""), Ve(e.charge?.fuel_adjustment_percent ?? "0"), Ue(e.charge?.adjusted_price ?? ""), Ge(e.charge?.vat_percent ?? "0"), qe(e.charge?.note ?? ""), Ae(""), Pe(""), Me(""), Ie("");
+		}))), Re(e.charge?.base_price ?? ""), Be(e.charge?.fuel_adjustment_percent ?? "0"), He(e.charge?.adjusted_price ?? ""), We(e.charge?.vat_percent ?? "0"), Ke(e.charge?.note ?? ""), ke(""), Ne(""), je(""), Fe("");
 	}
 	function Q() {
-		re.reload({ only: ["props"] });
+		e.reload({ only: ["props"] });
 	}
-	function nt(e) {
-		e.preventDefault();
-		let t = {
-			preset: k,
-			settlement_status: _e
+	function nt(t) {
+		t.preventDefault();
+		let n = {
+			preset: j,
+			settlement_status: ge
 		};
-		k === "custom" && (ue && (t.date_from = ue), fe && (t.date_to = fe)), A && (t.customer_id = A), j && (t.area_id = j), M && (t.order_type = M), N.trim() && (t.search = N.trim()), re.get("/admin/trip-statistics", t, {
+		j === "custom" && (M && (n.date_from = M), le && (n.date_to = le)), de && (n.customer_id = de), pe && (n.area_id = pe), N && (n.order_type = N), P.trim() && (n.search = P.trim()), e.get("/admin/trip-statistics", n, {
 			preserveState: !0,
 			replace: !0
 		});
 	}
 	function rt(e) {
-		be(e ? O.rows.map((e) => e.trip_id) : []);
+		ye(e ? A.rows.map((e) => e.trip_id) : []);
 	}
 	function it(e, t) {
-		be((n) => t ? n.includes(e) ? n : [...n, e] : n.filter((t) => t !== e));
+		ye((n) => t ? n.includes(e) ? n : [...n, e] : n.filter((t) => t !== e));
 	}
 	async function at(e) {
-		z(!0), L(null);
+		B(!0), R(null);
 		try {
-			let t = await E(O.urls.trip_detail, { trip_id: e });
-			Z(t), Oe(t.waits.length > 0 ? "waits" : "fees"), B(!0);
+			let t = await O(A.urls.trip_detail, { trip_id: e });
+			Z(t), De(t.waits.length > 0 ? "waits" : "fees"), V(!0);
 		} catch (e) {
 			let t = e instanceof Error ? e.message : "Không tải được chi tiết cước.";
-			L(t), v({
+			R(t), w({
 				title: t,
 				status: "danger"
 			});
 		} finally {
-			z(!1);
+			B(!1);
 		}
 	}
 	async function ot(e, t) {
 		if (t) {
-			z(!0), L(null);
+			B(!0), R(null);
 			try {
-				Z(await E(O.urls.set_waiting_mode, {
+				Z(await O(A.urls.set_waiting_mode, {
 					trip_charge_wait_id: e,
 					waiting_mode: t
-				})), Q(), v({
+				})), Q(), w({
 					title: "Đã cập nhật kiểu chờ và tính lại phí chờ.",
 					status: "success"
 				});
 			} catch (e) {
 				let t = e instanceof Error ? e.message : "Không thể cập nhật kiểu chờ.";
-				L(t), v({
+				R(t), w({
 					title: t,
 					status: "danger"
 				});
 			} finally {
-				z(!1);
+				B(!1);
 			}
 		}
 	}
 	async function st(e) {
-		if (e.preventDefault(), V) {
-			z(!0), L(null);
+		if (e.preventDefault(), H) {
+			B(!0), R(null);
 			try {
-				Z(await E(O.urls.save_manual_fee, {
-					trip_id: V.row.trip_id,
+				Z(await O(A.urls.save_manual_fee, {
+					trip_id: H.row.trip_id,
 					fee_id: null,
-					fee_type_id: Number(H),
-					stop_id: U ? Number(U) : null,
-					quantity: W.trim() ? W.trim() : null,
-					unit_price: G.trim() ? G.trim() : null,
-					amount: Ne.trim() || "0",
-					note: Fe.trim() || null
-				})), Q(), v({
+					fee_type_id: Number(U),
+					stop_id: W ? Number(W) : null,
+					quantity: G.trim() ? G.trim() : null,
+					unit_price: K.trim() ? K.trim() : null,
+					amount: Me.trim() || "0",
+					note: Pe.trim() || null
+				})), Q(), w({
 					title: "Đã thêm phí nhập tay.",
 					status: "success"
 				});
 			} catch (e) {
 				let t = e instanceof Error ? e.message : "Không thể lưu phí nhập tay.";
-				L(t), v({
+				R(t), w({
 					title: t,
 					status: "danger"
 				});
 			} finally {
-				z(!1);
+				B(!1);
 			}
 		}
 	}
 	async function ct(e) {
-		if (V) {
-			z(!0), L(null);
+		if (H) {
+			B(!0), R(null);
 			try {
-				Z(await E(O.urls.delete_manual_fee, {
-					trip_id: V.row.trip_id,
+				Z(await O(A.urls.delete_manual_fee, {
+					trip_id: H.row.trip_id,
 					fee_id: e
-				})), Q(), v({
+				})), Q(), w({
 					title: "Đã xóa phí nhập tay.",
 					status: "success"
 				});
 			} catch (e) {
 				let t = e instanceof Error ? e.message : "Không thể xóa phí nhập tay.";
-				L(t), v({
+				R(t), w({
 					title: t,
 					status: "danger"
 				});
 			} finally {
-				z(!1);
+				B(!1);
 			}
 		}
 	}
 	async function lt(e) {
-		if (e.preventDefault(), V) {
-			z(!0), L(null);
+		if (e.preventDefault(), H) {
+			B(!0), R(null);
 			try {
-				Z(await E(O.urls.save_notes, {
-					trip_id: V.row.trip_id,
-					notes: Le.map((e) => ({
+				Z(await O(A.urls.save_notes, {
+					trip_id: H.row.trip_id,
+					notes: Ie.map((e) => ({
 						number: e.number.trim() || null,
 						actual_kg: e.actual_kg.trim() || null,
 						chargeable_kg: e.chargeable_kg.trim() || null
 					}))
-				})), Q(), v({
+				})), Q(), w({
 					title: "Đã lưu phiếu giao hàng.",
 					status: "success"
 				});
 			} catch (e) {
 				let t = e instanceof Error ? e.message : "Không thể lưu phiếu giao hàng.";
-				L(t), v({
+				R(t), w({
 					title: t,
 					status: "danger"
 				});
 			} finally {
-				z(!1);
+				B(!1);
 			}
 		}
 	}
 	async function ut(e) {
-		if (e.preventDefault(), V) {
-			z(!0), L(null);
+		if (e.preventDefault(), H) {
+			B(!0), R(null);
 			try {
-				Z(await E(O.urls.override_amounts, {
-					trip_id: V.row.trip_id,
-					base_price: Re.trim() || null,
-					fuel_adjustment_percent: Be.trim() || null,
-					adjusted_price: He.trim() || null,
-					vat_percent: We.trim() || null,
-					note: Ke.trim() || null
-				})), Q(), v({
+				Z(await O(A.urls.override_amounts, {
+					trip_id: H.row.trip_id,
+					base_price: Le.trim() || null,
+					fuel_adjustment_percent: ze.trim() || null,
+					adjusted_price: Ve.trim() || null,
+					vat_percent: Ue.trim() || null,
+					note: Ge.trim() || null
+				})), Q(), w({
 					title: "Đã lưu điều chỉnh cước tay.",
 					status: "success"
 				});
 			} catch (e) {
 				let t = e instanceof Error ? e.message : "Không thể sửa tay giá cước.";
-				L(t), v({
+				R(t), w({
 					title: t,
 					status: "danger"
 				});
 			} finally {
-				z(!1);
+				B(!1);
 			}
 		}
 	}
 	async function dt(e) {
-		z(!0), L(null);
+		B(!0), R(null);
 		try {
-			Z(await E(O.urls.recalculate, { trip_id: e })), Q(), v({
+			Z(await O(A.urls.recalculate, { trip_id: e })), Q(), w({
 				title: "Đã tính lại cước tạm tính.",
 				status: "success"
 			});
 		} catch (e) {
 			let t = e instanceof Error ? e.message : "Không thể tính lại cước.";
-			L(t), v({
+			R(t), w({
 				title: t,
 				status: "danger"
 			});
 		} finally {
-			z(!1);
+			B(!1);
 		}
 	}
 	async function ft(e) {
 		if (e.length !== 0) {
-			z(!0), L(null);
+			B(!0), R(null);
 			try {
-				let t = await E(O.urls.settle_batch, { trip_ids: e });
-				if (Q(), V && e.includes(V.row.trip_id) && Z(await E(O.urls.trip_detail, { trip_id: V.row.trip_id })), t.failures.length > 0) {
+				let t = await O(A.urls.settle_batch, { trip_ids: e });
+				if (Q(), H && e.includes(H.row.trip_id) && Z(await O(A.urls.trip_detail, { trip_id: H.row.trip_id })), t.failures.length > 0) {
 					let e = t.failures.map(([e, t]) => `#${e}: ${t}`).join("; ");
-					L(`Chốt thành công ${t.settled_ids.length} chuyến. Chuyến lỗi: ${e}`), v({
+					R(`Chốt thành công ${t.settled_ids.length} chuyến. Chuyến lỗi: ${e}`), w({
 						title: `Có ${t.failures.length} chuyến chưa đủ điều kiện chốt.`,
 						status: "warning"
 					});
-				} else v({
+				} else w({
 					title: `Đã chốt cước ${t.settled_ids.length} chuyến.`,
 					status: "success"
 				});
 			} catch (e) {
 				let t = e instanceof Error ? e.message : "Không thể chốt cước.";
-				L(t), v({
+				R(t), w({
 					title: t,
 					status: "danger"
 				});
 			} finally {
-				z(!1);
+				B(!1);
 			}
 		}
 	}
 	function pt(e) {
-		e.active_settlement_id && (J(e.active_settlement_id), Ye(e.invoice_symbol ?? ""), Ze(e.invoice_number ?? ""), $e(e.invoice_date ?? O.filters.date_to ?? "2026-12-25"));
+		e.active_settlement_id && (Y(e.active_settlement_id), Je(e.invoice_symbol ?? ""), Xe(e.invoice_number ?? ""), Qe(e.invoice_date ?? A.filters.date_to ?? "2026-12-25"));
 	}
 	async function mt(e) {
-		if (e.preventDefault(), q) {
-			z(!0), L(null);
+		if (e.preventDefault(), J) {
+			B(!0), R(null);
 			try {
-				await E(O.urls.attach_invoice, {
-					settlement_id: q,
-					invoice_symbol: Je.trim() || null,
-					invoice_number: Xe.trim(),
-					invoice_date: Qe
-				}), J(null), Q(), v({
+				await O(A.urls.attach_invoice, {
+					settlement_id: J,
+					invoice_symbol: qe.trim() || null,
+					invoice_number: Ye.trim(),
+					invoice_date: Ze
+				}), Y(null), Q(), w({
 					title: "Đã gắn thông tin hóa đơn.",
 					status: "success"
 				});
 			} catch (e) {
 				let t = e instanceof Error ? e.message : "Không thể gắn hóa đơn.";
-				L(t), v({
+				R(t), w({
 					title: t,
 					status: "danger"
 				});
 			} finally {
-				z(!1);
+				B(!1);
 			}
 		}
 	}
@@ -312,81 +312,81 @@ function O({ props: O }) {
 		e.active_settlement_id && (X(e.active_settlement_id), tt(""));
 	}
 	async function gt(e) {
-		if (e.preventDefault(), Y) {
-			z(!0), L(null);
+		if (e.preventDefault(), $e) {
+			B(!0), R(null);
 			try {
-				await E(O.urls.void_settlement, {
-					settlement_id: Y,
+				await O(A.urls.void_settlement, {
+					settlement_id: $e,
 					reason: et
-				}), X(null), Q(), v({
+				}), X(null), Q(), w({
 					title: "Đã hủy bản chốt cước.",
 					status: "success"
 				});
 			} catch (e) {
 				let t = e instanceof Error ? e.message : "Không thể hủy bản chốt.";
-				L(t), v({
+				R(t), w({
 					title: t,
 					status: "danger"
 				});
 			} finally {
-				z(!1);
+				B(!1);
 			}
 		}
 	}
 	async function _t() {
-		let e = F ? Number(F) : O.rows.find((e) => P.includes(e.trip_id))?.customer_id;
-		if (!e) L("Vui lòng chọn khách hàng để xuất bảng kê.");
-		else if (P.length === 0) L("Vui lòng chọn ít nhất một chuyến để xuất bảng kê.");
+		let e = I ? Number(I) : A.rows.find((e) => F.includes(e.trip_id))?.customer_id;
+		if (!e) R("Vui lòng chọn khách hàng để xuất bảng kê.");
+		else if (F.length === 0) R("Vui lòng chọn ít nhất một chuyến để xuất bảng kê.");
 		else {
-			z(!0), L(null);
+			B(!0), R(null);
 			try {
-				await oe(O.urls.export_statement, {
+				await ie(A.urls.export_statement, {
 					customer_id: e,
-					template: I,
-					trip_ids: P
-				}, `bang-ke-${I.toLowerCase()}.xlsx`, "Xuất bảng kê thất bại"), v({
+					template: L,
+					trip_ids: F
+				}, `bang-ke-${L.toLowerCase()}.xlsx`, "Xuất bảng kê thất bại"), w({
 					title: "Đã tải xuống file bảng kê .xlsx.",
 					status: "success"
 				});
 			} catch (e) {
 				let t = e instanceof Error ? e.message : "Không thể xuất bảng kê.";
-				L(t), v({
+				R(t), w({
 					title: t,
 					status: "danger"
 				});
 			} finally {
-				z(!1);
+				B(!1);
 			}
 		}
 	}
 	async function vt() {
-		if (P.length === 0) L("Vui lòng chọn ít nhất một chuyến để xuất tổng hợp.");
+		if (F.length === 0) R("Vui lòng chọn ít nhất một chuyến để xuất tổng hợp.");
 		else {
-			z(!0), L(null);
+			B(!0), R(null);
 			try {
-				await oe(O.urls.export_trips, { trip_ids: P }, "tong-hop-chuyen.xlsx", "Xuất tổng hợp chuyến thất bại"), v({
+				await ie(A.urls.export_trips, { trip_ids: F }, "tong-hop-chuyen.xlsx", "Xuất tổng hợp chuyến thất bại"), w({
 					title: "Đã tải xuống file tổng hợp chuyến .xlsx.",
 					status: "success"
 				});
 			} catch (e) {
 				let t = e instanceof Error ? e.message : "Không thể xuất tổng hợp chuyến.";
-				L(t), v({
+				R(t), w({
 					title: t,
 					status: "danger"
 				});
 			} finally {
-				z(!1);
+				B(!1);
 			}
 		}
 	}
 	async function yt(e) {
 		let t = e.target.files?.[0];
 		if (e.target.value = "", t) {
-			z(!0), L(null);
+			B(!0), R(null);
 			try {
-				let e = w(), n = new FormData();
+				let e = E(), n = new FormData();
 				n.append("file", t);
-				let r = await fetch(O.urls.import_completed_trips, {
+				let r = await fetch(A.urls.import_completed_trips, {
 					method: "POST",
 					credentials: "same-origin",
 					headers: {
@@ -395,152 +395,152 @@ function O({ props: O }) {
 					},
 					body: n
 				});
-				if (!r.ok) throw Error(await T(r, "Nhập chuyến hoàn thành thất bại"));
+				if (!r.ok) throw Error(await D(r, "Nhập chuyến hoàn thành thất bại"));
 				let i = await r.json();
 				if (i.errors.length > 0) {
 					let e = i.errors.slice(0, 10).map((e) => `Dòng ${e.row_number}: ${e.message}`).join("\n");
-					L(e), v({
+					R(e), w({
 						title: `Đã nhập ${i.succeeded} chuyến, ${i.errors.length} dòng lỗi.`,
 						status: "warning"
 					});
-				} else v({
+				} else w({
 					title: `Đã nhập ${i.succeeded} chuyến hoàn thành.`,
 					status: "success"
 				});
 				Q();
 			} catch (e) {
 				let t = e instanceof Error ? e.message : "Không thể nhập chuyến hoàn thành.";
-				L(t), v({
+				R(t), w({
 					title: t,
 					status: "danger"
 				});
 			} finally {
-				z(!1);
+				B(!1);
 			}
 		}
 	}
-	let $ = !V || V.row.is_settled || !O.permissions.can_edit, bt = O.rows.length > 0 && P.length === O.rows.length;
-	return /* @__PURE__ */ S("div", {
+	let $ = !H || H.row.is_settled || !A.permissions.can_edit, bt = A.rows.length > 0 && F.length === A.rows.length;
+	return /* @__PURE__ */ o("div", {
 		className: "space-y-6",
 		children: [
-			Ce && /* @__PURE__ */ S(e, {
+			Se && /* @__PURE__ */ o(s, {
 				variant: "destructive",
-				children: [/* @__PURE__ */ x(n, { children: "Thông báo nghiệp vụ" }), /* @__PURE__ */ x(t, { children: Ce })]
+				children: [/* @__PURE__ */ a(ee, { children: "Thông báo nghiệp vụ" }), /* @__PURE__ */ a(c, { children: Se })]
 			}),
-			/* @__PURE__ */ S("div", {
+			/* @__PURE__ */ o("div", {
 				className: "grid gap-4 sm:grid-cols-2 lg:grid-cols-4",
 				children: [
-					/* @__PURE__ */ S(i, { children: [/* @__PURE__ */ x(o, {
+					/* @__PURE__ */ o(u, { children: [/* @__PURE__ */ a(f, {
 						className: "pb-2",
-						children: /* @__PURE__ */ x(s, {
+						children: /* @__PURE__ */ a(p, {
 							className: "text-sm font-medium text-muted-foreground",
 							children: "Tổng số chuyến"
 						})
-					}), /* @__PURE__ */ x(a, { children: /* @__PURE__ */ x("div", {
+					}), /* @__PURE__ */ a(d, { children: /* @__PURE__ */ a("div", {
 						className: "text-2xl font-bold",
-						children: O.summary.total_trips
+						children: A.summary.total_trips
 					}) })] }),
-					/* @__PURE__ */ S(i, { children: [/* @__PURE__ */ x(o, {
+					/* @__PURE__ */ o(u, { children: [/* @__PURE__ */ a(f, {
 						className: "pb-2",
-						children: /* @__PURE__ */ x(s, {
+						children: /* @__PURE__ */ a(p, {
 							className: "text-sm font-medium text-muted-foreground",
 							children: "Chưa chốt"
 						})
-					}), /* @__PURE__ */ x(a, { children: /* @__PURE__ */ x("div", {
+					}), /* @__PURE__ */ a(d, { children: /* @__PURE__ */ a("div", {
 						className: "text-2xl font-bold",
-						children: O.summary.unsettled_count
+						children: A.summary.unsettled_count
 					}) })] }),
-					/* @__PURE__ */ S(i, { children: [/* @__PURE__ */ x(o, {
+					/* @__PURE__ */ o(u, { children: [/* @__PURE__ */ a(f, {
 						className: "pb-2",
-						children: /* @__PURE__ */ x(s, {
+						children: /* @__PURE__ */ a(p, {
 							className: "text-sm font-medium text-muted-foreground",
 							children: "Đã chốt"
 						})
-					}), /* @__PURE__ */ x(a, { children: /* @__PURE__ */ x("div", {
+					}), /* @__PURE__ */ a(d, { children: /* @__PURE__ */ a("div", {
 						className: "text-2xl font-bold",
-						children: O.summary.settled_count
+						children: A.summary.settled_count
 					}) })] }),
-					/* @__PURE__ */ S(i, { children: [/* @__PURE__ */ x(o, {
+					/* @__PURE__ */ o(u, { children: [/* @__PURE__ */ a(f, {
 						className: "pb-2",
-						children: /* @__PURE__ */ x(s, {
+						children: /* @__PURE__ */ a(p, {
 							className: "text-sm font-medium text-muted-foreground",
 							children: "Tổng tiền"
 						})
-					}), /* @__PURE__ */ x(a, { children: /* @__PURE__ */ x("div", {
+					}), /* @__PURE__ */ a(d, { children: /* @__PURE__ */ a("div", {
 						className: "text-2xl font-bold",
-						children: D(O.summary.total_amount)
+						children: k(A.summary.total_amount)
 					}) })] })
 				]
 			}),
-			/* @__PURE__ */ S(i, { children: [/* @__PURE__ */ x(o, { children: /* @__PURE__ */ x(s, {
+			/* @__PURE__ */ o(u, { children: [/* @__PURE__ */ a(f, { children: /* @__PURE__ */ a(p, {
 				className: "text-base",
 				children: "Bộ lọc & Thao tác kế toán"
-			}) }), /* @__PURE__ */ S(a, {
+			}) }), /* @__PURE__ */ o(d, {
 				className: "space-y-4",
-				children: [/* @__PURE__ */ S("form", {
+				children: [/* @__PURE__ */ o("form", {
 					onSubmit: nt,
 					className: "grid gap-3 md:grid-cols-4 lg:grid-cols-7",
 					children: [
-						/* @__PURE__ */ S("div", { children: [/* @__PURE__ */ x(m, {
+						/* @__PURE__ */ o("div", { children: [/* @__PURE__ */ a(b, {
 							htmlFor: "filter-preset",
 							children: "Khoảng thời gian"
-						}), /* @__PURE__ */ S("select", {
+						}), /* @__PURE__ */ o("select", {
 							id: "filter-preset",
-							className: C,
-							value: k,
-							onChange: (e) => le(e.target.value),
+							className: T,
+							value: j,
+							onChange: (e) => se(e.target.value),
 							children: [
-								/* @__PURE__ */ x("option", {
+								/* @__PURE__ */ a("option", {
 									value: "this_month",
 									children: "Tháng này"
 								}),
-								/* @__PURE__ */ x("option", {
+								/* @__PURE__ */ a("option", {
 									value: "today",
 									children: "Hôm nay"
 								}),
-								/* @__PURE__ */ x("option", {
+								/* @__PURE__ */ a("option", {
 									value: "last_month",
 									children: "Tháng trước"
 								}),
-								/* @__PURE__ */ x("option", {
+								/* @__PURE__ */ a("option", {
 									value: "all",
 									children: "Tất cả"
 								}),
-								/* @__PURE__ */ x("option", {
+								/* @__PURE__ */ a("option", {
 									value: "custom",
 									children: "Tùy chọn"
 								})
 							]
 						})] }),
-						k === "custom" && /* @__PURE__ */ S(b, { children: [/* @__PURE__ */ S("div", { children: [/* @__PURE__ */ x(m, {
+						j === "custom" && /* @__PURE__ */ o(i, { children: [/* @__PURE__ */ o("div", { children: [/* @__PURE__ */ a(b, {
 							htmlFor: "filter-date-from",
 							children: "Từ ngày"
-						}), /* @__PURE__ */ x(p, {
+						}), /* @__PURE__ */ a(y, {
 							id: "filter-date-from",
 							type: "date",
-							value: ue,
-							onChange: (e) => de(e.target.value)
-						})] }), /* @__PURE__ */ S("div", { children: [/* @__PURE__ */ x(m, {
+							value: M,
+							onChange: (e) => ce(e.target.value)
+						})] }), /* @__PURE__ */ o("div", { children: [/* @__PURE__ */ a(b, {
 							htmlFor: "filter-date-to",
 							children: "Đến ngày"
-						}), /* @__PURE__ */ x(p, {
+						}), /* @__PURE__ */ a(y, {
 							id: "filter-date-to",
 							type: "date",
-							value: fe,
-							onChange: (e) => pe(e.target.value)
+							value: le,
+							onChange: (e) => ue(e.target.value)
 						})] })] }),
-						/* @__PURE__ */ S("div", { children: [/* @__PURE__ */ x(m, {
+						/* @__PURE__ */ o("div", { children: [/* @__PURE__ */ a(b, {
 							htmlFor: "filter-customer",
 							children: "Khách hàng"
-						}), /* @__PURE__ */ S("select", {
+						}), /* @__PURE__ */ o("select", {
 							id: "filter-customer",
-							className: C,
-							value: A,
-							onChange: (e) => me(e.target.value),
-							children: [/* @__PURE__ */ x("option", {
+							className: T,
+							value: de,
+							onChange: (e) => fe(e.target.value),
+							children: [/* @__PURE__ */ a("option", {
 								value: "",
 								children: "Tất cả khách hàng"
-							}), O.options.customers.map((e) => /* @__PURE__ */ S("option", {
+							}), A.options.customers.map((e) => /* @__PURE__ */ o("option", {
 								value: String(e.id),
 								children: [
 									e.code,
@@ -549,117 +549,117 @@ function O({ props: O }) {
 								]
 							}, e.id))]
 						})] }),
-						/* @__PURE__ */ S("div", { children: [/* @__PURE__ */ x(m, {
+						/* @__PURE__ */ o("div", { children: [/* @__PURE__ */ a(b, {
 							htmlFor: "filter-area",
 							children: "Khu vực"
-						}), /* @__PURE__ */ S("select", {
+						}), /* @__PURE__ */ o("select", {
 							id: "filter-area",
-							className: C,
-							value: j,
-							onChange: (e) => he(e.target.value),
-							children: [/* @__PURE__ */ x("option", {
+							className: T,
+							value: pe,
+							onChange: (e) => me(e.target.value),
+							children: [/* @__PURE__ */ a("option", {
 								value: "",
 								children: "Tất cả khu vực"
-							}), O.options.areas.map((e) => /* @__PURE__ */ x("option", {
+							}), A.options.areas.map((e) => /* @__PURE__ */ a("option", {
 								value: String(e.id),
 								children: e.name
 							}, e.id))]
 						})] }),
-						/* @__PURE__ */ S("div", { children: [/* @__PURE__ */ x(m, {
+						/* @__PURE__ */ o("div", { children: [/* @__PURE__ */ a(b, {
 							htmlFor: "filter-order-type",
 							children: "Loại đơn"
-						}), /* @__PURE__ */ S("select", {
+						}), /* @__PURE__ */ o("select", {
 							id: "filter-order-type",
-							className: C,
-							value: M,
-							onChange: (e) => ge(e.target.value),
+							className: T,
+							value: N,
+							onChange: (e) => he(e.target.value),
 							children: [
-								/* @__PURE__ */ x("option", {
+								/* @__PURE__ */ a("option", {
 									value: "",
 									children: "Tất cả loại đơn"
 								}),
-								/* @__PURE__ */ x("option", {
+								/* @__PURE__ */ a("option", {
 									value: "HHHK",
 									children: "HHHK"
 								}),
-								/* @__PURE__ */ x("option", {
+								/* @__PURE__ */ a("option", {
 									value: "external",
 									children: "Hàng ngoài"
 								})
 							]
 						})] }),
-						/* @__PURE__ */ S("div", { children: [/* @__PURE__ */ x(m, {
+						/* @__PURE__ */ o("div", { children: [/* @__PURE__ */ a(b, {
 							htmlFor: "filter-settlement-status",
 							children: "Trạng thái chốt"
-						}), /* @__PURE__ */ S("select", {
+						}), /* @__PURE__ */ o("select", {
 							id: "filter-settlement-status",
-							className: C,
-							value: _e,
-							onChange: (e) => ve(e.target.value),
+							className: T,
+							value: ge,
+							onChange: (e) => _e(e.target.value),
 							children: [
-								/* @__PURE__ */ x("option", {
+								/* @__PURE__ */ a("option", {
 									value: "all",
 									children: "Tất cả"
 								}),
-								/* @__PURE__ */ x("option", {
+								/* @__PURE__ */ a("option", {
 									value: "unsettled",
 									children: "Chưa chốt"
 								}),
-								/* @__PURE__ */ x("option", {
+								/* @__PURE__ */ a("option", {
 									value: "settled",
 									children: "Đã chốt"
 								}),
-								/* @__PURE__ */ x("option", {
+								/* @__PURE__ */ a("option", {
 									value: "voided",
 									children: "Đã hủy chốt"
 								})
 							]
 						})] }),
-						/* @__PURE__ */ S("div", { children: [/* @__PURE__ */ x(m, {
+						/* @__PURE__ */ o("div", { children: [/* @__PURE__ */ a(b, {
 							htmlFor: "filter-search",
 							children: "Tìm kiếm"
-						}), /* @__PURE__ */ x(p, {
+						}), /* @__PURE__ */ a(y, {
 							id: "filter-search",
 							placeholder: "Mã đơn, biển số, khách hàng...",
-							value: N,
-							onChange: (e) => ye(e.target.value)
+							value: P,
+							onChange: (e) => ve(e.target.value)
 						})] }),
-						/* @__PURE__ */ x("div", {
+						/* @__PURE__ */ a("div", {
 							className: "flex items-end",
-							children: /* @__PURE__ */ x(r, {
+							children: /* @__PURE__ */ a(l, {
 								type: "submit",
-								disabled: R,
+								disabled: z,
 								children: "Lọc"
 							})
 						})
 					]
-				}), /* @__PURE__ */ S("div", {
+				}), /* @__PURE__ */ o("div", {
 					className: "flex flex-wrap items-end gap-3 border-t pt-4",
 					children: [
-						O.permissions.can_settle && /* @__PURE__ */ S(r, {
+						A.permissions.can_settle && /* @__PURE__ */ o(l, {
 							type: "button",
-							disabled: R || P.length === 0,
-							onClick: () => void ft(P),
+							disabled: z || F.length === 0,
+							onClick: () => void ft(F),
 							children: [
 								"Chốt cước đã chọn (",
-								P.length,
+								F.length,
 								")"
 							]
 						}),
-						/* @__PURE__ */ S("div", {
+						/* @__PURE__ */ o("div", {
 							className: "w-56",
-							children: [/* @__PURE__ */ x(m, {
+							children: [/* @__PURE__ */ a(b, {
 								htmlFor: "export-customer",
 								children: "Khách hàng xuất bảng kê"
-							}), /* @__PURE__ */ S("select", {
+							}), /* @__PURE__ */ o("select", {
 								id: "export-customer",
-								className: C,
-								value: F,
-								onChange: (e) => xe(e.target.value),
-								children: [/* @__PURE__ */ x("option", {
+								className: T,
+								value: I,
+								onChange: (e) => be(e.target.value),
+								children: [/* @__PURE__ */ a("option", {
 									value: "",
 									children: "Chọn khách hàng"
-								}), O.options.customers.map((e) => /* @__PURE__ */ S("option", {
+								}), A.options.customers.map((e) => /* @__PURE__ */ o("option", {
 									value: String(e.id),
 									children: [
 										e.code,
@@ -669,229 +669,229 @@ function O({ props: O }) {
 								}, e.id))]
 							})]
 						}),
-						/* @__PURE__ */ S("div", {
+						/* @__PURE__ */ o("div", {
 							className: "w-48",
-							children: [/* @__PURE__ */ x(m, {
+							children: [/* @__PURE__ */ a(b, {
 								htmlFor: "export-template",
 								children: "Mẫu bảng kê"
-							}), /* @__PURE__ */ x("select", {
+							}), /* @__PURE__ */ a("select", {
 								id: "export-template",
-								className: C,
-								value: I,
-								onChange: (e) => Se(e.target.value),
-								children: O.options.templates.map((e) => /* @__PURE__ */ x("option", {
+								className: T,
+								value: L,
+								onChange: (e) => xe(e.target.value),
+								children: A.options.templates.map((e) => /* @__PURE__ */ a("option", {
 									value: e.key,
 									children: e.label
 								}, e.key))
 							})]
 						}),
-						/* @__PURE__ */ x(r, {
+						/* @__PURE__ */ a(l, {
 							type: "button",
 							variant: "outline",
-							disabled: R || P.length === 0,
+							disabled: z || F.length === 0,
 							onClick: () => void _t(),
 							children: "Xuất bảng kê (.xlsx)"
 						}),
-						/* @__PURE__ */ x(r, {
+						/* @__PURE__ */ a(l, {
 							type: "button",
 							variant: "outline",
-							disabled: R || P.length === 0,
+							disabled: z || F.length === 0,
 							onClick: () => void vt(),
 							children: "Xuất tổng hợp chuyến (.xlsx)"
 						}),
-						O.permissions.can_edit && /* @__PURE__ */ S(b, { children: [/* @__PURE__ */ x("input", {
-							ref: we,
+						A.permissions.can_edit && /* @__PURE__ */ o(i, { children: [/* @__PURE__ */ a("input", {
+							ref: Ce,
 							type: "file",
 							accept: ".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
 							className: "hidden",
 							"aria-label": "Tệp Excel chuyến hoàn thành",
 							onChange: (e) => void yt(e)
-						}), /* @__PURE__ */ x(r, {
+						}), /* @__PURE__ */ a(l, {
 							type: "button",
 							variant: "outline",
-							disabled: R,
-							onClick: () => we.current?.click(),
+							disabled: z,
+							onClick: () => Ce.current?.click(),
 							children: "Nhập chuyến hoàn thành"
 						})] })
 					]
 				})]
 			})] }),
-			/* @__PURE__ */ x(i, { children: /* @__PURE__ */ x(a, {
+			/* @__PURE__ */ a(u, { children: /* @__PURE__ */ a(d, {
 				className: "p-0",
-				children: /* @__PURE__ */ x("div", {
+				children: /* @__PURE__ */ a("div", {
 					className: "overflow-x-auto",
-					children: /* @__PURE__ */ S("table", {
+					children: /* @__PURE__ */ o("table", {
 						className: "w-full border-collapse text-sm",
-						children: [/* @__PURE__ */ x("thead", { children: /* @__PURE__ */ S("tr", {
+						children: [/* @__PURE__ */ a("thead", { children: /* @__PURE__ */ o("tr", {
 							className: "border-b bg-muted/40 text-left",
 							children: [
-								/* @__PURE__ */ x("th", {
+								/* @__PURE__ */ a("th", {
 									className: "sticky left-0 z-20 bg-muted/40 px-3 py-2.5",
-									children: /* @__PURE__ */ x("input", {
+									children: /* @__PURE__ */ a("input", {
 										type: "checkbox",
 										"aria-label": "Chọn tất cả chuyến",
 										checked: bt,
 										onChange: (e) => rt(e.target.checked)
 									})
 								}),
-								/* @__PURE__ */ x("th", {
+								/* @__PURE__ */ a("th", {
 									className: "sticky left-9 z-20 bg-muted/40 px-3 py-2.5 font-medium",
 									children: "Mã đơn / Chuyến"
 								}),
-								/* @__PURE__ */ x("th", {
+								/* @__PURE__ */ a("th", {
 									className: "px-3 py-2.5 font-medium",
 									children: "Ngày chạy"
 								}),
-								/* @__PURE__ */ x("th", {
+								/* @__PURE__ */ a("th", {
 									className: "px-3 py-2.5 font-medium",
 									children: "Biển số"
 								}),
-								/* @__PURE__ */ x("th", {
+								/* @__PURE__ */ a("th", {
 									className: "px-3 py-2.5 font-medium",
 									children: "Khách hàng"
 								}),
-								/* @__PURE__ */ x("th", {
+								/* @__PURE__ */ a("th", {
 									className: "px-3 py-2.5 font-medium",
 									children: "Khu vực"
 								}),
-								/* @__PURE__ */ x("th", {
+								/* @__PURE__ */ a("th", {
 									className: "px-3 py-2.5 text-right font-medium",
 									children: "Cước gốc"
 								}),
-								/* @__PURE__ */ x("th", {
+								/* @__PURE__ */ a("th", {
 									className: "px-3 py-2.5 text-right font-medium",
 									children: "Sau NL"
 								}),
-								/* @__PURE__ */ x("th", {
+								/* @__PURE__ */ a("th", {
 									className: "px-3 py-2.5 text-right font-medium",
 									children: "Phí chờ"
 								}),
-								/* @__PURE__ */ x("th", {
+								/* @__PURE__ */ a("th", {
 									className: "px-3 py-2.5 text-right font-medium",
 									children: "Phí khác"
 								}),
-								/* @__PURE__ */ x("th", {
+								/* @__PURE__ */ a("th", {
 									className: "px-3 py-2.5 text-right font-medium",
 									children: "VAT"
 								}),
-								/* @__PURE__ */ x("th", {
+								/* @__PURE__ */ a("th", {
 									className: "px-3 py-2.5 text-right font-medium",
 									children: "Tổng cộng"
 								}),
-								/* @__PURE__ */ x("th", {
+								/* @__PURE__ */ a("th", {
 									className: "px-3 py-2.5 font-medium",
 									children: "Trạng thái chốt"
 								}),
-								/* @__PURE__ */ x("th", {
+								/* @__PURE__ */ a("th", {
 									className: "px-3 py-2.5 font-medium",
 									children: "Hóa đơn"
 								}),
-								/* @__PURE__ */ x("th", {
+								/* @__PURE__ */ a("th", {
 									className: "px-3 py-2.5 text-right font-medium",
 									children: "Thao tác"
 								})
 							]
-						}) }), /* @__PURE__ */ x("tbody", { children: O.rows.length === 0 ? /* @__PURE__ */ x("tr", { children: /* @__PURE__ */ x("td", {
+						}) }), /* @__PURE__ */ a("tbody", { children: A.rows.length === 0 ? /* @__PURE__ */ a("tr", { children: /* @__PURE__ */ a("td", {
 							colSpan: 15,
 							className: "px-4 py-8 text-center text-muted-foreground",
 							children: "Không có chuyến nào khớp bộ lọc hiện tại."
-						}) }) : O.rows.map((e) => /* @__PURE__ */ S("tr", {
+						}) }) : A.rows.map((e) => /* @__PURE__ */ o("tr", {
 							className: "border-b hover:bg-muted/20",
 							children: [
-								/* @__PURE__ */ x("td", {
+								/* @__PURE__ */ a("td", {
 									className: "sticky left-0 z-10 bg-card px-3 py-2",
-									children: /* @__PURE__ */ x("input", {
+									children: /* @__PURE__ */ a("input", {
 										type: "checkbox",
 										"aria-label": `Chọn chuyến ${e.order_code ?? e.trip_code}`,
-										checked: P.includes(e.trip_id),
+										checked: F.includes(e.trip_id),
 										onChange: (t) => it(e.trip_id, t.target.checked)
 									})
 								}),
-								/* @__PURE__ */ S("td", {
+								/* @__PURE__ */ o("td", {
 									className: "sticky left-9 z-10 bg-card px-3 py-2 font-medium",
-									children: [/* @__PURE__ */ x("div", { children: e.order_code ?? e.trip_code }), /* @__PURE__ */ x("div", {
+									children: [/* @__PURE__ */ a("div", { children: e.order_code ?? e.trip_code }), /* @__PURE__ */ a("div", {
 										className: "text-xs text-muted-foreground",
 										children: e.trip_code
 									})]
 								}),
-								/* @__PURE__ */ x("td", {
+								/* @__PURE__ */ a("td", {
 									className: "px-3 py-2 whitespace-nowrap",
 									children: e.run_date ?? "-"
 								}),
-								/* @__PURE__ */ x("td", {
+								/* @__PURE__ */ a("td", {
 									className: "px-3 py-2 whitespace-nowrap",
 									children: e.plate_number ?? "-"
 								}),
-								/* @__PURE__ */ x("td", {
+								/* @__PURE__ */ a("td", {
 									className: "px-3 py-2",
 									children: e.customer_name
 								}),
-								/* @__PURE__ */ x("td", {
+								/* @__PURE__ */ a("td", {
 									className: "px-3 py-2",
 									children: e.area_name ?? "-"
 								}),
-								/* @__PURE__ */ x("td", {
+								/* @__PURE__ */ a("td", {
 									className: "px-3 py-2 text-right whitespace-nowrap",
-									children: e.base_price ? D(e.base_price) : "-"
+									children: e.base_price ? k(e.base_price) : "-"
 								}),
-								/* @__PURE__ */ x("td", {
+								/* @__PURE__ */ a("td", {
 									className: "px-3 py-2 text-right whitespace-nowrap",
-									children: e.adjusted_price ? D(e.adjusted_price) : "-"
+									children: e.adjusted_price ? k(e.adjusted_price) : "-"
 								}),
-								/* @__PURE__ */ S("td", {
+								/* @__PURE__ */ o("td", {
 									className: "px-3 py-2 text-right whitespace-nowrap",
-									children: [/* @__PURE__ */ x("div", { children: D(e.waiting_fee) }), e.missing_waiting_mode_count > 0 && !e.is_settled && /* @__PURE__ */ x("span", {
+									children: [/* @__PURE__ */ a("div", { children: k(e.waiting_fee) }), e.missing_waiting_mode_count > 0 && !e.is_settled && /* @__PURE__ */ a("span", {
 										className: "text-xs text-amber-600",
 										children: "Thiếu kiểu chờ"
 									})]
 								}),
-								/* @__PURE__ */ x("td", {
+								/* @__PURE__ */ a("td", {
 									className: "px-3 py-2 text-right whitespace-nowrap",
-									children: D(e.other_fees_total)
+									children: k(e.other_fees_total)
 								}),
-								/* @__PURE__ */ x("td", {
+								/* @__PURE__ */ a("td", {
 									className: "px-3 py-2 text-right whitespace-nowrap",
-									children: D(e.vat_amount)
+									children: k(e.vat_amount)
 								}),
-								/* @__PURE__ */ x("td", {
+								/* @__PURE__ */ a("td", {
 									className: "px-3 py-2 text-right font-semibold whitespace-nowrap",
-									children: D(e.total)
+									children: k(e.total)
 								}),
-								/* @__PURE__ */ x("td", {
+								/* @__PURE__ */ a("td", {
 									className: "px-3 py-2 whitespace-nowrap",
-									children: se(e.settlement_status)
+									children: ae(e.settlement_status)
 								}),
-								/* @__PURE__ */ x("td", {
+								/* @__PURE__ */ a("td", {
 									className: "px-3 py-2 text-xs whitespace-nowrap",
 									children: e.invoice_number ? `${e.invoice_symbol ? `${e.invoice_symbol}/` : ""}${e.invoice_number}` : "-"
 								}),
-								/* @__PURE__ */ x("td", {
+								/* @__PURE__ */ a("td", {
 									className: "px-3 py-2 text-right whitespace-nowrap",
-									children: /* @__PURE__ */ S("div", {
+									children: /* @__PURE__ */ o("div", {
 										className: "flex justify-end gap-1.5",
 										children: [
-											/* @__PURE__ */ x(r, {
+											/* @__PURE__ */ a(l, {
 												type: "button",
 												size: "sm",
 												variant: "outline",
 												onClick: () => void at(e.trip_id),
 												children: "Chi tiết"
 											}),
-											!e.is_settled && O.permissions.can_settle && /* @__PURE__ */ x(r, {
+											!e.is_settled && A.permissions.can_settle && /* @__PURE__ */ a(l, {
 												type: "button",
 												size: "sm",
-												disabled: R,
+												disabled: z,
 												onClick: () => void ft([e.trip_id]),
 												children: "Chốt cước"
 											}),
-											e.is_settled && O.permissions.can_attach_invoice && /* @__PURE__ */ x(r, {
+											e.is_settled && A.permissions.can_attach_invoice && /* @__PURE__ */ a(l, {
 												type: "button",
 												size: "sm",
 												variant: "outline",
 												onClick: () => pt(e),
 												children: "Hóa đơn"
 											}),
-											e.is_settled && O.permissions.can_void && /* @__PURE__ */ x(r, {
+											e.is_settled && A.permissions.can_void && /* @__PURE__ */ a(l, {
 												type: "button",
 												size: "sm",
 												variant: "destructive",
@@ -906,108 +906,108 @@ function O({ props: O }) {
 					})
 				})
 			}) }),
-			/* @__PURE__ */ x(c, {
-				open: Te,
-				onOpenChange: B,
-				children: /* @__PURE__ */ x(l, {
+			/* @__PURE__ */ a(m, {
+				open: we,
+				onOpenChange: V,
+				children: /* @__PURE__ */ a(h, {
 					className: "max-h-[90vh] max-w-4xl overflow-y-auto",
-					children: V && /* @__PURE__ */ S(b, { children: [
-						/* @__PURE__ */ S(d, { children: [/* @__PURE__ */ S(f, {
+					children: H && /* @__PURE__ */ o(i, { children: [
+						/* @__PURE__ */ o(v, { children: [/* @__PURE__ */ o(te, {
 							className: "flex items-center gap-3",
-							children: [/* @__PURE__ */ S("span", { children: ["Chi tiết cước chuyến ", V.row.order_code ?? V.row.trip_code] }), se(V.row.settlement_status)]
-						}), /* @__PURE__ */ S(u, { children: [
-							V.row.customer_name,
+							children: [/* @__PURE__ */ o("span", { children: ["Chi tiết cước chuyến ", H.row.order_code ?? H.row.trip_code] }), ae(H.row.settlement_status)]
+						}), /* @__PURE__ */ o(g, { children: [
+							H.row.customer_name,
 							" • Biển số ",
-							V.row.plate_number ?? "-",
+							H.row.plate_number ?? "-",
 							" • Tổng:",
 							" ",
-							D(V.row.total)
+							k(H.row.total)
 						] })] }),
-						/* @__PURE__ */ S("div", {
+						/* @__PURE__ */ o("div", {
 							className: "flex flex-wrap items-center justify-between gap-2 rounded-md border bg-muted/30 p-3 text-sm",
-							children: [/* @__PURE__ */ S("div", { children: [
-								/* @__PURE__ */ S("span", { children: ["Cước điều chỉnh: ", D(V.charge?.adjusted_price)] }),
-								/* @__PURE__ */ x("span", {
+							children: [/* @__PURE__ */ o("div", { children: [
+								/* @__PURE__ */ o("span", { children: ["Cước điều chỉnh: ", k(H.charge?.adjusted_price)] }),
+								/* @__PURE__ */ a("span", {
 									className: "mx-2",
 									children: "•"
 								}),
-								/* @__PURE__ */ S("span", { children: ["Phí chờ: ", D(V.charge?.waiting_fee)] }),
-								/* @__PURE__ */ x("span", {
+								/* @__PURE__ */ o("span", { children: ["Phí chờ: ", k(H.charge?.waiting_fee)] }),
+								/* @__PURE__ */ a("span", {
 									className: "mx-2",
 									children: "•"
 								}),
-								/* @__PURE__ */ S("span", { children: ["Phí khác: ", D(V.charge?.other_fees_total)] }),
-								/* @__PURE__ */ x("span", {
+								/* @__PURE__ */ o("span", { children: ["Phí khác: ", k(H.charge?.other_fees_total)] }),
+								/* @__PURE__ */ a("span", {
 									className: "mx-2",
 									children: "•"
 								}),
-								/* @__PURE__ */ S("span", {
+								/* @__PURE__ */ o("span", {
 									className: "font-semibold",
-									children: ["Tổng cộng: ", D(V.charge?.total)]
+									children: ["Tổng cộng: ", k(H.charge?.total)]
 								})
-							] }), /* @__PURE__ */ x(r, {
+							] }), /* @__PURE__ */ a(l, {
 								type: "button",
 								size: "sm",
 								variant: "outline",
-								disabled: R || $,
-								onClick: () => void dt(V.row.trip_id),
+								disabled: z || $,
+								onClick: () => void dt(H.row.trip_id),
 								children: "Tính lại cước"
 							})]
 						}),
-						/* @__PURE__ */ S(te, {
-							value: De,
-							onValueChange: (e) => e && Oe(e),
+						/* @__PURE__ */ o(ne, {
+							value: Ee,
+							onValueChange: (e) => e && De(e),
 							children: [
-								/* @__PURE__ */ S(ne, { children: [
-									/* @__PURE__ */ S(_, {
+								/* @__PURE__ */ o(re, { children: [
+									/* @__PURE__ */ o(C, {
 										value: "waits",
 										children: [
 											"Giờ chờ (",
-											V.waits.length,
+											H.waits.length,
 											")"
 										]
 									}),
-									/* @__PURE__ */ S(_, {
+									/* @__PURE__ */ o(C, {
 										value: "fees",
 										children: [
 											"Phí khác (",
-											V.fees.length,
+											H.fees.length,
 											")"
 										]
 									}),
-									/* @__PURE__ */ S(_, {
+									/* @__PURE__ */ o(C, {
 										value: "notes",
 										children: [
 											"Phiếu giao (",
-											V.notes.length,
+											H.notes.length,
 											")"
 										]
 									}),
-									/* @__PURE__ */ x(_, {
+									/* @__PURE__ */ a(C, {
 										value: "override",
 										children: "Sửa tay giá"
 									}),
-									/* @__PURE__ */ S(_, {
+									/* @__PURE__ */ o(C, {
 										value: "settlements",
 										children: [
 											"Lịch sử chốt (",
-											V.settlements.length,
+											H.settlements.length,
 											")"
 										]
 									})
 								] }),
-								/* @__PURE__ */ x(g, {
+								/* @__PURE__ */ a(S, {
 									value: "waits",
 									className: "space-y-3 pt-3",
-									children: V.waits.length === 0 ? /* @__PURE__ */ x("p", {
+									children: H.waits.length === 0 ? /* @__PURE__ */ a("p", {
 										className: "text-sm text-muted-foreground",
 										children: "Chưa có dữ liệu giờ chờ."
-									}) : V.waits.map((e) => /* @__PURE__ */ S("div", {
+									}) : H.waits.map((e) => /* @__PURE__ */ o("div", {
 										className: "flex flex-wrap items-center justify-between gap-3 rounded-md border p-3 text-sm",
-										children: [/* @__PURE__ */ S("div", { children: [/* @__PURE__ */ x("div", {
+										children: [/* @__PURE__ */ o("div", { children: [/* @__PURE__ */ a("div", {
 											className: "font-medium",
 											children: e.stop_label
-										}), /* @__PURE__ */ S("div", {
+										}), /* @__PURE__ */ o("div", {
 											className: "text-xs text-muted-foreground",
 											children: [
 												"Tại điểm: ",
@@ -1022,33 +1022,33 @@ function O({ props: O }) {
 												e.billable_minutes,
 												"p • Đơn giá:",
 												" ",
-												e.unit_price ? D(e.unit_price) : "-"
+												e.unit_price ? k(e.unit_price) : "-"
 											]
-										})] }), /* @__PURE__ */ S("div", {
+										})] }), /* @__PURE__ */ o("div", {
 											className: "w-48",
-											children: [/* @__PURE__ */ S(m, {
+											children: [/* @__PURE__ */ o(b, {
 												htmlFor: `wait-mode-${e.id}`,
 												children: ["Kiểu chờ ", e.stop_label]
-											}), /* @__PURE__ */ S("select", {
+											}), /* @__PURE__ */ o("select", {
 												id: `wait-mode-${e.id}`,
-												className: C,
-												disabled: R || $,
+												className: T,
+												disabled: z || $,
 												value: e.waiting_mode ?? "",
 												onChange: (t) => void ot(e.id, t.target.value),
 												children: [
-													/* @__PURE__ */ x("option", {
+													/* @__PURE__ */ a("option", {
 														value: "",
 														children: "-- Chọn kiểu chờ --"
 													}),
-													/* @__PURE__ */ x("option", {
+													/* @__PURE__ */ a("option", {
 														value: "normal",
 														children: "Thông thường"
 													}),
-													/* @__PURE__ */ x("option", {
+													/* @__PURE__ */ a("option", {
 														value: "engine_on",
 														children: "Nổ máy"
 													}),
-													/* @__PURE__ */ x("option", {
+													/* @__PURE__ */ a("option", {
 														value: "engine_off",
 														children: "Không nổ máy"
 													})
@@ -1057,24 +1057,24 @@ function O({ props: O }) {
 										})]
 									}, e.id))
 								}),
-								/* @__PURE__ */ S(g, {
+								/* @__PURE__ */ o(S, {
 									value: "fees",
 									className: "space-y-4 pt-3",
-									children: [/* @__PURE__ */ x("div", {
+									children: [/* @__PURE__ */ a("div", {
 										className: "space-y-2",
-										children: V.fees.map((e) => /* @__PURE__ */ S("div", {
+										children: H.fees.map((e) => /* @__PURE__ */ o("div", {
 											className: "flex items-center justify-between gap-3 rounded-md border p-2.5 text-sm",
-											children: [/* @__PURE__ */ S("div", { children: [
-												/* @__PURE__ */ x("span", {
+											children: [/* @__PURE__ */ o("div", { children: [
+												/* @__PURE__ */ a("span", {
 													className: "font-medium",
 													children: e.fee_type_name
 												}),
 												" ",
-												/* @__PURE__ */ x(h, {
+												/* @__PURE__ */ a(x, {
 													color: e.is_auto ? "info" : "gray",
 													children: e.is_auto ? "Tự động" : "Nhập tay"
 												}),
-												e.stop_label && /* @__PURE__ */ S("span", {
+												e.stop_label && /* @__PURE__ */ o("span", {
 													className: "ml-2 text-xs text-muted-foreground",
 													children: [
 														"(",
@@ -1082,292 +1082,292 @@ function O({ props: O }) {
 														")"
 													]
 												}),
-												e.note && /* @__PURE__ */ x("div", {
+												e.note && /* @__PURE__ */ a("div", {
 													className: "text-xs text-muted-foreground",
 													children: e.note
 												})
-											] }), /* @__PURE__ */ S("div", {
+											] }), /* @__PURE__ */ o("div", {
 												className: "flex items-center gap-2",
-												children: [/* @__PURE__ */ x("span", {
+												children: [/* @__PURE__ */ a("span", {
 													className: "font-medium",
-													children: D(e.amount)
-												}), !e.is_auto && /* @__PURE__ */ x(r, {
+													children: k(e.amount)
+												}), !e.is_auto && /* @__PURE__ */ a(l, {
 													type: "button",
 													size: "sm",
 													variant: "destructive",
-													disabled: R || $,
+													disabled: z || $,
 													onClick: () => void ct(e.id),
 													children: "Xóa phí"
 												})]
 											})]
 										}, e.id))
-									}), /* @__PURE__ */ S("form", {
+									}), /* @__PURE__ */ o("form", {
 										onSubmit: st,
 										className: "grid gap-3 rounded-md border p-3 sm:grid-cols-2",
 										children: [
-											/* @__PURE__ */ S("div", { children: [/* @__PURE__ */ x(m, {
+											/* @__PURE__ */ o("div", { children: [/* @__PURE__ */ a(b, {
 												htmlFor: "manual-fee-type",
 												children: "Loại phí"
-											}), /* @__PURE__ */ x("select", {
+											}), /* @__PURE__ */ a("select", {
 												id: "manual-fee-type",
-												className: C,
-												disabled: R || $,
-												value: H,
-												onChange: (e) => ke(e.target.value),
-												children: O.options.fee_types.map((e) => /* @__PURE__ */ x("option", {
+												className: T,
+												disabled: z || $,
+												value: U,
+												onChange: (e) => Oe(e.target.value),
+												children: A.options.fee_types.map((e) => /* @__PURE__ */ a("option", {
 													value: String(e.id),
 													children: e.name
 												}, e.id))
 											})] }),
-											/* @__PURE__ */ S("div", { children: [/* @__PURE__ */ x(m, {
+											/* @__PURE__ */ o("div", { children: [/* @__PURE__ */ a(b, {
 												htmlFor: "manual-fee-stop",
 												children: "Điểm dừng"
-											}), /* @__PURE__ */ S("select", {
+											}), /* @__PURE__ */ o("select", {
 												id: "manual-fee-stop",
-												className: C,
-												disabled: R || $,
-												value: U,
-												onChange: (e) => Ae(e.target.value),
-												children: [/* @__PURE__ */ x("option", {
+												className: T,
+												disabled: z || $,
+												value: W,
+												onChange: (e) => ke(e.target.value),
+												children: [/* @__PURE__ */ a("option", {
 													value: "",
 													children: "Toàn chuyến"
-												}), V.stops.map((e) => /* @__PURE__ */ x("option", {
+												}), H.stops.map((e) => /* @__PURE__ */ a("option", {
 													value: String(e.id),
 													children: e.label
 												}, e.id))]
 											})] }),
-											/* @__PURE__ */ S("div", { children: [/* @__PURE__ */ x(m, {
+											/* @__PURE__ */ o("div", { children: [/* @__PURE__ */ a(b, {
 												htmlFor: "manual-fee-qty",
 												children: "Số lượng"
-											}), /* @__PURE__ */ x(p, {
+											}), /* @__PURE__ */ a(y, {
 												id: "manual-fee-qty",
 												type: "number",
 												step: "0.01",
-												disabled: R || $,
-												value: W,
-												onChange: (e) => je(e.target.value)
+												disabled: z || $,
+												value: G,
+												onChange: (e) => Ae(e.target.value)
 											})] }),
-											/* @__PURE__ */ S("div", { children: [/* @__PURE__ */ x(m, {
+											/* @__PURE__ */ o("div", { children: [/* @__PURE__ */ a(b, {
 												htmlFor: "manual-fee-unit-price",
 												children: "Đơn giá"
-											}), /* @__PURE__ */ x(p, {
+											}), /* @__PURE__ */ a(y, {
 												id: "manual-fee-unit-price",
 												type: "number",
 												step: "1",
-												disabled: R || $,
-												value: G,
-												onChange: (e) => Me(e.target.value)
+												disabled: z || $,
+												value: K,
+												onChange: (e) => je(e.target.value)
 											})] }),
-											/* @__PURE__ */ S("div", { children: [/* @__PURE__ */ x(m, {
+											/* @__PURE__ */ o("div", { children: [/* @__PURE__ */ a(b, {
 												htmlFor: "manual-fee-amount",
 												children: "Thành tiền phí tay"
-											}), /* @__PURE__ */ x(p, {
+											}), /* @__PURE__ */ a(y, {
 												id: "manual-fee-amount",
 												type: "number",
 												step: "1",
 												required: !0,
-												disabled: R || $,
-												value: Ne,
-												onChange: (e) => Pe(e.target.value)
+												disabled: z || $,
+												value: Me,
+												onChange: (e) => Ne(e.target.value)
 											})] }),
-											/* @__PURE__ */ S("div", { children: [/* @__PURE__ */ x(m, {
+											/* @__PURE__ */ o("div", { children: [/* @__PURE__ */ a(b, {
 												htmlFor: "manual-fee-note",
 												children: "Ghi chú phí"
-											}), /* @__PURE__ */ x(p, {
+											}), /* @__PURE__ */ a(y, {
 												id: "manual-fee-note",
-												disabled: R || $,
-												value: Fe,
-												onChange: (e) => Ie(e.target.value)
+												disabled: z || $,
+												value: Pe,
+												onChange: (e) => Fe(e.target.value)
 											})] }),
-											/* @__PURE__ */ x("div", {
+											/* @__PURE__ */ a("div", {
 												className: "sm:col-span-2",
-												children: /* @__PURE__ */ x(r, {
+												children: /* @__PURE__ */ a(l, {
 													type: "submit",
-													disabled: R || $ || !H,
+													disabled: z || $ || !U,
 													children: "Thêm phí tay"
 												})
 											})
 										]
 									})]
 								}),
-								/* @__PURE__ */ x(g, {
+								/* @__PURE__ */ a(S, {
 									value: "notes",
 									className: "space-y-3 pt-3",
-									children: /* @__PURE__ */ S("form", {
+									children: /* @__PURE__ */ o("form", {
 										onSubmit: lt,
 										className: "space-y-3",
-										children: [Le.map((e, t) => /* @__PURE__ */ S("div", {
+										children: [Ie.map((e, t) => /* @__PURE__ */ o("div", {
 											className: "grid gap-2 rounded-md border p-2.5 sm:grid-cols-4",
 											children: [
-												/* @__PURE__ */ S("div", { children: [/* @__PURE__ */ S(m, {
+												/* @__PURE__ */ o("div", { children: [/* @__PURE__ */ o(b, {
 													htmlFor: `note-num-${t}`,
 													children: ["Số phiếu #", t + 1]
-												}), /* @__PURE__ */ x(p, {
+												}), /* @__PURE__ */ a(y, {
 													id: `note-num-${t}`,
-													disabled: R || $,
+													disabled: z || $,
 													value: e.number,
-													onChange: (e) => K((n) => n.map((n, r) => r === t ? {
+													onChange: (e) => q((n) => n.map((n, r) => r === t ? {
 														...n,
 														number: e.target.value
 													} : n))
 												})] }),
-												/* @__PURE__ */ S("div", { children: [/* @__PURE__ */ x(m, {
+												/* @__PURE__ */ o("div", { children: [/* @__PURE__ */ a(b, {
 													htmlFor: `note-actual-${t}`,
 													children: "Kg thực tế"
-												}), /* @__PURE__ */ x(p, {
+												}), /* @__PURE__ */ a(y, {
 													id: `note-actual-${t}`,
 													type: "number",
 													step: "0.01",
-													disabled: R || $,
+													disabled: z || $,
 													value: e.actual_kg,
-													onChange: (e) => K((n) => n.map((n, r) => r === t ? {
+													onChange: (e) => q((n) => n.map((n, r) => r === t ? {
 														...n,
 														actual_kg: e.target.value
 													} : n))
 												})] }),
-												/* @__PURE__ */ S("div", { children: [/* @__PURE__ */ x(m, {
+												/* @__PURE__ */ o("div", { children: [/* @__PURE__ */ a(b, {
 													htmlFor: `note-charge-${t}`,
 													children: "Kg tính cước"
-												}), /* @__PURE__ */ x(p, {
+												}), /* @__PURE__ */ a(y, {
 													id: `note-charge-${t}`,
 													type: "number",
 													step: "0.01",
-													disabled: R || $,
+													disabled: z || $,
 													value: e.chargeable_kg,
-													onChange: (e) => K((n) => n.map((n, r) => r === t ? {
+													onChange: (e) => q((n) => n.map((n, r) => r === t ? {
 														...n,
 														chargeable_kg: e.target.value
 													} : n))
 												})] }),
-												/* @__PURE__ */ x("div", {
+												/* @__PURE__ */ a("div", {
 													className: "flex items-end",
-													children: /* @__PURE__ */ x(r, {
+													children: /* @__PURE__ */ a(l, {
 														type: "button",
 														variant: "destructive",
 														size: "sm",
-														disabled: R || $,
-														onClick: () => K((e) => e.filter((e, n) => n !== t)),
+														disabled: z || $,
+														onClick: () => q((e) => e.filter((e, n) => n !== t)),
 														children: "Bỏ dòng"
 													})
 												})
 											]
-										}, t)), /* @__PURE__ */ S("div", {
+										}, t)), /* @__PURE__ */ o("div", {
 											className: "flex gap-2",
-											children: [/* @__PURE__ */ x(r, {
+											children: [/* @__PURE__ */ a(l, {
 												type: "button",
 												variant: "outline",
-												disabled: R || $,
-												onClick: () => K((e) => [...e, {
+												disabled: z || $,
+												onClick: () => q((e) => [...e, {
 													number: "",
 													actual_kg: "",
 													chargeable_kg: ""
 												}]),
 												children: "Thêm dòng phiếu"
-											}), /* @__PURE__ */ x(r, {
+											}), /* @__PURE__ */ a(l, {
 												type: "submit",
-												disabled: R || $,
+												disabled: z || $,
 												children: "Lưu phiếu giao"
 											})]
 										})]
 									})
 								}),
-								/* @__PURE__ */ x(g, {
+								/* @__PURE__ */ a(S, {
 									value: "override",
 									className: "pt-3",
-									children: /* @__PURE__ */ S("form", {
+									children: /* @__PURE__ */ o("form", {
 										onSubmit: ut,
 										className: "grid gap-3 sm:grid-cols-2",
 										children: [
-											/* @__PURE__ */ S("div", { children: [/* @__PURE__ */ x(m, {
+											/* @__PURE__ */ o("div", { children: [/* @__PURE__ */ a(b, {
 												htmlFor: "override-base",
 												children: "Giá gốc"
-											}), /* @__PURE__ */ x(p, {
+											}), /* @__PURE__ */ a(y, {
 												id: "override-base",
 												type: "number",
-												disabled: R || $,
-												value: Re,
-												onChange: (e) => ze(e.target.value)
+												disabled: z || $,
+												value: Le,
+												onChange: (e) => Re(e.target.value)
 											})] }),
-											/* @__PURE__ */ S("div", { children: [/* @__PURE__ */ x(m, {
+											/* @__PURE__ */ o("div", { children: [/* @__PURE__ */ a(b, {
 												htmlFor: "override-fuel",
 												children: "Phụ phí nhiên liệu (%)"
-											}), /* @__PURE__ */ x(p, {
+											}), /* @__PURE__ */ a(y, {
 												id: "override-fuel",
 												type: "number",
 												step: "0.01",
-												disabled: R || $,
-												value: Be,
-												onChange: (e) => Ve(e.target.value)
+												disabled: z || $,
+												value: ze,
+												onChange: (e) => Be(e.target.value)
 											})] }),
-											/* @__PURE__ */ S("div", { children: [/* @__PURE__ */ x(m, {
+											/* @__PURE__ */ o("div", { children: [/* @__PURE__ */ a(b, {
 												htmlFor: "override-adjusted",
 												children: "Giá sau điều chỉnh"
-											}), /* @__PURE__ */ x(p, {
+											}), /* @__PURE__ */ a(y, {
 												id: "override-adjusted",
 												type: "number",
-												disabled: R || $,
-												value: He,
-												onChange: (e) => Ue(e.target.value)
+												disabled: z || $,
+												value: Ve,
+												onChange: (e) => He(e.target.value)
 											})] }),
-											/* @__PURE__ */ S("div", { children: [/* @__PURE__ */ x(m, {
+											/* @__PURE__ */ o("div", { children: [/* @__PURE__ */ a(b, {
 												htmlFor: "override-vat",
 												children: "VAT (%)"
-											}), /* @__PURE__ */ x(p, {
+											}), /* @__PURE__ */ a(y, {
 												id: "override-vat",
 												type: "number",
 												step: "0.01",
-												disabled: R || $,
-												value: We,
-												onChange: (e) => Ge(e.target.value)
+												disabled: z || $,
+												value: Ue,
+												onChange: (e) => We(e.target.value)
 											})] }),
-											/* @__PURE__ */ S("div", {
+											/* @__PURE__ */ o("div", {
 												className: "sm:col-span-2",
-												children: [/* @__PURE__ */ x(m, {
+												children: [/* @__PURE__ */ a(b, {
 													htmlFor: "override-note",
 													children: "Ghi chú cước"
-												}), /* @__PURE__ */ x(p, {
+												}), /* @__PURE__ */ a(y, {
 													id: "override-note",
-													disabled: R || $,
-													value: Ke,
-													onChange: (e) => qe(e.target.value)
+													disabled: z || $,
+													value: Ge,
+													onChange: (e) => Ke(e.target.value)
 												})]
 											}),
-											/* @__PURE__ */ x("div", {
+											/* @__PURE__ */ a("div", {
 												className: "sm:col-span-2",
-												children: /* @__PURE__ */ x(r, {
+												children: /* @__PURE__ */ a(l, {
 													type: "submit",
-													disabled: R || $,
+													disabled: z || $,
 													children: "Lưu điều chỉnh tay"
 												})
 											})
 										]
 									})
 								}),
-								/* @__PURE__ */ x(g, {
+								/* @__PURE__ */ a(S, {
 									value: "settlements",
 									className: "space-y-3 pt-3",
-									children: V.settlements.length === 0 ? /* @__PURE__ */ x("p", {
+									children: H.settlements.length === 0 ? /* @__PURE__ */ a("p", {
 										className: "text-sm text-muted-foreground",
 										children: "Chưa có bản chốt nào."
-									}) : V.settlements.map((e) => /* @__PURE__ */ S("div", {
+									}) : H.settlements.map((e) => /* @__PURE__ */ o("div", {
 										className: "space-y-2 rounded-md border p-3 text-sm",
 										children: [
-											/* @__PURE__ */ S("div", {
+											/* @__PURE__ */ o("div", {
 												className: "flex flex-wrap items-center justify-between gap-2",
-												children: [/* @__PURE__ */ S("div", {
+												children: [/* @__PURE__ */ o("div", {
 													className: "font-medium",
 													children: [
 														"Bản chốt #",
 														e.id,
 														" • ",
-														D(e.total)
+														k(e.total)
 													]
-												}), /* @__PURE__ */ x(h, {
+												}), /* @__PURE__ */ a(x, {
 													color: e.voided_at ? "warning" : "success",
 													children: e.voided_at ? "Đã hủy" : "Hiệu lực"
 												})]
 											}),
-											/* @__PURE__ */ S("div", {
+											/* @__PURE__ */ o("div", {
 												className: "text-xs text-muted-foreground",
 												children: [
 													"Chốt lúc: ",
@@ -1377,13 +1377,13 @@ function O({ props: O }) {
 													e.void_reason ? ` • Lý do hủy: ${e.void_reason}` : ""
 												]
 											}),
-											/* @__PURE__ */ x("ul", {
+											/* @__PURE__ */ a("ul", {
 												className: "list-disc pl-5 text-xs",
-												children: e.items.map((e) => /* @__PURE__ */ S("li", { children: [
+												children: e.items.map((e) => /* @__PURE__ */ o("li", { children: [
 													e.description,
-													e.waiting_mode ? ` (${ce(e.waiting_mode)})` : "",
+													e.waiting_mode ? ` (${oe(e.waiting_mode)})` : "",
 													": ",
-													D(e.amount)
+													k(e.amount)
 												] }, e.id))
 											})
 										]
@@ -1391,90 +1391,90 @@ function O({ props: O }) {
 								})
 							]
 						}),
-						/* @__PURE__ */ S(ee, { children: [!V.row.is_settled && O.permissions.can_settle && /* @__PURE__ */ x(r, {
+						/* @__PURE__ */ o(_, { children: [!H.row.is_settled && A.permissions.can_settle && /* @__PURE__ */ a(l, {
 							type: "button",
-							disabled: R,
-							onClick: () => void ft([V.row.trip_id]),
+							disabled: z,
+							onClick: () => void ft([H.row.trip_id]),
 							children: "Chốt cước chuyến này"
-						}), /* @__PURE__ */ x(r, {
+						}), /* @__PURE__ */ a(l, {
 							type: "button",
 							variant: "outline",
-							onClick: () => B(!1),
+							onClick: () => V(!1),
 							children: "Đóng"
 						})] })
 					] })
 				})
 			}),
-			/* @__PURE__ */ x(c, {
-				open: q !== null,
-				onOpenChange: (e) => !e && J(null),
-				children: /* @__PURE__ */ S(l, { children: [/* @__PURE__ */ S(d, { children: [/* @__PURE__ */ x(f, { children: "Gắn thông tin hóa đơn" }), /* @__PURE__ */ x(u, { children: "Cập nhật ký hiệu, số và ngày hóa đơn cho bản chốt hiệu lực." })] }), /* @__PURE__ */ S("form", {
+			/* @__PURE__ */ a(m, {
+				open: J !== null,
+				onOpenChange: (e) => !e && Y(null),
+				children: /* @__PURE__ */ o(h, { children: [/* @__PURE__ */ o(v, { children: [/* @__PURE__ */ a(te, { children: "Gắn thông tin hóa đơn" }), /* @__PURE__ */ a(g, { children: "Cập nhật ký hiệu, số và ngày hóa đơn cho bản chốt hiệu lực." })] }), /* @__PURE__ */ o("form", {
 					onSubmit: mt,
 					className: "space-y-3",
 					children: [
-						/* @__PURE__ */ S("div", { children: [/* @__PURE__ */ x(m, {
+						/* @__PURE__ */ o("div", { children: [/* @__PURE__ */ a(b, {
 							htmlFor: "invoice-symbol",
 							children: "Ký hiệu hóa đơn"
-						}), /* @__PURE__ */ x(p, {
+						}), /* @__PURE__ */ a(y, {
 							id: "invoice-symbol",
-							value: Je,
-							onChange: (e) => Ye(e.target.value)
+							value: qe,
+							onChange: (e) => Je(e.target.value)
 						})] }),
-						/* @__PURE__ */ S("div", { children: [/* @__PURE__ */ x(m, {
+						/* @__PURE__ */ o("div", { children: [/* @__PURE__ */ a(b, {
 							htmlFor: "invoice-number",
 							children: "Số hóa đơn"
-						}), /* @__PURE__ */ x(p, {
+						}), /* @__PURE__ */ a(y, {
 							id: "invoice-number",
 							required: !0,
-							value: Xe,
-							onChange: (e) => Ze(e.target.value)
+							value: Ye,
+							onChange: (e) => Xe(e.target.value)
 						})] }),
-						/* @__PURE__ */ S("div", { children: [/* @__PURE__ */ x(m, {
+						/* @__PURE__ */ o("div", { children: [/* @__PURE__ */ a(b, {
 							htmlFor: "invoice-date",
 							children: "Ngày hóa đơn"
-						}), /* @__PURE__ */ x(p, {
+						}), /* @__PURE__ */ a(y, {
 							id: "invoice-date",
 							type: "date",
 							required: !0,
-							value: Qe,
-							onChange: (e) => $e(e.target.value)
+							value: Ze,
+							onChange: (e) => Qe(e.target.value)
 						})] }),
-						/* @__PURE__ */ S(ee, { children: [/* @__PURE__ */ x(r, {
+						/* @__PURE__ */ o(_, { children: [/* @__PURE__ */ a(l, {
 							type: "button",
 							variant: "outline",
-							onClick: () => J(null),
+							onClick: () => Y(null),
 							children: "Hủy"
-						}), /* @__PURE__ */ x(r, {
+						}), /* @__PURE__ */ a(l, {
 							type: "submit",
-							disabled: R,
+							disabled: z,
 							children: "Lưu hóa đơn"
 						})] })
 					]
 				})] })
 			}),
-			/* @__PURE__ */ x(c, {
-				open: Y !== null,
+			/* @__PURE__ */ a(m, {
+				open: $e !== null,
 				onOpenChange: (e) => !e && X(null),
-				children: /* @__PURE__ */ S(l, { children: [/* @__PURE__ */ S(d, { children: [/* @__PURE__ */ x(f, { children: "Hủy bản chốt cước" }), /* @__PURE__ */ x(u, { children: "Nhập lý do hủy bản chốt để mở khóa cước tạm tính cho chuyến này." })] }), /* @__PURE__ */ S("form", {
+				children: /* @__PURE__ */ o(h, { children: [/* @__PURE__ */ o(v, { children: [/* @__PURE__ */ a(te, { children: "Hủy bản chốt cước" }), /* @__PURE__ */ a(g, { children: "Nhập lý do hủy bản chốt để mở khóa cước tạm tính cho chuyến này." })] }), /* @__PURE__ */ o("form", {
 					onSubmit: gt,
 					className: "space-y-3",
-					children: [/* @__PURE__ */ S("div", { children: [/* @__PURE__ */ x(m, {
+					children: [/* @__PURE__ */ o("div", { children: [/* @__PURE__ */ a(b, {
 						htmlFor: "void-reason",
 						children: "Lý do hủy bản chốt"
-					}), /* @__PURE__ */ x(p, {
+					}), /* @__PURE__ */ a(y, {
 						id: "void-reason",
 						required: !0,
 						value: et,
 						onChange: (e) => tt(e.target.value)
-					})] }), /* @__PURE__ */ S(ee, { children: [/* @__PURE__ */ x(r, {
+					})] }), /* @__PURE__ */ o(_, { children: [/* @__PURE__ */ a(l, {
 						type: "button",
 						variant: "outline",
 						onClick: () => X(null),
 						children: "Đóng"
-					}), /* @__PURE__ */ x(r, {
+					}), /* @__PURE__ */ a(l, {
 						type: "submit",
 						variant: "destructive",
-						disabled: R,
+						disabled: z,
 						children: "Xác nhận hủy chốt"
 					})] })]
 				})] })
@@ -1482,4 +1482,4 @@ function O({ props: O }) {
 		]
 	});
 }
-export { O as default };
+export { A as default };

@@ -108,22 +108,15 @@ pub enum DispatchError {
     #[error("Tổng trọng lượng không hợp lệ.")]
     #[status(422)]
     InvalidTotalWeight,
+
+    #[error("Chuyến đã hoàn thành hoặc đã hủy, không thể sửa đơn.")]
+    #[status(409)]
+    TripClosed,
 }
 
 /// Lưu đơn nháp cùng lộ trình.
 pub async fn create(order: NewOrder, creator: &User) -> laravel::Result<Order> {
-    if order.pickups.is_empty() {
-        return Err(DispatchError::MissingPickup.into());
-    }
-
-    validate_reference_id(order.area_id)?;
-    validate_reference_id(order.customer_id)?;
-    validate_text_length(order.cargo_name.as_deref())?;
-    validate_text_length(order.rate_type.as_deref())?;
-    validate_total_weight(order.total_weight.as_ref())?;
-    validate_chargeable_weight(order.order_type, order.chargeable_weight.as_ref())?;
-    validate_stops(&order.pickups)?;
-    validate_stops(&order.deliveries)?;
+    validate_new_order(&order)?;
 
     db::transaction(async |_| {
         let locations = load_stop_locations([&order.pickups, &order.deliveries]).await?;
@@ -373,6 +366,168 @@ pub async fn recall(order_id: u64) -> laravel::Result<()> {
     .await
 }
 
+/// Sửa thông tin đơn và lộ trình khi chuyến chưa hoàn thành hoặc chưa hủy.
+pub async fn update(order_id: u64, input: NewOrder) -> laravel::Result<Order> {
+    validate_order_id(order_id)?;
+    validate_new_order(&input)?;
+
+    db::transaction(async |_| {
+        let mut order = Order::query().lock_for_update().find_or_fail(order_id).await?;
+        if order.cancelled_at.is_some() {
+            return Err(DispatchError::OrderCancelled.into());
+        }
+        if let Some(trip) = Trip::query()
+            .lock_for_update()
+            .filter(Trip::order_id.eq(order.id))
+            .first()
+            .await?
+            && matches!(trip.status, TripStatus::Completed | TripStatus::Cancelled)
+        {
+            return Err(DispatchError::TripClosed.into());
+        }
+
+        let locations = load_stop_locations([&input.pickups, &input.deliveries]).await?;
+
+        update!(order {
+            order_type: input.order_type,
+            area_id: input.area_id,
+            customer_id: input.customer_id,
+            planned_loading_at: input.planned_loading_at,
+            cargo_name: input.cargo_name,
+            cargo_type: input.cargo_type,
+            total_packages: input.total_packages,
+            total_weight: input.total_weight,
+            chargeable_weight: input.chargeable_weight,
+            is_return_load: input.is_return_load,
+            rate_type: input.rate_type,
+            pallet_count: input.pallet_count,
+            notes: input.notes,
+        })
+        .await?;
+
+        replace_stops(order.id, StopKind::Pickup, &input.pickups, &locations).await?;
+        replace_stops(order.id, StopKind::Delivery, &input.deliveries, &locations).await?;
+
+        Order::query()
+            .with((Order::trip, Order::stops))
+            .find_or_fail(order.id)
+            .await
+    })
+    .await
+}
+
+/// Xóa đơn nháp chưa có chuyến và chưa hủy.
+pub async fn delete_draft(order_id: u64) -> laravel::Result<()> {
+    validate_order_id(order_id)?;
+
+    db::transaction(async |_| {
+        let order = Order::query().lock_for_update().find_or_fail(order_id).await?;
+        let has_trip = Trip::query().filter(Trip::order_id.eq(order.id)).exists().await?;
+        if has_trip || order.cancelled_at.is_some() {
+            return Err(DispatchError::AlreadyAssigned.into());
+        }
+
+        order.delete().await
+    })
+    .await
+}
+
+/// Sao chép đơn thành đơn nháp mới, không mang theo mã cũ, chuyến hay giờ hủy.
+pub async fn replicate(order_id: u64, creator: &User) -> laravel::Result<Order> {
+    validate_order_id(order_id)?;
+
+    db::transaction(async |_| {
+        let source = Order::query().with(Order::stops).find_or_fail(order_id).await?;
+
+        let created = create!(Order {
+            order_type: source.order_type,
+            area_id: source.area_id,
+            customer_id: source.customer_id,
+            cargo_name: source.cargo_name.clone(),
+            cargo_type: source.cargo_type,
+            total_packages: source.total_packages,
+            total_weight: source.total_weight.clone(),
+            chargeable_weight: source.chargeable_weight.clone(),
+            planned_loading_at: source.planned_loading_at,
+            is_return_load: source.is_return_load,
+            rate_type: source.rate_type.clone(),
+            bill_number: source.bill_number.clone(),
+            pallet_count: source.pallet_count,
+            notes: source.notes.clone(),
+            created_by: creator.id,
+        })
+        .await?;
+
+        let mut stops = source.stops.iter().collect::<Vec<_>>();
+        stops.sort_by_key(|stop| (stop_kind_order(stop.kind), stop.sequence, stop.id));
+        for stop in stops {
+            create!(RouteStop {
+                order_id: created.id,
+                kind: stop.kind,
+                sequence: stop.sequence,
+                location_id: stop.location_id,
+                address: stop.address.clone(),
+                is_driver_added: stop.is_driver_added,
+            })
+            .await?;
+        }
+
+        Order::query()
+            .with((Order::trip, Order::stops))
+            .find_or_fail(created.id)
+            .await
+    })
+    .await
+}
+
+/// Đổi xe/lái xe trên chuyến đang chờ chạy, giữ nguyên `trip_code`.
+pub async fn reassign(order_id: u64, assignment: Assignment) -> laravel::Result<Trip> {
+    validate_order_id(order_id)?;
+    validate_reference_id(assignment.vehicle_id)?;
+    if let Some(driver_id) = assignment.driver_id {
+        validate_reference_id(driver_id)?;
+    }
+
+    db::transaction(async |_| {
+        let order = Order::query().lock_for_update().find_or_fail(order_id).await?;
+        let Some(mut trip) = lock_pending_trip(&order).await? else {
+            return Err(DispatchError::NotAssigned.into());
+        };
+
+        let vehicle = Vehicle::find_or_fail(assignment.vehicle_id).await?;
+        if !vehicle.is_active || vehicle.deleted_at.is_some() || vehicle.availability != VehicleAvailability::Available
+        {
+            return Err(DispatchError::VehicleUnavailable.into());
+        }
+
+        let external_driver_name = match assignment.driver_id {
+            Some(driver_id) => {
+                let driver = Driver::query().with(Driver::user).find_or_fail(driver_id).await?;
+                if !driver.user.is_active {
+                    return Err(DispatchError::DriverInactive.into());
+                }
+                None
+            }
+            None => {
+                if vehicle.ownership == VehicleOwnership::Company {
+                    return Err(DispatchError::DriverRequired.into());
+                }
+                vehicle.external_driver_name.clone()
+            }
+        };
+
+        update!(trip {
+            vehicle_id: vehicle.id,
+            driver_id: assignment.driver_id,
+            external_driver_name,
+        })
+        .await?;
+
+        Ok(trip)
+    })
+    .await
+}
+
 /// Hủy đơn nháp, hoặc hủy chuyến chờ chạy qua `trips::change_status` rồi ghi lý do.
 pub async fn cancel(order_id: u64, reason: Option<String>) -> laravel::Result<()> {
     validate_order_id(order_id)?;
@@ -465,6 +620,21 @@ fn is_order_trip_conflict(error: &laravel::Error) -> bool {
         .and_then(|db_error| db_error.as_server_error())
         .and_then(|server_error| server_error.constraint.as_deref())
         == Some("trips_order_id_unique")
+}
+
+fn validate_new_order(order: &NewOrder) -> laravel::Result<()> {
+    if order.pickups.is_empty() {
+        return Err(DispatchError::MissingPickup.into());
+    }
+
+    validate_reference_id(order.area_id)?;
+    validate_reference_id(order.customer_id)?;
+    validate_text_length(order.cargo_name.as_deref())?;
+    validate_text_length(order.rate_type.as_deref())?;
+    validate_total_weight(order.total_weight.as_ref())?;
+    validate_chargeable_weight(order.order_type, order.chargeable_weight.as_ref())?;
+    validate_stops(&order.pickups)?;
+    validate_stops(&order.deliveries)
 }
 
 fn validate_order_id(order_id: u64) -> laravel::Result<()> {
@@ -600,6 +770,56 @@ async fn save_stops(
     }
 
     Ok(())
+}
+
+async fn replace_stops(
+    order_id: u64,
+    kind: StopKind,
+    stops: &[NewStop],
+    locations: &HashMap<u64, Location>,
+) -> laravel::Result<()> {
+    let existing = RouteStop::query()
+        .filter(RouteStop::order_id.eq(order_id))
+        .filter(RouteStop::kind.eq(kind))
+        .order_by(RouteStop::sequence.asc())
+        .get()
+        .await?;
+
+    for (index, stop) in stops.iter().enumerate() {
+        let sequence = i16::try_from(index + 1).map_err(|_| laravel::Error::msg("too many route stops"))?;
+        let address = resolve_stop_address(stop, locations);
+        if let Some(existing_stop) = existing.get(index) {
+            let mut existing_stop = existing_stop.clone();
+            update!(existing_stop {
+                location_id: stop.location_id,
+                address,
+            })
+            .await?;
+        } else {
+            create!(RouteStop {
+                order_id: order_id,
+                kind: kind,
+                sequence: sequence,
+                location_id: stop.location_id,
+                address: address,
+            })
+            .await?;
+        }
+    }
+
+    for extra in existing.iter().skip(stops.len()) {
+        extra.clone().delete().await?;
+    }
+
+    Ok(())
+}
+
+fn stop_kind_order(kind: StopKind) -> u8 {
+    match kind {
+        StopKind::Pickup => 0,
+        StopKind::Delivery => 1,
+        _ => 2,
+    }
 }
 
 fn resolve_stop_address(stop: &NewStop, locations: &HashMap<u64, Location>) -> Option<String> {

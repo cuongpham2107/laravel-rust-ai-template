@@ -8,11 +8,14 @@ use serde::{Deserialize, Serialize};
 
 use crate::models::{Driver, ShiftVehicle, TripLeg, User};
 
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Enum)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Enum, halogen::HasLabel, halogen::HasOptions)]
 #[serde(rename_all = "snake_case")]
 pub enum ShiftType {
+    #[label("Cả ca")]
     Full,
+    #[label("Nửa ca sáng")]
     MorningHalf,
+    #[label("Nửa ca đêm")]
     NightHalf,
 }
 
