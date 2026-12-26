@@ -1,6 +1,6 @@
 use halogen::action::{ActionDefinition, Actions, ResourceAction};
 use halogen::form::{FileUpload, Form, FormData, Select, TextInput, Textarea, Toggle};
-use halogen::table::{IconColumn, Table, TernaryFilter, TextColumn};
+use halogen::table::{IconColumn, SelectFilter, Table, TernaryFilter, TextColumn};
 use halogen::{Action, ActionResult, Icon, Input, Notification, Status};
 use laravel::auth::Access;
 use laravel::db::Builder;
@@ -127,11 +127,47 @@ impl halogen::ResourceHooks for RouteTravelTimeResource {
                     .sortable(),
                 IconColumn::new(RouteTravelTime::is_active).label("Hoạt động").boolean(),
             ))
-            .filters((TernaryFilter::new(RouteTravelTime::is_active).label("Hoạt động"),))
+            .filters((
+                SelectFilter::query("from_location_id")
+                    .label("Điểm đi")
+                    .search_results_with(super::helpers::search_locations)
+                    .option_labels_with(super::helpers::label_locations)
+                    .query_with(
+                        |query: laravel::db::Builder<RouteTravelTime>, _user: &User, values: &[String]| {
+                            let Some(id) = values.first().and_then(|value| value.parse::<u64>().ok()) else {
+                                return query;
+                            };
+                            query.filter(RouteTravelTime::from_location_id.eq(id))
+                        },
+                    ),
+                SelectFilter::query("to_location_id")
+                    .label("Điểm đến")
+                    .search_results_with(super::helpers::search_locations)
+                    .option_labels_with(super::helpers::label_locations)
+                    .query_with(
+                        |query: laravel::db::Builder<RouteTravelTime>, _user: &User, values: &[String]| {
+                            let Some(id) = values.first().and_then(|value| value.parse::<u64>().ok()) else {
+                                return query;
+                            };
+                            query.filter(RouteTravelTime::to_location_id.eq(id))
+                        },
+                    ),
+                TernaryFilter::new(RouteTravelTime::is_active)
+                    .label("Trạng thái áp dụng")
+                    .true_label("Đang áp dụng")
+                    .false_label("Ngừng áp dụng"),
+            ))
     }
 
     fn index_header_actions(actions: Actions<Self>, _configuration: &()) -> Actions<Self> {
-        actions.add_resource_action::<ImportRouteTravelTimesAction>()
+        actions
+            .add_resource_action::<ImportRouteTravelTimesAction>()
+            .add_resource_url(
+                halogen::action::ResourceUrlAction::new("Tải file mẫu")
+                    .icon(Icon::Download)
+                    .color(halogen::Color::Gray)
+                    .url_with(|_user: &User| Ok("/admin/route-travel-times/template".to_owned())),
+            )
     }
 
     async fn create_record(data: FormData<RouteTravelTime>, _user: &User) -> laravel::Result<RouteTravelTime> {

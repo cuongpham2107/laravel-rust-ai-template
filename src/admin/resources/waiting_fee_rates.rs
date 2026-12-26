@@ -1,7 +1,8 @@
+use halogen::action::{Actions, ResourceUrlAction};
 use halogen::entries::{Infolist, RepeatableEntry, TextEntry};
 use halogen::form::{DatePicker, Form, FormData, Repeater, Section, Select, TextInput};
 use halogen::table::{SelectFilter, Table, TextColumn};
-use halogen::{HasOptions, Icon, Input, Notification, Status};
+use halogen::{Color, HasOptions, Icon, Input, Notification, Status};
 use laravel::db::{Builder, Json};
 use serde::{Deserialize, Serialize};
 
@@ -152,13 +153,62 @@ impl halogen::ResourceHooks for WaitingFeeRateResource {
                     .label("Số bậc"),
             ))
             .filters((
+                SelectFilter::query("customer_id")
+                    .label("Khách hàng")
+                    .search_results_with(super::helpers::search_customers)
+                    .option_labels_with(super::helpers::label_customers)
+                    .query_with(|query: Builder<WaitingFeeRate>, _user: &User, values: &[String]| {
+                        let Some(id) = values.first().and_then(|value| value.parse::<u64>().ok()) else {
+                            return query;
+                        };
+                        query.filter(WaitingFeeRate::customer_id.eq(id))
+                    }),
+                SelectFilter::query("surcharge_type")
+                    .label("Loại hình phụ phí")
+                    .search_results_with(super::helpers::search_term_options)
+                    .option_labels_with(super::helpers::label_terms)
+                    .query_with(|query: Builder<WaitingFeeRate>, _user: &User, values: &[String]| {
+                        match values.first().filter(|value| !value.is_empty()) {
+                            Some(value) => query.filter(WaitingFeeRate::surcharge_type.eq(value)),
+                            None => query,
+                        }
+                    }),
                 SelectFilter::new(WaitingFeeRate::stop_kind)
                     .label("Điểm dừng")
                     .enum_options(),
                 SelectFilter::new(WaitingFeeRate::waiting_mode)
-                    .label("Hình thức chờ")
+                    .label("Kiểu chờ")
                     .enum_options(),
+                SelectFilter::query("location_id")
+                    .label("Địa điểm")
+                    .search_results_with(super::helpers::search_locations)
+                    .option_labels_with(super::helpers::label_locations)
+                    .query_with(|query: Builder<WaitingFeeRate>, _user: &User, values: &[String]| {
+                        let Some(id) = values.first().and_then(|value| value.parse::<u64>().ok()) else {
+                            return query;
+                        };
+                        query.filter(WaitingFeeRate::location_id.eq(id))
+                    }),
+                SelectFilter::query("zone_id")
+                    .label("Vùng")
+                    .search_results_with(super::helpers::search_zones)
+                    .option_labels_with(super::helpers::label_zones)
+                    .query_with(|query: Builder<WaitingFeeRate>, _user: &User, values: &[String]| {
+                        let Some(id) = values.first().and_then(|value| value.parse::<u64>().ok()) else {
+                            return query;
+                        };
+                        query.filter(WaitingFeeRate::zone_id.eq(id))
+                    }),
             ))
+    }
+
+    fn index_header_actions(actions: Actions<Self>, _configuration: &()) -> Actions<Self> {
+        actions.add_resource_url(
+            ResourceUrlAction::new("Tải file mẫu")
+                .icon(Icon::Download)
+                .color(Color::Gray)
+                .url_with(|_user: &User| Ok("/admin/waiting-fee-rates/template".to_owned())),
+        )
     }
 
     fn infolist(infolist: Infolist<WaitingFeeRate>) -> Infolist<WaitingFeeRate> {

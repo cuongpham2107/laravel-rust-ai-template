@@ -66,6 +66,18 @@ pub struct CompleteMaintenanceJob {
     pub notes: Option<String>,
 }
 
+/// Thông tin hoàn thành phiếu bảo dưỡng đầy đủ theo modal hoàn thành.
+#[derive(Clone)]
+pub struct CompleteMaintenanceJobDetails {
+    pub actual_cost: Option<Decimal>,
+    pub km_at_service: Option<Decimal>,
+    pub next_service_date: Option<Date>,
+    pub notes: Option<String>,
+    pub garage: Option<String>,
+    pub technician: Option<String>,
+    pub completed_at: Option<Timestamp>,
+}
+
 /// Lỗi nghiệp vụ trong quy trình phiếu và chuyến bảo dưỡng.
 #[derive(Debug, PartialEq, Eq, thiserror::Error, Status)]
 pub enum MaintenanceError {
@@ -438,6 +450,26 @@ pub async fn sync_from_trip_status(trip: &Trip) -> laravel::Result<()> {
 
 /// Hoàn thành phiếu bảo dưỡng, ghi chi phí thực tế / km / ngày hẹn kế tiếp và đưa xe về sẵn sàng.
 pub async fn complete_job(job_id: u64, input: CompleteMaintenanceJob) -> laravel::Result<VehicleMaintenanceJob> {
+    complete_job_detailed(
+        job_id,
+        CompleteMaintenanceJobDetails {
+            actual_cost: input.actual_cost,
+            km_at_service: input.km_at_service,
+            next_service_date: input.next_service_date,
+            notes: input.notes,
+            garage: None,
+            technician: None,
+            completed_at: None,
+        },
+    )
+    .await
+}
+
+/// Hoàn thành phiếu bảo dưỡng với đủ 6 thông số thực tế trong modal hoàn thành.
+pub async fn complete_job_detailed(
+    job_id: u64,
+    input: CompleteMaintenanceJobDetails,
+) -> laravel::Result<VehicleMaintenanceJob> {
     validate_id(job_id, "VehicleMaintenanceJob")?;
 
     db::transaction_with_attempts(3, async move |_| {
@@ -457,14 +489,30 @@ pub async fn complete_job(job_id: u64, input: CompleteMaintenanceJob) -> laravel
         } else {
             job.notes.clone()
         };
+        let next_garage = input
+            .garage
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_owned)
+            .or_else(|| job.garage.clone());
+        let next_technician = input
+            .technician
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_owned)
+            .or_else(|| job.technician.clone());
 
         update!(job {
             actual_cost: input.actual_cost.clone(),
             km_at_service: input.km_at_service.clone(),
             next_service_date: input.next_service_date,
             notes: next_notes,
+            garage: next_garage,
+            technician: next_technician,
             status: MaintenanceStatus::Completed,
-            completed_at: laravel::now(),
+            completed_at: input.completed_at.unwrap_or_else(|| laravel::now().timestamp()),
         })
         .await?;
 

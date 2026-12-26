@@ -28,6 +28,8 @@ pub enum LocationType {
 pub enum GeofenceType {
     #[label("Hình tròn")]
     Circle,
+    #[label("Hình vuông")]
+    Square,
     #[label("Hình chữ nhật")]
     Rectangle,
 }
@@ -50,6 +52,9 @@ pub struct Location {
     #[default]
     pub geofence_type: GeofenceType,
     pub geofence_radius_m: Option<i32>,
+    pub geofence_square_side_m: Option<i32>,
+    pub geofence_width_m: Option<i32>,
+    pub geofence_height_m: Option<i32>,
     pub geofence_south: Option<Decimal>,
     pub geofence_west: Option<Decimal>,
     pub geofence_north: Option<Decimal>,

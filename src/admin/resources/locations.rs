@@ -1,7 +1,8 @@
 use halogen::form::{Form, FormData, Section, Select, TextInput, Textarea, Toggle, field};
-use halogen::table::{IconColumn, SelectFilter, Table, TernaryFilter, TextColumn};
+use halogen::table::{IconColumn, SelectFilter, Tab, Table, TernaryFilter, TextColumn};
 use halogen::{HasOptions, Icon, Notification, Status};
-use laravel::model::{create, update};
+use laravel::db::{self, Builder, Condition};
+use laravel::model::{Relation, create, update};
 use laravel::validation::InvalidInput;
 
 use crate::admin::{AdminNavGroup, db_errors};
@@ -40,6 +41,10 @@ fn validate_zone_requirement(data: &FormData<Location>, existing: Option<&Locati
     record_title_attribute = Location::name
 )]
 impl halogen::ResourceHooks for LocationResource {
+    fn query(query: Builder<Location>, _user: Option<&User>, _config: &()) -> Builder<Location> {
+        query.with(Location::zone.with(Zone::area))
+    }
+
     fn form(form: Form<Location>) -> Form<Location> {
         form.components((
             Select::new(Location::loc_type)
@@ -75,6 +80,21 @@ impl halogen::ResourceHooks for LocationResource {
                     .integer()
                     .min_value(1)
                     .visible_when(field(Location::geofence_type).eq("circle")),
+                TextInput::new(Location::geofence_square_side_m)
+                    .label("Cạnh hình vuông (m)")
+                    .integer()
+                    .min_value(1)
+                    .visible_when(field(Location::geofence_type).eq("square")),
+                TextInput::new(Location::geofence_width_m)
+                    .label("Chiều rộng (m)")
+                    .integer()
+                    .min_value(1)
+                    .visible_when(field(Location::geofence_type).eq("rectangle")),
+                TextInput::new(Location::geofence_height_m)
+                    .label("Chiều dài (m)")
+                    .integer()
+                    .min_value(1)
+                    .visible_when(field(Location::geofence_type).eq("rectangle")),
                 TextInput::new(Location::geofence_south)
                     .label("Cạnh Nam")
                     .numeric()
@@ -99,6 +119,16 @@ impl halogen::ResourceHooks for LocationResource {
     fn table(table: Table<Location>) -> Table<Location> {
         table
             .columns((
+                TextColumn::computed("area_code", |location: &Location| {
+                    location
+                        .zone
+                        .try_loaded()
+                        .and_then(Option::as_ref)
+                        .and_then(|zone| zone.area.try_loaded())
+                        .map_or_else(String::new, |area| area.code.clone())
+                })
+                .label("Khu vực")
+                .badge(),
                 TextColumn::new(Location::code).label("Mã").searchable().sortable(),
                 TextColumn::new(Location::name)
                     .label("Tên địa điểm")
@@ -112,9 +142,29 @@ impl halogen::ResourceHooks for LocationResource {
                     .label("Vùng")
                     .searchable()
                     .sortable(),
+                TextColumn::computed("geofence_display", geofence_display).label("Vùng kiểm tra GPS"),
                 TextColumn::new(Location::address).label("Địa chỉ").limit(50),
+                TextColumn::new(Location::statement_address)
+                    .label("Địa chỉ bảng kê")
+                    .limit(50),
                 IconColumn::new(Location::is_active).label("Hoạt động").boolean(),
             ))
+            .tabs([
+                Tab::new("all").label("Tất cả KV"),
+                Tab::new("NBA")
+                    .label("NBA")
+                    .query_with(|query, _user: &User| filter_area(query, "NBA")),
+                Tab::new("BN")
+                    .label("BN")
+                    .query_with(|query, _user: &User| filter_area(query, "BN")),
+                Tab::new("TN")
+                    .label("TN")
+                    .query_with(|query, _user: &User| filter_area(query, "TN")),
+                Tab::new("ASG")
+                    .label("ASG")
+                    .query_with(|query, _user: &User| filter_area(query, "ASG")),
+            ])
+            .default_tab("all")
             .filters((
                 SelectFilter::relationship(Location::zone, Zone::name)
                     .label("Vùng")
@@ -153,6 +203,9 @@ impl halogen::ResourceHooks for LocationResource {
             lng: data.get(Location::lng).flatten(),
             geofence_type: data.get(Location::geofence_type).unwrap_or(GeofenceType::Circle),
             geofence_radius_m: data.get(Location::geofence_radius_m).flatten(),
+            geofence_square_side_m: data.get(Location::geofence_square_side_m).flatten(),
+            geofence_width_m: data.get(Location::geofence_width_m).flatten(),
+            geofence_height_m: data.get(Location::geofence_height_m).flatten(),
             geofence_south: data.get(Location::geofence_south).flatten(),
             geofence_west: data.get(Location::geofence_west).flatten(),
             geofence_north: data.get(Location::geofence_north).flatten(),
@@ -182,6 +235,13 @@ impl halogen::ResourceHooks for LocationResource {
             geofence_radius_m: data
                 .get(Location::geofence_radius_m)
                 .unwrap_or(record.geofence_radius_m),
+            geofence_square_side_m: data
+                .get(Location::geofence_square_side_m)
+                .unwrap_or(record.geofence_square_side_m),
+            geofence_width_m: data.get(Location::geofence_width_m).unwrap_or(record.geofence_width_m),
+            geofence_height_m: data
+                .get(Location::geofence_height_m)
+                .unwrap_or(record.geofence_height_m),
             geofence_south: data
                 .get(Location::geofence_south)
                 .unwrap_or_else(|| record.geofence_south.clone()),
@@ -212,5 +272,30 @@ impl halogen::ResourceHooks for LocationResource {
 
     fn saved_notification(_record: &Location) -> Option<Notification> {
         Some(Notification::new("Đã cập nhật địa điểm").status(Status::Success))
+    }
+}
+
+fn filter_area(query: Builder<Location>, code: &'static str) -> Builder<Location> {
+    let condition: Condition = db::raw!(
+        "locations.zone_id IN (
+            SELECT z.id FROM zones z INNER JOIN areas a ON a.id = z.area_id WHERE a.code = {code}
+        )"
+    )
+    .into();
+    query.filter(condition)
+}
+
+fn geofence_display(location: &Location) -> String {
+    match location.geofence_type {
+        GeofenceType::Circle => location
+            .geofence_radius_m
+            .map_or_else(|| "Mặc định".to_owned(), |radius| format!("{radius} m")),
+        GeofenceType::Square => location
+            .geofence_square_side_m
+            .map_or_else(|| "Hình vuông".to_owned(), |side| format!("Hình vuông {side} m")),
+        GeofenceType::Rectangle => match (location.geofence_width_m, location.geofence_height_m) {
+            (Some(width), Some(height)) => format!("Hình chữ nhật {width}m × {height}m"),
+            _ => "Hình chữ nhật".to_owned(),
+        },
     }
 }

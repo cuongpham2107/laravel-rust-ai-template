@@ -131,6 +131,12 @@ pub async fn record(entry: ActivityEntry) -> laravel::Result<()> {
     Ok(())
 }
 
+/// Nhãn tiếng Việt cho tên trường trong bảng so sánh biến động nhật ký hoạt động.
+#[must_use]
+pub fn field_label(field: &str) -> &'static str {
+    format_field_label(field)
+}
+
 /// Ánh xạ tên cột kỹ thuật sang nhãn tiếng Việt dễ đọc.
 #[must_use]
 pub fn format_field_label(field: &str) -> &'static str {

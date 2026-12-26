@@ -258,6 +258,21 @@ fn geofence_distance(location: &Location, phone: (f64, f64)) -> Option<(i32, Geo
 
             Some((distance_m, status))
         }
+        GeofenceType::Square => {
+            let center = geo::point(location.lat.as_ref()?, location.lng.as_ref()?)?;
+            let radius_m = location
+                .geofence_square_side_m
+                .map(|side| side / 2)
+                .or(location.geofence_radius_m)?;
+            let distance_m = geo::haversine_m(phone, center).round() as i32;
+            let status = if distance_m <= radius_m {
+                GeoCheckStatus::Valid
+            } else {
+                GeoCheckStatus::OutOfRange
+            };
+
+            Some((distance_m, status))
+        }
         GeofenceType::Rectangle => {
             let south = location.geofence_south.as_ref()?.to_f64()?;
             let west = location.geofence_west.as_ref()?.to_f64()?;

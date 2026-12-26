@@ -1,6 +1,8 @@
+use halogen::action::{Actions, ResourceUrlAction};
 use halogen::form::{Form, FormData, TextInput, Textarea, Toggle};
-use halogen::table::{IconColumn, Table, TernaryFilter, TextColumn};
-use halogen::{Icon, Notification, Status};
+use halogen::table::{IconColumn, SelectFilter, Table, TernaryFilter, TextColumn};
+use halogen::{Color, Icon, Notification, Status};
+use laravel::db::Builder;
 use laravel::model::{create, update};
 
 use crate::admin::{AdminNavGroup, db_errors};
@@ -17,6 +19,10 @@ use crate::models::{FeeType, FeeTypePolicy, User};
     record_title_attribute = FeeType::name
 )]
 impl halogen::ResourceHooks for FeeTypeResource {
+    fn query(query: Builder<FeeType>, _user: Option<&User>, _configuration: &()) -> Builder<FeeType> {
+        query.with_count(FeeType::rates)
+    }
+
     fn form(form: Form<FeeType>) -> Form<FeeType> {
         form.components((
             TextInput::new(FeeType::code)
@@ -49,9 +55,57 @@ impl halogen::ResourceHooks for FeeTypeResource {
                     .searchable()
                     .sortable(),
                 TextColumn::new(FeeType::sort_order).label("Thứ tự").sortable(),
+                TextColumn::count(FeeType::rates).label("Số đơn giá"),
                 IconColumn::new(FeeType::is_active).label("Hoạt động").boolean(),
             ))
-            .filters((TernaryFilter::new(FeeType::is_active).label("Hoạt động"),))
+            .filters((
+                SelectFilter::query("search")
+                    .label("Tìm kiếm")
+                    .search_results_with(super::helpers::search_term_options)
+                    .option_labels_with(super::helpers::label_terms)
+                    .query_with(|query: Builder<FeeType>, _user: &User, values: &[String]| {
+                        let Some(term) = values.first().filter(|value| !value.is_empty()) else {
+                            return query;
+                        };
+                        let pattern = format!("%{}%", term.to_lowercase());
+                        let condition: laravel::db::Condition = laravel::db::raw!(
+                            "lower(fee_types.code) LIKE {pattern} OR lower(fee_types.name) LIKE {pattern}"
+                        )
+                        .into();
+                        query.filter(condition)
+                    }),
+                TernaryFilter::new(FeeType::is_active).label("Hoạt động"),
+                halogen::table::QueryFilter::new("has_rates")
+                    .label("Có đơn giá")
+                    .toggle()
+                    .query_with(|query: Builder<FeeType>, _user: &User| {
+                        let condition: laravel::db::Condition = laravel::db::raw!(
+                            "EXISTS (SELECT 1 FROM fee_rates fr WHERE fr.fee_type_id = fee_types.id)"
+                        )
+                        .into();
+                        query.filter(condition)
+                    }),
+            ))
+            .search_with(|query: Builder<FeeType>, _user: &User, search: &str| {
+                let term = search.trim();
+                if term.is_empty() {
+                    return query;
+                }
+                let pattern = format!("%{}%", term.to_lowercase());
+                let condition: laravel::db::Condition =
+                    laravel::db::raw!("lower(fee_types.code) LIKE {pattern} OR lower(fee_types.name) LIKE {pattern}")
+                        .into();
+                query.filter(condition)
+            })
+    }
+
+    fn index_header_actions(actions: Actions<Self>, _configuration: &()) -> Actions<Self> {
+        actions.add_resource_url(
+            ResourceUrlAction::new("Tải file mẫu")
+                .icon(Icon::Download)
+                .color(Color::Gray)
+                .url_with(|_user: &User| Ok("/admin/fee-types/template".to_owned())),
+        )
     }
 
     async fn create_record(data: FormData<FeeType>, _user: &User) -> laravel::Result<FeeType> {

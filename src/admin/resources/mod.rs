@@ -7,6 +7,7 @@ mod drivers;
 mod fee_rates;
 mod fee_types;
 mod freight_rates;
+mod helpers;
 mod locations;
 mod orders;
 mod overtime_registrations;
@@ -25,17 +26,19 @@ use crate::models::User;
 use crate::services::imports::ImportReport;
 
 pub use crate::actions::pricing_admin::{FeeRatePlaceRow, WaitingFeeTierRow};
-pub use activity_logs::ActivityLogResource;
+pub use activity_logs::{ActivityLogResource, ViewActivityLogDetail};
 pub use areas::AreaResource;
 pub use customers::{CustomerInput, CustomerResource};
 pub use documents::{DocumentResource, ImportDocumentsAction, ImportDocumentsInput};
 pub use driver_shifts::{
-    BulkCreateShifts, BulkCreateShiftsInput, DriverShiftResource, EndShiftOnBehalf, EndShiftOnBehalfInput,
+    BulkCreateShifts, BulkCreateShiftsInput, DriverShiftResource, EndShiftAction, EndShiftOnBehalf,
+    EndShiftOnBehalfInput,
 };
-pub use drivers::{DriverInput, DriverResource};
+pub use drivers::{DriverInput, DriverResource, LockDriverAccount, ResetDriverPassword, UnlockDriverAccount};
 pub use fee_rates::{FeeRateInput, FeeRateResource};
 pub use fee_types::FeeTypeResource;
 pub use freight_rates::{FreightRateInput, FreightRateResource, ImportFreightRatesAction, ImportFreightRatesInput};
+pub use helpers::ResetUserPasswordInput;
 pub use locations::LocationResource;
 pub use orders::{
     DeleteDraftOrder, ImportOrderPackagesAction, ImportOrderPackagesInput, OrderResource, ReplicateOrder,
@@ -43,7 +46,7 @@ pub use orders::{
 pub use overtime_registrations::{ConfirmOvertime, OvertimeRegistrationResource, RejectOvertime};
 pub use roles::RoleResource;
 pub use route_travel_times::{ImportRouteTravelTimesAction, ImportRouteTravelTimesInput, RouteTravelTimeResource};
-pub use staff_accounts::StaffAccountResource;
+pub use staff_accounts::{LockStaffAccount, ResetStaffPassword, StaffAccountResource, UnlockStaffAccount};
 pub use trips::{
     CancelRunningTrip, CancelRunningTripInput, CreateTrackingLink, EditTripCheckpoint, EditTripCheckpointInput,
     HandoverTrip, HandoverTripInput, ResolveKmReportActionInput, ResolveTripKmReport, TripResource,
@@ -52,7 +55,7 @@ pub use vehicle_maintenance_jobs::{
     CompleteMaintenanceJobAction, CompleteMaintenanceJobInput, CreateMaintenanceJobInput, CreateMaintenanceJobWithTrip,
     VehicleMaintenanceJobResource,
 };
-pub use vehicles::{CreateVehicleOwner, VehicleResource};
+pub use vehicles::{CreateVehicleOwner, VehicleInput, VehicleResource};
 pub use waiting_fee_rates::{WaitingFeeRateInput, WaitingFeeRateResource};
 pub use zones::ZoneResource;
 
@@ -94,4 +97,5 @@ pub fn register_master_and_pricing(panel: Panel<User, halogen::Admin>) -> Panel<
         .resource::<FeeTypeResource>()
         .resource::<FeeRateResource>()
         .resource::<RouteTravelTimeResource>()
+        .authenticated_routes(crate::admin::pages::downloads::routes)
 }

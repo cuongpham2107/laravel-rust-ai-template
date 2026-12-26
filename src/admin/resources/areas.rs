@@ -1,6 +1,7 @@
-use halogen::form::{Form, FormData, Select, TextInput, Toggle};
+use halogen::form::{ColorPicker, Form, FormData, Select, TextInput, Toggle};
 use halogen::table::{IconColumn, Table, TernaryFilter, TextColumn};
 use halogen::{HasOptions, Icon, Notification, Status};
+use laravel::db::Builder;
 use laravel::model::{create, update};
 
 use crate::admin::{AdminNavGroup, db_errors};
@@ -17,6 +18,10 @@ use crate::models::{Area, AreaPolicy, OrderType, User};
     record_title_attribute = Area::name
 )]
 impl halogen::ResourceHooks for AreaResource {
+    fn query(query: Builder<Area>, _user: Option<&User>, _configuration: &()) -> Builder<Area> {
+        query.with_count(Area::zones)
+    }
+
     fn form(form: Form<Area>) -> Form<Area> {
         form.components((
             TextInput::new(Area::code)
@@ -29,8 +34,11 @@ impl halogen::ResourceHooks for AreaResource {
                 .required()
                 .max_length(255),
             Select::new(Area::order_type).label("Loại đơn").enum_options(),
-            TextInput::new(Area::color).label("Màu hiển thị").max_length(255),
-            TextInput::new(Area::sort_order).label("Thứ tự").integer().default(0),
+            ColorPicker::new(Area::color).label("Màu sắc"),
+            TextInput::new(Area::sort_order)
+                .label("Thứ tự hiển thị")
+                .integer()
+                .default(0),
             Toggle::new(Area::is_active).label("Đang hoạt động").default(true),
             Toggle::new(Area::excess_travel_as_loading)
                 .label("Tính di chuyển thừa vào chờ bốc")
@@ -48,6 +56,8 @@ impl halogen::ResourceHooks for AreaResource {
                     .badge()
                     .labels(OrderType::options()),
                 TextColumn::new(Area::sort_order).label("Thứ tự").sortable(),
+                TextColumn::new(Area::color).label("Màu"),
+                TextColumn::count(Area::zones).label("Số vùng"),
                 IconColumn::new(Area::is_active).label("Hoạt động").boolean(),
             ))
             .filters((TernaryFilter::new(Area::is_active).label("Hoạt động"),))

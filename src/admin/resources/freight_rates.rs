@@ -1,8 +1,8 @@
-use halogen::action::{ActionDefinition, Actions, ResourceAction};
+use halogen::action::{ActionDefinition, Actions, ResourceAction, ResourceUrlAction};
 use halogen::entries::{Infolist, RepeatableEntry, TextEntry};
 use halogen::form::{DatePicker, FileUpload, Form, FormData, Repeater, Section, Select, TextInput, Textarea};
 use halogen::table::{SelectFilter, Table, TextColumn};
-use halogen::{Action, ActionResult, HasOptions, Icon, Input, Notification, Status};
+use halogen::{Action, ActionResult, Color, HasOptions, Icon, Input, Notification, Status};
 use laravel::auth::Access;
 use laravel::db::{Builder, Json};
 use laravel::validation::InvalidInput;
@@ -212,13 +212,97 @@ impl halogen::ResourceHooks for FreightRateResource {
                 TextColumn::computed("tiers_count", |rate: &FreightRate| rate.tiers.len().to_string()).label("Số bậc"),
             ))
             .filters((
-                SelectFilter::relationship(FreightRate::customer, Customer::name).label("Khách hàng"),
-                SelectFilter::new(FreightRate::cargo_type)
+                SelectFilter::query("customer_id")
+                    .label("Khách hàng")
+                    .search_results_with(super::helpers::search_customers)
+                    .option_labels_with(super::helpers::label_customers)
+                    .query_with(|query: Builder<FreightRate>, _user: &User, values: &[String]| {
+                        let Some(id) = values.first().and_then(|value| value.parse::<u64>().ok()) else {
+                            return query;
+                        };
+                        query.filter(FreightRate::customer_id.eq(id))
+                    }),
+                SelectFilter::query("pricing_method")
+                    .label("Phương thức tính giá")
+                    .options([
+                        ("by_vehicle", "Theo tải trọng xe"),
+                        ("by_trip", "Theo chuyến"),
+                        ("by_weight_range", "Theo khoảng trọng tải hàng"),
+                    ])
+                    .query_with(|query: Builder<FreightRate>, _user: &User, values: &[String]| {
+                        let method = match values.first().map(String::as_str) {
+                            Some("by_vehicle" | "by_trip" | "Theo chuyến" | "Theo tải trọng xe") => {
+                                Some(PricingMethod::ByVehicle)
+                            }
+                            Some("by_weight_range" | "Theo khoảng trọng tải hàng") => {
+                                Some(PricingMethod::ByWeightRange)
+                            }
+                            _ => None,
+                        };
+                        match method {
+                            Some(method) => query.filter(FreightRate::pricing_method.eq(method)),
+                            None => query,
+                        }
+                    }),
+                SelectFilter::query("cargo_type")
                     .label("Loại hàng")
-                    .enum_options(),
-                SelectFilter::new(FreightRate::pricing_method)
-                    .label("Cách tính")
-                    .enum_options(),
+                    .options([("gcr", "Hàng thường (GCR)"), ("dgr", "Hàng nguy hiểm (DGR)")])
+                    .query_with(|query: Builder<FreightRate>, _user: &User, values: &[String]| {
+                        let Some(value) = values.first() else {
+                            return query;
+                        };
+                        let cargo = match value.as_str() {
+                            "gcr" | "GCR" => Some(CargoType::Gcr),
+                            "dgr" | "DGR" => Some(CargoType::Dgr),
+                            other => serde_json::from_value(serde_json::Value::String(other.to_owned())).ok(),
+                        };
+                        match cargo {
+                            Some(cargo) => query.filter(FreightRate::cargo_type.eq(cargo)),
+                            None => query,
+                        }
+                    }),
+                SelectFilter::query("rate_type")
+                    .label("Loại hình")
+                    .options([
+                        ("Chuẩn", "Chuẩn"),
+                        ("2 điểm trả", "2 điểm trả"),
+                        ("CLC/SDV", "CLC/SDV"),
+                        ("Hàng lạnh", "Hàng lạnh"),
+                        ("KIOWAY 1", "KIOWAY 1"),
+                        ("KIOWAY 2", "KIOWAY 2"),
+                        ("NGOÀI", "NGOÀI"),
+                        ("NÚI PHÁO", "NÚI PHÁO"),
+                    ])
+                    .query_with(|query: Builder<FreightRate>, _user: &User, values: &[String]| {
+                        let Some(value) = values.first().filter(|value| !value.is_empty()) else {
+                            return query;
+                        };
+                        let condition: laravel::db::Condition = laravel::db::raw!(
+                            "(freight_rates.rate_type = {value} OR (lower({value}) = 'chuẩn' AND freight_rates.rate_type = ''))"
+                        )
+                        .into();
+                        query.filter(condition)
+                    }),
+                SelectFilter::query("origin_zone_id")
+                    .label("Khu vực đi")
+                    .search_results_with(super::helpers::search_zones)
+                    .option_labels_with(super::helpers::label_zones)
+                    .query_with(|query: Builder<FreightRate>, _user: &User, values: &[String]| {
+                        let Some(id) = values.first().and_then(|value| value.parse::<u64>().ok()) else {
+                            return query;
+                        };
+                        query.filter(FreightRate::origin_zone_id.eq(id))
+                    }),
+                SelectFilter::query("destination_zone_id")
+                    .label("Khu vực đến")
+                    .search_results_with(super::helpers::search_zones)
+                    .option_labels_with(super::helpers::label_zones)
+                    .query_with(|query: Builder<FreightRate>, _user: &User, values: &[String]| {
+                        let Some(id) = values.first().and_then(|value| value.parse::<u64>().ok()) else {
+                            return query;
+                        };
+                        query.filter(FreightRate::destination_zone_id.eq(id))
+                    }),
             ))
     }
 
@@ -272,7 +356,14 @@ impl halogen::ResourceHooks for FreightRateResource {
     }
 
     fn index_header_actions(actions: Actions<Self>, _configuration: &()) -> Actions<Self> {
-        actions.add_resource_action::<ImportFreightRatesAction>()
+        actions
+            .add_resource_action::<ImportFreightRatesAction>()
+            .add_resource_url(
+                ResourceUrlAction::new("Tải file mẫu")
+                    .icon(Icon::Download)
+                    .color(Color::Gray)
+                    .url_with(|_user: &User| Ok("/admin/freight-rates/template".to_owned())),
+            )
     }
 
     async fn mutate_before_fill(

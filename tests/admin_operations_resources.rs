@@ -570,9 +570,11 @@ async fn maintenance_resource_creates_job_with_trip_and_completes_it(app: Applic
             .call_action::<VehicleMaintenanceJobResource, CompleteMaintenanceJobAction>(
                 job.id,
                 CompleteMaintenanceJobInput {
+                    completed_at: None,
                     actual_cost: Some(km(4_200_000)),
                     km_at_service: Some(km(125_000)),
-                    next_service_date: Some(date(2027, 3, 28)),
+                    garage: None,
+                    technician: None,
                     notes: Some("Đã thay dầu".to_owned()),
                 },
             )
@@ -738,9 +740,11 @@ async fn viewer_only_role_is_forbidden_on_operations_actions(app: Application) -
             .call_action::<VehicleMaintenanceJobResource, CompleteMaintenanceJobAction>(
                 job.id,
                 CompleteMaintenanceJobInput {
+                    completed_at: None,
                     actual_cost: None,
                     km_at_service: None,
-                    next_service_date: None,
+                    garage: None,
+                    technician: None,
                     notes: None,
                 },
             )

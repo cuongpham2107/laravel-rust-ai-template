@@ -254,6 +254,7 @@ pub fn panel() -> Panel<User, Admin> {
                 pages::TripStatisticsReport::COMPONENT,
                 "Admin/DriverDutyReport",
                 "Admin/DriverMonthlyKmReport",
+                "Admin/DriverShiftCalendar",
                 "Admin/DriverTimesheetReport",
                 "Admin/GoogleMapTracking",
                 "Admin/VehicleKmCycleReport",

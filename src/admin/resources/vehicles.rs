@@ -1,10 +1,10 @@
-use halogen::action::{ActionDefinition, Actions, ResourceAction};
+use halogen::action::{ActionDefinition, Actions, ResourceAction, ResourceUrlAction};
 use halogen::entries::{Infolist, RepeatableEntry, TextEntry};
 use halogen::form::{Form, FormData, Section as EntrySection, Select, TextInput, Textarea, Toggle};
-use halogen::table::{IconColumn, SelectFilter, Table, TernaryFilter, TextColumn};
-use halogen::{Action, ActionResult, HasOptions, Icon, Input, Notification, Status};
+use halogen::table::{IconColumn, SelectFilter, Table, TextColumn};
+use halogen::{Action, ActionResult, Color, HasOptions, Icon, Input, Notification, Status};
 use laravel::auth::Access;
-use laravel::db::Builder;
+use laravel::db::{Builder, Condition};
 use laravel::model::{Relation, create, update};
 use serde::{Deserialize, Serialize};
 
@@ -13,6 +13,14 @@ use crate::models::{
     DocumentType, Driver, User, Vehicle, VehicleAvailability, VehicleOwner, VehicleOwnership, VehiclePolicy,
     VehicleType, WorkShift,
 };
+
+#[derive(Input, Serialize, Deserialize)]
+pub struct VehicleInput {
+    #[serde(default)]
+    pub even_driver_id: Option<u64>,
+    #[serde(default)]
+    pub odd_driver_id: Option<u64>,
+}
 
 #[derive(Action)]
 pub struct CreateVehicleOwner;
@@ -97,6 +105,7 @@ fn format_shift_drivers(vehicle: &Vehicle) -> String {
 #[halogen::resource(
     model = Vehicle,
     policy = VehiclePolicy,
+    input = VehicleInput,
     slug = "vehicles",
     navigation_group = AdminNavGroup::Management,
     navigation_icon = Icon::Truck,
@@ -164,6 +173,14 @@ impl halogen::ResourceHooks for VehicleResource {
             TextInput::new(Vehicle::external_driver_name)
                 .label("Lái xe thuê ngoài")
                 .max_length(255),
+            Select::new(VehicleInput::even_driver_id)
+                .label("Lái xe ca chẵn")
+                .search_results_with(super::helpers::search_drivers)
+                .option_label_with(|id: u64| async move { super::helpers::option_label_driver(id).await }),
+            Select::new(VehicleInput::odd_driver_id)
+                .label("Lái xe ca lẻ")
+                .search_results_with(super::helpers::search_drivers)
+                .option_label_with(|id: u64| async move { super::helpers::option_label_driver(id).await }),
             Textarea::new(Vehicle::notes).label("Ghi chú"),
             Toggle::new(Vehicle::is_active).label("Đang hoạt động").default(true),
         ))
@@ -214,6 +231,12 @@ impl halogen::ResourceHooks for VehicleResource {
                 })
                 .label("Chủ xe"),
                 TextColumn::new(Vehicle::load_capacity).label("Tải trọng (tấn)"),
+                TextColumn::new(Vehicle::cargo_volume).label("Số khối (m³)"),
+                TextColumn::new(Vehicle::door_count).label("Số cửa"),
+                TextColumn::new(Vehicle::make).label("Hãng xe"),
+                TextColumn::new(Vehicle::model_year).label("Năm SX"),
+                TextColumn::new(Vehicle::odometer_km).label("Số km"),
+                TextColumn::new(Vehicle::km_limit).label("Định mức km"),
                 TextColumn::new(Vehicle::ownership)
                     .label("Sở hữu")
                     .badge()
@@ -223,20 +246,93 @@ impl halogen::ResourceHooks for VehicleResource {
                     .badge()
                     .labels(VehicleAvailability::options()),
                 TextColumn::computed("shift_drivers", format_shift_drivers).label("Lái xe chẵn/lẻ"),
+                TextColumn::new(Vehicle::external_driver_name).label("Lái xe thuê ngoài"),
                 IconColumn::new(Vehicle::is_active).label("Hoạt động").boolean(),
             ))
             .filters((
-                SelectFilter::new(Vehicle::vehicle_type).label("Loại xe").enum_options(),
-                SelectFilter::new(Vehicle::ownership).label("Sở hữu").enum_options(),
-                SelectFilter::new(Vehicle::availability)
+                SelectFilter::query("status")
                     .label("Trạng thái")
-                    .enum_options(),
-                TernaryFilter::new(Vehicle::is_active).label("Hoạt động"),
+                    .options([("on", "Sẵn sàng"), ("off", "Tắt hoạt động"), ("bdsc", "Bảo dưỡng")])
+                    .query_with(|query: Builder<Vehicle>, _user: &User, values: &[String]| {
+                        match values.first().map(String::as_str) {
+                            Some("on") => query.filter(
+                                Vehicle::is_active.eq(true) & Vehicle::availability.eq(VehicleAvailability::Available),
+                            ),
+                            Some("off") => query.filter(Vehicle::is_active.eq(false)),
+                            Some("bdsc") => query.filter(Vehicle::availability.eq(VehicleAvailability::Maintenance)),
+                            _ => query,
+                        }
+                    }),
+                SelectFilter::query("type")
+                    .label("Quản lý xe")
+                    .options([("company", "Xe công ty"), ("rent", "Xe thuê")])
+                    .query_with(|query: Builder<Vehicle>, _user: &User, values: &[String]| {
+                        match values.first().map(String::as_str) {
+                            Some("company") => query.filter(Vehicle::ownership.eq(VehicleOwnership::Company)),
+                            Some("rent") => query.filter(Vehicle::ownership.eq(VehicleOwnership::Rent)),
+                            _ => query,
+                        }
+                    }),
+                SelectFilter::query("place")
+                    .label("Khu vực / Trạm")
+                    .options([
+                        ("NBA", "NBA (Nội Bài)"),
+                        ("BN", "BN (Bắc Ninh)"),
+                        ("TN", "TN (Thái Nguyên)"),
+                        ("ASG", "ASG"),
+                    ])
+                    .query_with(|query: Builder<Vehicle>, _user: &User, values: &[String]| {
+                        let Some(code) = values.first().filter(|value| !value.is_empty()) else {
+                            return query;
+                        };
+                        let condition: Condition = laravel::db::raw!(
+                            "vehicles.id IN (
+                                SELECT t.vehicle_id
+                                FROM trips t
+                                INNER JOIN orders o ON o.id = t.order_id
+                                INNER JOIN areas a ON a.id = o.area_id
+                                WHERE a.code = {code}
+                            )"
+                        )
+                        .into();
+                        query.filter(condition)
+                    }),
             ))
     }
 
     fn index_header_actions(actions: Actions<Self>, _configuration: &()) -> Actions<Self> {
-        actions.add_resource_action::<CreateVehicleOwner>()
+        actions.add_resource_action::<CreateVehicleOwner>().add_resource_url(
+            ResourceUrlAction::new("Xuất Excel")
+                .icon(Icon::Download)
+                .color(Color::Success)
+                .url_with(|_user: &User| Ok("/admin/vehicles/export".to_owned())),
+        )
+    }
+
+    async fn mutate_before_fill(data: &mut FormData<Vehicle>, vehicle: &Vehicle, _user: &User) -> laravel::Result<()> {
+        let drivers = Driver::query()
+            .filter(Driver::vehicle_id.eq(vehicle.id) & Driver::work_shift.is_not_null())
+            .get()
+            .await?;
+        let even = drivers
+            .iter()
+            .find(|driver| driver.work_shift == Some(WorkShift::Even))
+            .map(|driver| driver.id);
+        let odd = drivers
+            .iter()
+            .find(|driver| driver.work_shift == Some(WorkShift::Odd))
+            .map(|driver| driver.id);
+        data.insert(VehicleInput::even_driver_id, even);
+        data.insert(VehicleInput::odd_driver_id, odd);
+        Ok(())
+    }
+
+    async fn after_create(record: &Vehicle, input: &VehicleInput, _user: &User) -> laravel::Result<()> {
+        sync_driver_shifts(record.id, input).await
+    }
+
+    async fn after_save(record: &Vehicle, input: &VehicleInput, _user: &User) -> laravel::Result<()> {
+        sync_driver_shifts(record.id, input).await
     }
 
     async fn create_record(data: FormData<Vehicle>, _user: &User) -> laravel::Result<Vehicle> {
@@ -312,4 +408,35 @@ impl halogen::ResourceHooks for VehicleResource {
     fn saved_notification(_record: &Vehicle) -> Option<Notification> {
         Some(Notification::new("Đã cập nhật xe").status(Status::Success))
     }
+}
+
+async fn sync_driver_shifts(vehicle_id: u64, input: &VehicleInput) -> laravel::Result<()> {
+    for (driver_id, shift) in [
+        (input.even_driver_id, WorkShift::Even),
+        (input.odd_driver_id, WorkShift::Odd),
+    ] {
+        let Some(driver_id) = driver_id else {
+            continue;
+        };
+        let Some(driver) = Driver::find(driver_id).await? else {
+            continue;
+        };
+        let previous = Driver::query()
+            .filter(Driver::vehicle_id.eq(vehicle_id) & Driver::work_shift.eq(shift) & Driver::id.ne(driver.id))
+            .get()
+            .await?;
+        for mut old in previous {
+            update!(old {
+                vehicle_id: None::<u64>,
+            })
+            .await?;
+        }
+        let mut driver = driver;
+        update!(driver {
+            vehicle_id: Some(vehicle_id),
+            work_shift: Some(shift),
+        })
+        .await?;
+    }
+    Ok(())
 }
