@@ -38,7 +38,7 @@ Hiện trạng:
 - `src/actions/handovers.rs`: bàn giao chuyến, chọn/đổi người nhận, nhận chuyến.
 - `src/actions/km_reports.rs`: báo sai km, xử lý sửa km, từ chối báo cáo.
 - Thêm hai hàm phụ vào `src/actions/trips.rs` (của `tms-dieu-phoi`):
-  - `derive_status(kind, delivery_stops, marks) -> TripStatus`: tính bước đích của chuyến từ danh sách mốc đã lưu (mục 7.2), rồi mới gọi `trips::change_status`.
+  - `derive_status(kind, pickup_stops, delivery_stops, marks) -> TripStatus`: tính bước đích của chuyến từ danh sách mốc đã lưu (mục 7.2), rồi mới gọi `trips::change_status`. Đang giao khi số `stop_id` khác nhau của mốc `LeftPickup` đạt `pickup_stops`; đã giao khi số `stop_id` khác nhau của mốc `Completed` đạt `delivery_stops`.
   - `sync_legs(trip_id) -> laravel::Result<Vec<TripLeg>>`: gom mốc và các lần bàn giao hiện có của chuyến, truyền `Crew::HiredVehicle` nếu `vehicle.ownership == VehicleOwnership::Rent` (ngược lại truyền `Crew::CompanyVehicle`), gọi `support::km::trip_legs`, cập nhật `start_km`, `end_km`, `loaded_km` của các dòng `trip_legs` trong giao dịch hiện tại.
 - **Lý do chọn:** tách rõ ranh giới từng nghiệp vụ, bỏ hẳn observer; mọi nơi sửa mốc hay bàn giao đều gọi trực tiếp `sync_legs` và `derive_status` → `change_status`.
 
@@ -115,11 +115,12 @@ Mọi hàm ghi chạy trong `db::transaction_with_attempts(3, async |tx| ...)` (
 // src/actions/trips.rs (bổ sung hai hàm vào file của tms-dieu-phoi)
 pub fn derive_status(
     kind: TripKind,
+    pickup_stops: usize,
     delivery_stops: usize,
     marks: &[TripCheckpoint],
 ) -> TripStatus;
 ```
-Tính bước đích của chuyến từ loại chuyến, số điểm trả và toàn bộ mốc đã ghi.
+Tính bước đích của chuyến từ loại chuyến, số điểm lấy, số điểm trả và toàn bộ mốc đã ghi.
 
 ```rust
 pub async fn sync_legs(trip_id: u64) -> laravel::Result<Vec<TripLeg>>;

@@ -3068,6 +3068,7 @@ dependencies = [
 name = "laravel-rust-demo"
 version = "0.1.0"
 dependencies = [
+ "calamine",
  "halogen",
  "halogen-react",
  "hex",

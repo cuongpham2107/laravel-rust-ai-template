@@ -2,13 +2,17 @@ use std::collections::HashSet;
 
 use laravel::db::{self, DatabaseError};
 use laravel::errors::Status;
-use laravel::model::ModelNotFound;
+use laravel::model::{ModelNotFound, update};
 use laravel::time::Timestamp;
 
 use crate::actions::maintenance;
 use crate::jobs::charges::CalculateTripCharge;
-use crate::models::{Driver, Order, Trip, TripKind, TripStatus};
+use crate::models::{
+    CheckpointType, Driver, Order, RouteStop, StopKind, Trip, TripCheckpoint, TripKind, TripLeg, TripStatus, Vehicle,
+    VehicleOwnership,
+};
 use crate::services::notifications::{self, NewNotification};
+use crate::support::km::{self, Crew, Handover, Mark, ShiftDriver, TripRun};
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error, Status)]
 pub enum TripStatusError {
@@ -23,6 +27,10 @@ pub enum TripStatusError {
 
 /// Hàm duy nhất ghi `trips.status` sau khi chuyến đã tạo.
 pub async fn change_status(trip_id: u64, to: TripStatus, at: Timestamp) -> laravel::Result<Trip> {
+    Box::pin(change_status_inner(trip_id, to, at)).await
+}
+
+async fn change_status_inner(trip_id: u64, to: TripStatus, at: Timestamp) -> laravel::Result<Trip> {
     if i64::try_from(trip_id).is_err() {
         return Err(ModelNotFound {
             model: "Trip",
@@ -149,6 +157,133 @@ async fn notify_trip_status_change(trip: &Trip, to: TripStatus, at: Timestamp) -
     }
 
     Ok(())
+}
+
+/// Tính bước đích của chuyến từ loại chuyến, số điểm lấy, số điểm trả và toàn bộ mốc đã ghi.
+#[must_use]
+pub fn derive_status(
+    kind: TripKind,
+    pickup_stops: usize,
+    delivery_stops: usize,
+    marks: &[TripCheckpoint],
+) -> TripStatus {
+    if kind != TripKind::Cargo {
+        return TripStatus::Started;
+    }
+
+    let completed_stops: HashSet<u64> = marks
+        .iter()
+        .filter(|mark| mark.checkpoint_type == CheckpointType::Completed)
+        .filter_map(|mark| mark.stop_id)
+        .collect();
+    if delivery_stops > 0 && completed_stops.len() >= delivery_stops {
+        return TripStatus::Delivered;
+    }
+
+    let left_pickup_stops: HashSet<u64> = marks
+        .iter()
+        .filter(|mark| mark.checkpoint_type == CheckpointType::LeftPickup)
+        .filter_map(|mark| mark.stop_id)
+        .collect();
+    if pickup_stops > 0 && left_pickup_stops.len() >= pickup_stops {
+        return TripStatus::Delivering;
+    }
+
+    TripStatus::Started
+}
+
+/// Tải mốc và các lần bàn giao của chuyến, gọi `support::km::trip_legs` và lưu lại `start_km`,
+/// `end_km`, `loaded_km` cho từng chặng.
+pub async fn sync_legs(trip_id: u64) -> laravel::Result<Vec<TripLeg>> {
+    let trip = Trip::query().find_or_fail(trip_id).await?;
+    let mut legs = TripLeg::query()
+        .filter(TripLeg::trip_id.eq(trip_id))
+        .order_by(TripLeg::sequence.asc())
+        .lock_for_update()
+        .get()
+        .await?;
+    if legs.is_empty() {
+        return Ok(legs);
+    }
+
+    let checkpoints = TripCheckpoint::query()
+        .filter(TripCheckpoint::trip_id.eq(trip_id))
+        .order_by(TripCheckpoint::occurred_at.asc())
+        .order_by(TripCheckpoint::id.asc())
+        .get()
+        .await?;
+
+    let delivery_stops = if trip.kind == TripKind::Cargo {
+        let order_id = trip
+            .order_id
+            .ok_or_else(|| laravel::Error::msg("cargo trip is missing order_id"))?;
+        usize::try_from(
+            RouteStop::query()
+                .filter(RouteStop::order_id.eq(order_id))
+                .filter(RouteStop::kind.eq(StopKind::Delivery))
+                .count()
+                .await?,
+        )
+        .unwrap_or(0)
+    } else {
+        0
+    };
+
+    let marks: Vec<Mark> = checkpoints
+        .iter()
+        .map(|checkpoint| Mark {
+            kind: checkpoint.checkpoint_type,
+            at: checkpoint.adjusted_at.unwrap_or(checkpoint.occurred_at),
+            km: checkpoint.km_reading.clone(),
+        })
+        .collect();
+
+    let vehicle = Vehicle::find_or_fail(trip.vehicle_id).await?;
+    let crew = if vehicle.ownership == VehicleOwnership::Rent {
+        Crew::HiredVehicle
+    } else {
+        let first = shift_driver(&legs[0]).ok_or_else(|| laravel::Error::msg("the first leg is missing a driver"))?;
+        let swaps: Vec<&TripCheckpoint> = checkpoints
+            .iter()
+            .filter(|checkpoint| checkpoint.checkpoint_type == CheckpointType::DriverSwap)
+            .collect();
+        let handovers = swaps
+            .iter()
+            .enumerate()
+            .map(|(index, swap)| Handover {
+                at: swap.adjusted_at.unwrap_or(swap.occurred_at),
+                km: swap.km_reading.clone(),
+                to: legs.get(index + 1).and_then(shift_driver),
+            })
+            .collect();
+
+        Crew::CompanyVehicle { first, handovers }
+    };
+
+    let computed_legs = km::trip_legs(&TripRun {
+        kind: trip.kind,
+        delivery_stops,
+        marks,
+        crew,
+    })?;
+
+    for (leg, computed) in legs.iter_mut().zip(computed_legs.iter()) {
+        update!(leg {
+            start_km: computed.start_km.clone(),
+            end_km: computed.end_km.clone(),
+            loaded_km: computed.loaded_km.clone(),
+        })
+        .await?;
+    }
+
+    Ok(legs)
+}
+
+fn shift_driver(leg: &TripLeg) -> Option<ShiftDriver> {
+    leg.driver_id.map(|driver_id| ShiftDriver {
+        driver_id,
+        shift_id: leg.shift_id,
+    })
 }
 
 fn is_running_conflict(error: &laravel::Error) -> bool {

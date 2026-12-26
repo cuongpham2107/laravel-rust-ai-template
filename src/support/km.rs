@@ -6,8 +6,13 @@ use laravel::time::{Timestamp, ToSpan};
 
 use crate::models::{CheckpointType, ShiftType, TripKind};
 
-const VIETNAM_TZ: &str = "Asia/Ho_Chi_Minh";
+pub(crate) const VIETNAM_TZ: &str = "Asia/Ho_Chi_Minh";
 const MIN_HALF_SHIFT_MINUTES: u32 = 360;
+
+/// Trần tăng km cho các mốc tại điểm lấy/trả và bàn giao (mục D5 của `tms-ca-moc-dao-lai`).
+pub const DELTA_SHORT_KM: i64 = 100;
+/// Trần tăng km cho các chặng di chuyển, trả xe giữa ca, kết thúc/hủy chuyến.
+pub const DELTA_LONG_KM: i64 = 600;
 
 /// Một chuyến, với đủ thông tin để tính km.
 pub struct TripRun {
@@ -549,7 +554,7 @@ fn calculate_outside_km(vehicles: &[VehicleUse], has_any_leg: bool, in_trips: &K
     }
 }
 
-fn vietnam_work_date(started_at: Timestamp) -> Date {
+pub(crate) fn vietnam_work_date(started_at: Timestamp) -> Date {
     if let Ok(started_vn) = started_at.in_tz(VIETNAM_TZ) {
         return match started_vn.checked_sub(6.hours()) {
             Ok(shifted) => shifted.date(),
@@ -566,7 +571,7 @@ fn vietnam_work_date(started_at: Timestamp) -> Date {
     Date::MAX
 }
 
-fn vietnam_timestamp(date: Date, hour: i8) -> Timestamp {
+pub(crate) fn vietnam_timestamp(date: Date, hour: i8) -> Timestamp {
     match date.at(hour, 0, 0, 0).in_tz(VIETNAM_TZ) {
         Ok(zoned) => zoned.timestamp(),
         Err(_) if date.year() < 0 => Timestamp::MIN,
@@ -574,7 +579,9 @@ fn vietnam_timestamp(date: Date, hour: i8) -> Timestamp {
     }
 }
 
-fn overlap_minutes(a_start: Timestamp, a_end: Timestamp, b_start: Timestamp, b_end: Timestamp) -> u32 {
+/// Số phút chồng lấn giữa hai khoảng thời gian `[a_start, a_end)` và `[b_start, b_end)`.
+#[must_use]
+pub fn overlap_minutes(a_start: Timestamp, a_end: Timestamp, b_start: Timestamp, b_end: Timestamp) -> u32 {
     let start = a_start.max(b_start);
     let end = a_end.min(b_end);
     if end <= start {
