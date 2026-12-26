@@ -1,0 +1,178 @@
+use halogen::action::{ActionDefinition, Actions, ResourceAction};
+use halogen::form::{FileUpload, Form, FormData, Select, TextInput, Textarea, Toggle};
+use halogen::table::{IconColumn, Table, TernaryFilter, TextColumn};
+use halogen::{Action, ActionResult, Icon, Input, Notification, Status};
+use laravel::auth::Access;
+use laravel::db::Builder;
+use serde::{Deserialize, Serialize};
+
+use crate::actions::pricing_admin::{self, SaveRouteTravelTime};
+use crate::admin::{AdminNavGroup, db_errors};
+use crate::models::{Location, RouteTravelTime, RouteTravelTimePolicy, User};
+
+#[derive(Action)]
+pub struct ImportRouteTravelTimesAction;
+
+#[derive(Input, Serialize, Deserialize)]
+pub struct ImportRouteTravelTimesInput {
+    #[serde(default)]
+    pub file: Option<String>,
+}
+
+impl ResourceAction<RouteTravelTimeResource> for ImportRouteTravelTimesAction {
+    type Input = ImportRouteTravelTimesInput;
+
+    fn definition(
+        definition: ActionDefinition<(), ImportRouteTravelTimesInput>,
+    ) -> ActionDefinition<(), ImportRouteTravelTimesInput> {
+        definition
+            .label("Import Excel")
+            .icon(Icon::Upload)
+            .schema((FileUpload::new(ImportRouteTravelTimesInput::file)
+                .label("Tệp Excel (.xlsx)")
+                .accepted_file_types([
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    "xlsx",
+                ]),))
+    }
+
+    async fn authorize(user: &User) -> laravel::Result<Access> {
+        Ok(RouteTravelTimePolicy::create(user).await?.into())
+    }
+
+    async fn handle(_user: &User, _input: ImportRouteTravelTimesInput) -> laravel::Result<ActionResult> {
+        // TODO(tms-bao-cao-excel): đọc tệp tải lên và gọi `crate::services::imports::route_travel_times::import_route_travel_times(...)`.
+        Ok(ActionResult::notify(
+            Notification::new("Chức năng Import Excel định mức tuyến đang chờ hoàn tất tích hợp `tms-bao-cao-excel`.")
+                .status(Status::Warning),
+        ))
+    }
+}
+
+#[halogen::resource(
+    model = RouteTravelTime,
+    policy = RouteTravelTimePolicy,
+    slug = "route-travel-times",
+    navigation_group = AdminNavGroup::FreightAndBilling,
+    navigation_icon = Icon::Timer,
+    navigation_label = "Định mức tuyến",
+    database_transactions = false
+)]
+impl halogen::ResourceHooks for RouteTravelTimeResource {
+    fn query(query: Builder<RouteTravelTime>, _user: Option<&User>, _config: &()) -> Builder<RouteTravelTime> {
+        query.with((RouteTravelTime::from_location, RouteTravelTime::to_location))
+    }
+
+    fn record_title(route_time: &RouteTravelTime) -> String {
+        let from = route_time
+            .from_location
+            .try_loaded()
+            .map_or_else(|| format!("#{}", route_time.from_location_id), |item| item.name.clone());
+        let to = route_time
+            .to_location
+            .try_loaded()
+            .map_or_else(|| format!("#{}", route_time.to_location_id), |item| item.name.clone());
+        format!("{from} → {to}")
+    }
+
+    fn form(form: Form<RouteTravelTime>) -> Form<RouteTravelTime> {
+        form.components((
+            Select::relationship(RouteTravelTime::from_location_id, Location::name)
+                .label("Điểm đi")
+                .required()
+                .searchable()
+                .preload(),
+            Select::relationship(RouteTravelTime::to_location_id, Location::name)
+                .label("Điểm đến")
+                .required()
+                .searchable()
+                .preload(),
+            TextInput::new(RouteTravelTime::standard_minutes)
+                .label("Thời gian định mức (phút)")
+                .numeric()
+                .min_value(1)
+                .required(),
+            Toggle::new(RouteTravelTime::is_active)
+                .label("Đang hoạt động")
+                .default(true),
+            Textarea::new(RouteTravelTime::note).label("Ghi chú"),
+        ))
+    }
+
+    fn table(table: Table<RouteTravelTime>) -> Table<RouteTravelTime> {
+        table
+            .columns((
+                TextColumn::computed("from_location_display", |route_time: &RouteTravelTime| {
+                    route_time
+                        .from_location
+                        .try_loaded()
+                        .map_or_else(String::new, |item| item.name.clone())
+                })
+                .label("Điểm đi"),
+                TextColumn::computed("to_location_display", |route_time: &RouteTravelTime| {
+                    route_time
+                        .to_location
+                        .try_loaded()
+                        .map_or_else(String::new, |item| item.name.clone())
+                })
+                .label("Điểm đến"),
+                TextColumn::new(RouteTravelTime::standard_minutes)
+                    .label("Định mức (phút)")
+                    .sortable(),
+                IconColumn::new(RouteTravelTime::is_active).label("Hoạt động").boolean(),
+            ))
+            .filters((TernaryFilter::new(RouteTravelTime::is_active).label("Hoạt động"),))
+    }
+
+    fn index_header_actions(actions: Actions<Self>, _configuration: &()) -> Actions<Self> {
+        actions.add_resource_action::<ImportRouteTravelTimesAction>()
+    }
+
+    async fn create_record(data: FormData<RouteTravelTime>, _user: &User) -> laravel::Result<RouteTravelTime> {
+        let save_input = SaveRouteTravelTime {
+            id: None,
+            from_location_id: data.get(RouteTravelTime::from_location_id).unwrap_or_default(),
+            to_location_id: data.get(RouteTravelTime::to_location_id).unwrap_or_default(),
+            standard_minutes: data.get(RouteTravelTime::standard_minutes).unwrap_or(0),
+            is_active: data.get(RouteTravelTime::is_active).unwrap_or(true),
+            note: data.get(RouteTravelTime::note).flatten(),
+        };
+
+        pricing_admin::save_route_travel_time(save_input).await
+    }
+
+    async fn save_record(
+        record: RouteTravelTime,
+        data: FormData<RouteTravelTime>,
+        _user: &User,
+    ) -> laravel::Result<RouteTravelTime> {
+        let save_input = SaveRouteTravelTime {
+            id: Some(record.id),
+            from_location_id: data
+                .get(RouteTravelTime::from_location_id)
+                .unwrap_or(record.from_location_id),
+            to_location_id: data
+                .get(RouteTravelTime::to_location_id)
+                .unwrap_or(record.to_location_id),
+            standard_minutes: data
+                .get(RouteTravelTime::standard_minutes)
+                .unwrap_or(record.standard_minutes),
+            is_active: data.get(RouteTravelTime::is_active).unwrap_or(record.is_active),
+            note: data.get(RouteTravelTime::note).unwrap_or_else(|| record.note.clone()),
+        };
+
+        pricing_admin::save_route_travel_time(save_input).await
+    }
+
+    async fn delete_record(record: RouteTravelTime, _user: &User) -> laravel::Result<()> {
+        db_errors::map_delete(record.delete().await)
+    }
+
+    fn created_notification(_record: &RouteTravelTime) -> Option<Notification> {
+        Some(Notification::new("Đã tạo định mức tuyến").status(Status::Success))
+    }
+
+    fn saved_notification(_record: &RouteTravelTime) -> Option<Notification> {
+        Some(Notification::new("Đã cập nhật định mức tuyến").status(Status::Success))
+    }
+}

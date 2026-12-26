@@ -8,10 +8,12 @@ use serde::{Deserialize, Serialize};
 use crate::models::{CargoType, Customer, FreightRateTier, User, Zone};
 
 /// Tính cước theo số tấn của xe, hoặc theo khoảng cân nặng của từng phiếu giao hàng.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Enum)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Enum, halogen::HasLabel, halogen::HasOptions)]
 #[serde(rename_all = "snake_case")]
 pub enum PricingMethod {
+    #[label("Theo loại xe / tấn")]
     ByVehicle,
+    #[label("Theo khoảng cân nặng")]
     ByWeightRange,
 }
 

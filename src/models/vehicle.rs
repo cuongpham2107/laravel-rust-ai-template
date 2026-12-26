@@ -10,31 +10,44 @@ use crate::models::{
     Document, Driver, Trip, User, VehicleKmCycle, VehicleMaintenanceJob, VehicleOwner, VehiclePosition,
 };
 
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Enum)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Enum, halogen::HasLabel, halogen::HasOptions)]
 #[serde(rename_all = "snake_case")]
 pub enum VehicleType {
+    #[label("Xe thường")]
     Normal,
+    #[label("Xe lạnh")]
     Cold,
+    #[label("Chống rung")]
     AntiVibration,
+    #[label("Container")]
     Container,
+    #[label("Xe sàn")]
     Flatbed,
+    #[label("Cánh dơi")]
     BatWing,
+    #[label("An ninh hàng không")]
     AviationSecurity,
+    #[label("Khác")]
     Other,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Enum)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Enum, halogen::HasLabel, halogen::HasOptions)]
 #[serde(rename_all = "snake_case")]
 pub enum VehicleOwnership {
+    #[label("Xe công ty")]
     Company,
+    #[label("Xe thuê")]
     Rent,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Enum)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Enum, halogen::HasLabel, halogen::HasOptions)]
 #[serde(rename_all = "snake_case")]
 pub enum VehicleAvailability {
+    #[label("Sẵn sàng")]
     Available,
+    #[label("Nghỉ")]
     Off,
+    #[label("Bảo dưỡng")]
     Maintenance,
 }
 
