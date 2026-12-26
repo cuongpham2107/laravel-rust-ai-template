@@ -194,6 +194,46 @@ impl AdminPolicy {
     pub async fn view_trip_statistics(user: &User) -> laravel::Result<bool> {
         user.has_permission("View:TripStatisticsReport").await
     }
+
+    pub async fn view_driver_duty_report(user: &User) -> laravel::Result<bool> {
+        user.has_permission("View:DriverDutyReport").await
+    }
+
+    pub async fn view_driver_monthly_km_report(user: &User) -> laravel::Result<bool> {
+        user.has_permission("View:DriverMonthlyKmReport").await
+    }
+
+    pub async fn view_driver_timesheet_report(user: &User) -> laravel::Result<bool> {
+        user.has_permission("View:DriverTimesheetReport").await
+    }
+
+    pub async fn view_vehicle_km_report(user: &User) -> laravel::Result<bool> {
+        user.has_permission("View:VehicleKmReport").await
+    }
+
+    pub async fn view_vehicle_km_cycle(user: &User) -> laravel::Result<bool> {
+        user.has_permission("View:VehicleKmCycle").await
+    }
+
+    /// Người dùng có được xem nhóm widget tài chính (Cước vận chuyển) hay không.
+    pub async fn view_financial_widgets(user: &User) -> laravel::Result<bool> {
+        if user.has_role("super_admin").await? {
+            return Ok(true);
+        }
+
+        let user_id = i64::try_from(user.id)?;
+        let count: Option<i64> = db::query!(
+            "SELECT COUNT(*)
+             FROM user_roles ur
+             INNER JOIN role_permissions rp ON rp.role_id = ur.role_id
+             INNER JOIN permissions p ON p.id = rp.permission_id
+             WHERE ur.user_id = {user_id} AND p.group_name = 'Cước vận chuyển'"
+        )
+        .scalar()
+        .await?;
+
+        Ok(count.unwrap_or(0) > 0)
+    }
 }
 
 #[factory(User)]

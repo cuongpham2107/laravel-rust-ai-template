@@ -42,7 +42,7 @@ mod waiting_fee_rate;
 mod waiting_fee_tier;
 mod zone;
 
-pub use activity_log::{ActivityLog, ActivityLogFactory};
+pub use activity_log::{ActivityLog, ActivityLogFactory, ActivityLogPolicy};
 pub use area::{Area, AreaFactory, AreaPolicy};
 pub use customer::{Customer, CustomerFactory, CustomerPolicy};
 pub use customer_location::{CustomerLocation, CustomerLocationFactory};

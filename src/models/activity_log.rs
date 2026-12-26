@@ -1,7 +1,8 @@
+use laravel::auth::policy;
 use laravel::model::{BelongsTo, Faker, IntoCreate, create, factory, model};
 use laravel::time::Timestamp;
 
-use crate::models::User;
+use crate::models::{User, User as PanelUser};
 
 /// Nhật ký thao tác nghiệp vụ và ngữ cảnh khi xóa bản ghi; ghi tường minh từ các hàm xử lý.
 #[model]
@@ -20,6 +21,32 @@ pub struct ActivityLog {
 
     #[belongs_to(foreign_key = "actor_id")]
     pub actor: BelongsTo<Option<User>>,
+}
+
+/// Chỉ vai trò có quyền xem nhật ký hoạt động mới được mở danh sách; mọi thao tác ghi đều bị chặn.
+pub struct ActivityLogPolicy;
+
+#[policy]
+impl ActivityLogPolicy {
+    pub async fn view_any(user: &PanelUser) -> laravel::Result<bool> {
+        user.has_permission("View:ActivityLog").await
+    }
+
+    pub async fn view(user: &PanelUser, _log: &ActivityLog) -> laravel::Result<bool> {
+        user.has_permission("View:ActivityLog").await
+    }
+
+    pub async fn create(_user: &PanelUser) -> laravel::Result<bool> {
+        Ok(false)
+    }
+
+    pub async fn update(_user: &PanelUser, _log: &ActivityLog) -> laravel::Result<bool> {
+        Ok(false)
+    }
+
+    pub async fn delete(_user: &PanelUser, _log: &ActivityLog) -> laravel::Result<bool> {
+        Ok(false)
+    }
 }
 
 #[factory(ActivityLog)]
