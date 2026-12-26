@@ -37,6 +37,7 @@ async fn public_vehicle_search_requires_the_configured_api_key(app: Application)
 
 #[laravel::test(app = public_api_app)]
 async fn public_vehicle_search_is_limited_to_sixty_requests_per_minute(app: Application) {
+    app.travel_to(laravel::now());
     for _ in 0..60 {
         app.get("/api/public/vehicles/search?q=29H")
             .header("x-api-key", "test-public-api-key")
@@ -66,6 +67,7 @@ async fn signed_tracking_link_ignores_social_tracking_parameters(app: Applicatio
 
 #[laravel::test(app = public_api_app)]
 async fn signed_tracking_links_are_limited_to_120_requests_per_minute(app: Application) -> laravel::Result<()> {
+    app.travel_to(laravel::now());
     let trip = Trip::factory().create().await?;
     let signed_url = sign_tracking_url(&format!("/theo-doi/{}/vi-tri", trip.id), laravel::now().plus(1.hours()));
     for _ in 0..120 {
