@@ -15,12 +15,13 @@ use halogen::table::{
     DateFilter, QueryFilter, SelectFilter, SortDirection, Tab as TableTab, Table, TableQuery, TextColumn,
 };
 use halogen::widgets::{Context, Stat, StatsOverviewWidget, Widget, Widgets};
-use halogen::{Badge, Color, HasOptions, Icon, Notification, Status, Width};
+use halogen::{Badge, Color, HasLabel, Icon, Notification, Status, Width};
 
 use crate::actions::orders::{self, Assignment, CreateBulkOrders, NewOrder, NewStop};
 use crate::admin::AdminNavGroup;
 use crate::models::{
-    Area, CargoType, Customer, Driver, Location, Order, OrderPolicy, OrderStatus, OrderType, User, Vehicle,
+    Area, CargoType, Customer, Driver, Location, Order, OrderPolicy, OrderStatus, OrderType, RouteStop, StopKind, Trip,
+    User, Vehicle,
 };
 use crate::services::exports::export_simple_table_xlsx;
 use crate::services::imports::import_order_packages;
@@ -1301,40 +1302,86 @@ fn apply_order_input_filters(
     query
 }
 
-#[derive(Widget)]
-pub struct TotalOrdersWidget;
+fn order_status_color(status: OrderStatus) -> Color {
+    match status {
+        OrderStatus::Draft => Color::Gray,
+        OrderStatus::Assigned => Color::Info,
+        OrderStatus::Sent => Color::Primary,
+        OrderStatus::InTransit => Color::Warning,
+        OrderStatus::Handover => Color::Warning,
+        OrderStatus::Completed => Color::Success,
+        OrderStatus::Cancelled => Color::Danger,
+    }
+}
 
-impl Widget for TotalOrdersWidget {
-    type User = User;
-    type Filters = ();
-    type Content = StatsOverviewWidget;
-    const HEADING: Option<&'static str> = Some("Tổng đơn");
+fn order_vehicle_driver_text(order: &Order) -> String {
+    let Some(trip) = order.trip.as_ref() else {
+        return "—".to_owned();
+    };
+    let driver = trip
+        .driver
+        .as_ref()
+        .map(|driver| driver.user.name.clone())
+        .or_else(|| trip.external_driver_name.clone())
+        .unwrap_or_else(|| "—".to_owned());
+    format!("{} / {driver}", trip.vehicle.plate_number)
+}
 
-    async fn content(context: &Context<'_, Self>) -> laravel::Result<StatsOverviewWidget> {
-        let query = apply_order_input_filters(
-            context.scope::<Order>(Order::query()),
-            context.table_query(),
-            Some(context.user()),
-        );
-        let total = query.count().await?;
-        Ok(StatsOverviewWidget::new([Stat::new(
-            "Tổng đơn",
-            i64::try_from(total).unwrap_or(i64::MAX),
-        )
-        .icon(Icon::FileText)
-        .color(Color::Primary)
-        .description("7 ngày gần nhất")]))
+fn order_route_text(order: &Order) -> String {
+    let mut stops = order.stops.iter().collect::<Vec<_>>();
+    stops.sort_by_key(|stop| (stop.sequence, stop.id));
+    let stop_label = |stop: &RouteStop| {
+        stop.location
+            .as_ref()
+            .map(location_label)
+            .or_else(|| stop.address.clone())
+            .unwrap_or_else(|| "—".to_owned())
+    };
+    let pickups = stops
+        .iter()
+        .filter(|stop| stop.kind == StopKind::Pickup)
+        .map(|stop| stop_label(stop))
+        .collect::<Vec<_>>();
+    let deliveries = stops
+        .iter()
+        .filter(|stop| stop.kind == StopKind::Delivery)
+        .map(|stop| stop_label(stop))
+        .collect::<Vec<_>>();
+    match (pickups.is_empty(), deliveries.is_empty()) {
+        (true, true) => "—".to_owned(),
+        (true, false) => deliveries.join(", "),
+        (false, true) => pickups.join(", "),
+        (false, false) => format!("{} → {}", pickups.join(", "), deliveries.join(", ")),
+    }
+}
+
+fn order_packages_weight_text(order: &Order) -> String {
+    let packages = order
+        .total_packages
+        .map_or_else(|| "—".to_owned(), |count| format!("{count} kiện"));
+    let weight = order
+        .total_weight
+        .as_ref()
+        .map_or_else(|| "—".to_owned(), |weight| format!("{weight} t"));
+    format!("{packages} / {weight}")
+}
+
+fn order_chargeable_weight_text(order: &Order) -> String {
+    match &order.chargeable_weight {
+        Some(weight) => weight.to_string(),
+        None if order.order_type == OrderType::External => "Chưa nhập".to_owned(),
+        None => "—".to_owned(),
     }
 }
 
 #[derive(Widget)]
-pub struct PendingOrdersWidget;
+pub struct OrderStatsOverviewWidget;
 
-impl Widget for PendingOrdersWidget {
+impl Widget for OrderStatsOverviewWidget {
     type User = User;
     type Filters = ();
     type Content = StatsOverviewWidget;
-    const HEADING: Option<&'static str> = Some("Chờ điều phối");
+    const HEADING: Option<&'static str> = Some("Thống kê đơn hàng");
 
     async fn content(context: &Context<'_, Self>) -> laravel::Result<StatsOverviewWidget> {
         let query = apply_order_input_filters(
@@ -1342,74 +1389,38 @@ impl Widget for PendingOrdersWidget {
             context.table_query(),
             Some(context.user()),
         );
-        let pending = Order::apply_status_filter(query, OrderStatus::Draft).count().await?;
-        Ok(StatsOverviewWidget::new([Stat::new(
-            "Chờ điều phối",
-            i64::try_from(pending).unwrap_or(i64::MAX),
-        )
-        .icon(Icon::Clock)
-        .color(Color::Warning)
-        .description("Đơn chưa hoàn tất phân xe")]))
-    }
-}
-
-#[derive(Widget)]
-pub struct TransportingOrdersWidget;
-
-impl Widget for TransportingOrdersWidget {
-    type User = User;
-    type Filters = ();
-    type Content = StatsOverviewWidget;
-    const HEADING: Option<&'static str> = Some("Đang vận chuyển");
-
-    async fn content(context: &Context<'_, Self>) -> laravel::Result<StatsOverviewWidget> {
-        let query = apply_order_input_filters(
-            context.scope::<Order>(Order::query()),
-            context.table_query(),
-            Some(context.user()),
-        );
+        let total = query.clone().count().await?;
+        let pending = Order::apply_status_filter(query.clone(), OrderStatus::Draft)
+            .count()
+            .await?;
         let sent = Order::apply_status_filter(query.clone(), OrderStatus::Sent)
             .count()
             .await?;
-        let in_transit = Order::apply_status_filter(query, OrderStatus::InTransit)
+        let in_transit = Order::apply_status_filter(query.clone(), OrderStatus::InTransit)
             .count()
             .await?;
-        let transporting = sent + in_transit;
-        Ok(StatsOverviewWidget::new([Stat::new(
-            "Đang vận chuyển",
-            i64::try_from(transporting).unwrap_or(i64::MAX),
-        )
-        .icon(Icon::Truck)
-        .color(Color::Info)
-        .description("Đơn đang trên đường")]))
-    }
-}
-
-#[derive(Widget)]
-pub struct CompletedOrdersWidget;
-
-impl Widget for CompletedOrdersWidget {
-    type User = User;
-    type Filters = ();
-    type Content = StatsOverviewWidget;
-    const HEADING: Option<&'static str> = Some("Hoàn thành");
-
-    async fn content(context: &Context<'_, Self>) -> laravel::Result<StatsOverviewWidget> {
-        let query = apply_order_input_filters(
-            context.scope::<Order>(Order::query()),
-            context.table_query(),
-            Some(context.user()),
-        );
         let completed = Order::apply_status_filter(query, OrderStatus::Completed)
             .count()
             .await?;
-        Ok(StatsOverviewWidget::new([Stat::new(
-            "Hoàn thành",
-            i64::try_from(completed).unwrap_or(i64::MAX),
-        )
-        .icon(Icon::Check)
-        .color(Color::Success)
-        .description("Đơn đã chốt xong")]))
+        let transporting = sent + in_transit;
+        Ok(StatsOverviewWidget::new([
+            Stat::new("Tổng đơn", i64::try_from(total).unwrap_or(i64::MAX))
+                .icon(Icon::FileText)
+                .color(Color::Primary)
+                .description("7 ngày gần nhất"),
+            Stat::new("Chờ điều phối", i64::try_from(pending).unwrap_or(i64::MAX))
+                .icon(Icon::Clock)
+                .color(Color::Warning)
+                .description("Đơn chưa hoàn tất phân xe"),
+            Stat::new("Đang vận chuyển", i64::try_from(transporting).unwrap_or(i64::MAX))
+                .icon(Icon::Truck)
+                .color(Color::Info)
+                .description("Đơn đang trên đường"),
+            Stat::new("Hoàn thành", i64::try_from(completed).unwrap_or(i64::MAX))
+                .icon(Icon::Check)
+                .color(Color::Success)
+                .description("Đơn đã chốt xong"),
+        ]))
     }
 }
 
@@ -1424,7 +1435,12 @@ impl Widget for CompletedOrdersWidget {
 )]
 impl halogen::ResourceHooks for OrderResource {
     fn query(query: Builder<Order>, _user: Option<&User>, _configuration: &()) -> Builder<Order> {
-        query.with((Order::trip, Order::stops, Order::customer, Order::area, Order::creator))
+        query.with((
+            Order::trip.with((Trip::vehicle, Trip::driver.with(Driver::user))),
+            Order::stops.with(RouteStop::location),
+            Order::customer,
+            Order::creator,
+        ))
     }
 
     fn form(form: Form<Order>) -> Form<Order> {
@@ -1478,36 +1494,39 @@ impl halogen::ResourceHooks for OrderResource {
         table
             .columns((
                 TextColumn::new(Order::order_code)
-                    .label("Mã đơn")
+                    .label("Đơn hàng")
                     .searchable()
-                    .sortable(),
-                TextColumn::new(Order::order_type)
-                    .label("Loại đơn")
+                    .sortable()
+                    .description_with(|order: &Order| Some(order.order_type.label().text())),
+                TextColumn::computed("status", |order: &Order| order.status().label_vi())
+                    .label("Trạng thái")
                     .badge()
-                    .labels(OrderType::options()),
-                TextColumn::computed("status", |order: &Order| order.status().label_vi()).label("Trạng thái"),
+                    .color_with(|order: &Order| Some(order_status_color(order.status()))),
+                TextColumn::computed("vehicle_driver", order_vehicle_driver_text).label("Phương tiện / Lái xe"),
                 TextColumn::relationship(Order::customer, Customer::name)
                     .label("Khách hàng")
-                    .searchable(),
-                TextColumn::computed("area_code", |order: &Order| order.area.code.clone()).label("Khu vực"),
-                TextColumn::computed("vehicle_driver", |order: &Order| {
-                    let Some(trip) = order.trip.as_ref() else {
-                        return String::new();
-                    };
-                    format!("Xe #{} / lái #{}", trip.vehicle_id, trip.driver_id.unwrap_or(0))
-                })
-                .label("Phương tiện / Lái xe"),
+                    .searchable()
+                    .description_with(|order: &Order| order.cargo_name.clone()),
+                TextColumn::computed("route", order_route_text).label("Hành trình"),
                 TextColumn::new(Order::planned_loading_at)
                     .label("Giờ đóng hàng")
                     .date_time()
                     .sortable(),
-                TextColumn::new(Order::total_packages).label("PCS").sortable(),
-                TextColumn::new(Order::total_weight).label("GW").sortable(),
+                TextColumn::computed("packages_weight", order_packages_weight_text).label("Số kiện / Trọng lượng"),
+                TextColumn::computed("chargeable_weight", order_chargeable_weight_text)
+                    .label("Trọng tải tính cước")
+                    .badge()
+                    .color_with(|order: &Order| {
+                        (order.order_type == OrderType::External && order.chargeable_weight.is_none())
+                            .then_some(Color::Danger)
+                    }),
+                TextColumn::new(Order::notes).label("Ghi chú"),
                 TextColumn::new(Order::is_return_load).label("Quay đầu"),
                 TextColumn::new(Order::created_at)
                     .label("Ngày tạo")
                     .date_time()
                     .sortable(),
+                TextColumn::relationship(Order::creator, User::name).label("Người tạo"),
             ))
             .filters((
                 SelectFilter::query("status")
@@ -1623,11 +1642,7 @@ impl halogen::ResourceHooks for OrderResource {
     }
 
     fn header_widgets(widgets: Widgets<Self::User>) -> Widgets<Self::User> {
-        widgets
-            .add::<TotalOrdersWidget>()
-            .add::<PendingOrdersWidget>()
-            .add::<TransportingOrdersWidget>()
-            .add::<CompletedOrdersWidget>()
+        widgets.add::<OrderStatsOverviewWidget>()
     }
 
     async fn navigation_badge(user: &User, _parent: &()) -> laravel::Result<Option<Badge>> {

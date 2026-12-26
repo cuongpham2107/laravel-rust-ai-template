@@ -2,14 +2,13 @@ use app::actions::orders::{self, Assignment, DispatchError, NewOrder, NewStop};
 use app::actions::roles;
 use app::admin::resources::{
     AssignTransportAction, AssignTransportInput, BulkSendOrderAction, CancelOrderAction, CancelOrderInput,
-    CompletedOrdersWidget, CopyOrderTransportInfoAction, CreateBulkOrdersAction, CreateBulkOrdersInput,
-    CreateOrderHhhkAction, CreateOrderHnAction, CreateOrderInput, CreateReturnTripAction, ExportOrdersExcelAction,
-    ExportOrdersInput, OrderResource, PendingOrdersWidget, SendOrderAction, TotalOrdersWidget,
-    TransportingOrdersWidget, UnsendOrderAction,
+    CopyOrderTransportInfoAction, CreateBulkOrdersAction, CreateBulkOrdersInput, CreateOrderHhhkAction,
+    CreateOrderHnAction, CreateOrderInput, CreateReturnTripAction, ExportOrdersExcelAction, ExportOrdersInput,
+    OrderResource, OrderStatsOverviewWidget, SendOrderAction, UnsendOrderAction,
 };
 use app::models::{
-    Area, CargoType, Customer, Driver, Location, Order, OrderType, Permission, Role, Trip, TripStatus, User, Vehicle,
-    VehicleOwnership,
+    Area, CargoType, Customer, Driver, Location, Order, OrderType, Permission, Role, RouteStop, Trip, TripStatus, User,
+    Vehicle, VehicleOwnership,
 };
 use app::seeders;
 use app::testing::{on_own_database, overlap};
@@ -624,17 +623,18 @@ async fn order_filters_and_widgets_use_vietnam_day_and_mine_filter(app: Applicat
         .acting_as(&admin)
         .await
         .assert_halogen();
-    page.assert_widget_visible::<TotalOrdersWidget>();
-    page.assert_widget_visible::<PendingOrdersWidget>();
-    page.assert_widget_visible::<TransportingOrdersWidget>();
-    page.assert_widget_visible::<CompletedOrdersWidget>();
+    page.assert_widget_visible::<OrderStatsOverviewWidget>();
+    let header_widgets = page.page().props["headerWidgets"]
+        .as_array()
+        .expect("headerWidgets array");
+    assert_eq!(header_widgets.len(), 1);
     page.resource::<OrderResource>()
         .assert_can_see_table_records([target.id, other_same_day.id])
         .assert_can_not_see_table_records([previous_day.id]);
-    let total_data = serde_json::to_value(page.widget_data::<TotalOrdersWidget>().await)?;
-    assert_eq!(stat_value(&total_data, "Tổng đơn"), json!(2));
-    let pending_data = serde_json::to_value(page.widget_data::<PendingOrdersWidget>().await)?;
-    assert_eq!(stat_value(&pending_data, "Chờ điều phối"), json!(2));
+    let stats = serde_json::to_value(page.widget_data::<OrderStatsOverviewWidget>().await)?;
+    assert_eq!(stat_value(&stats, "Tổng đơn"), json!(2));
+    assert_eq!(stat_value(&stats, "Chờ điều phối"), json!(2));
+    assert_eq!(stats["stats"].as_array().map(Vec::len), Some(4));
 
     let filtered = app
         .halogen()
@@ -649,16 +649,124 @@ async fn order_filters_and_widgets_use_vietnam_day_and_mine_filter(app: Applicat
         .resource::<OrderResource>()
         .assert_can_see_table_records([target.id, previous_day.id])
         .assert_can_not_see_table_records([other_same_day.id]);
-    let filtered_total = serde_json::to_value(filtered.widget_data::<TotalOrdersWidget>().await)?;
-    assert_eq!(stat_value(&filtered_total, "Tổng đơn"), json!(2));
-    let filtered_pending = serde_json::to_value(filtered.widget_data::<PendingOrdersWidget>().await)?;
-    assert_eq!(stat_value(&filtered_pending, "Chờ điều phối"), json!(2));
+    let filtered_stats = serde_json::to_value(filtered.widget_data::<OrderStatsOverviewWidget>().await)?;
+    assert_eq!(stat_value(&filtered_stats, "Tổng đơn"), json!(2));
+    assert_eq!(stat_value(&filtered_stats, "Chờ điều phối"), json!(2));
 
     Ok(())
 }
 
 #[laravel::test]
-async fn four_order_widgets_count_each_operational_status(app: Application) -> laravel::Result<()> {
+async fn order_table_shows_real_vehicle_driver_route_and_missing_chargeable_weight(
+    app: Application,
+) -> laravel::Result<()> {
+    let admin = admin().await?;
+    let area = Area::factory().create().await?;
+    let customer = Customer::factory().create().await?;
+    let pickup = location("Kho NCTS", "NCTS").await?;
+    let delivery = location("Kho A", "KHA").await?;
+    let vehicle = active_vehicle("20C05328").await?;
+    let driver_user = create!(User::factory() {
+        name: "Nguyễn Mạnh Linh",
+        is_active: true,
+    })
+    .await?;
+    let driver = create!(Driver::factory() { user: &driver_user }).await?;
+
+    let assigned = create_draft(&admin, &area, &customer, &pickup, &delivery).await?;
+    orders::assign(
+        assigned.id,
+        Assignment {
+            vehicle_id: vehicle.id,
+            driver_id: Some(driver.id),
+            chargeable_weight: None,
+            pickup: None,
+        },
+        &admin,
+    )
+    .await?;
+    let external = create!(Order::factory() {
+        order_type: OrderType::External,
+        area: &area,
+        customer: &customer,
+        creator: &admin,
+        cargo_name: Some("Hàng ngoài".to_owned()),
+        total_packages: Some(7),
+        total_weight: Some(dec("700")),
+        chargeable_weight: None,
+        is_return_load: true,
+        notes: Some("Ghi chú ngoài".to_owned()),
+    })
+    .await?;
+    for (kind, stop_location) in [
+        (app::models::StopKind::Pickup, &pickup),
+        (app::models::StopKind::Delivery, &delivery),
+    ] {
+        create!(RouteStop::factory() {
+            order: &external,
+            kind: kind,
+            location: stop_location,
+            address: None::<String>,
+        })
+        .await?;
+    }
+
+    let page = app
+        .halogen()
+        .index::<OrderResource>()
+        .acting_as(&admin)
+        .await
+        .assert_halogen();
+    page.resource::<OrderResource>()
+        .assert_table_column_exists(Order::order_code)
+        .assert_table_column_exists(Order::planned_loading_at)
+        .assert_table_column_exists(Order::notes)
+        .assert_table_column_exists(Order::is_return_load)
+        .assert_table_column_exists(Order::created_at)
+        .assert_computed_column_exists("status")
+        .assert_computed_column_exists("vehicle_driver")
+        .assert_computed_column_exists("route")
+        .assert_computed_column_exists("chargeable_weight");
+
+    let props = page.page().props.clone();
+    let serialized = serde_json::to_string(&props)?;
+    for expected in [
+        "Phương tiện / Lái xe",
+        "Hành trình",
+        "Trọng tải tính cước",
+        "Ghi chú",
+        "Người tạo",
+        "Số kiện / Trọng lượng",
+    ] {
+        assert!(serialized.contains(expected), "missing column label {expected}");
+    }
+    assert!(serialized.contains("20C05328"));
+    assert!(serialized.contains("Nguyễn Mạnh Linh"));
+    assert!(!serialized.contains("Xe #"));
+    assert!(serialized.contains("NCTS - Kho NCTS → KHA - Kho A"));
+    assert!(serialized.contains("Chưa nhập"));
+
+    let rows = props["records"]["data"].as_array().expect("records.data array");
+    let assigned_row = rows
+        .iter()
+        .find(|row| row["id"].as_u64() == Some(assigned.id))
+        .expect("assigned order row");
+    assert_eq!(
+        assigned_row["vehicle_driver"].as_str(),
+        Some("20C05328 / Nguyễn Mạnh Linh")
+    );
+    assert_eq!(assigned_row["route"].as_str(), Some("NCTS - Kho NCTS → KHA - Kho A"));
+    let external_row = rows
+        .iter()
+        .find(|row| row["id"].as_u64() == Some(external.id))
+        .expect("external order row");
+    assert_eq!(external_row["chargeable_weight"].as_str(), Some("Chưa nhập"));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn order_stats_widget_counts_each_operational_status(app: Application) -> laravel::Result<()> {
     let admin = admin().await?;
     let area = Area::factory().create().await?;
     let customer = Customer::factory().create().await?;
@@ -690,14 +798,12 @@ async fn four_order_widgets_count_each_operational_status(app: Application) -> l
         .acting_as(&admin)
         .await
         .assert_halogen();
-    let total = serde_json::to_value(page.widget_data::<TotalOrdersWidget>().await)?;
-    assert_eq!(stat_value(&total, "Tổng đơn"), json!(4));
-    let pending = serde_json::to_value(page.widget_data::<PendingOrdersWidget>().await)?;
-    assert_eq!(stat_value(&pending, "Chờ điều phối"), json!(1));
-    let transporting = serde_json::to_value(page.widget_data::<TransportingOrdersWidget>().await)?;
-    assert_eq!(stat_value(&transporting, "Đang vận chuyển"), json!(1));
-    let completed_widget = serde_json::to_value(page.widget_data::<CompletedOrdersWidget>().await)?;
-    assert_eq!(stat_value(&completed_widget, "Hoàn thành"), json!(1));
+    page.assert_widget_visible::<OrderStatsOverviewWidget>();
+    let stats = serde_json::to_value(page.widget_data::<OrderStatsOverviewWidget>().await)?;
+    assert_eq!(stat_value(&stats, "Tổng đơn"), json!(4));
+    assert_eq!(stat_value(&stats, "Chờ điều phối"), json!(1));
+    assert_eq!(stat_value(&stats, "Đang vận chuyển"), json!(1));
+    assert_eq!(stat_value(&stats, "Hoàn thành"), json!(1));
 
     Ok(())
 }

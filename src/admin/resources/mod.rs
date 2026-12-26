@@ -42,11 +42,10 @@ pub use locations::LocationResource;
 pub use orders::export_excel_route as export_orders_excel_route;
 pub use orders::{
     AssignTransportAction, AssignTransportInput, BulkSendOrderAction, CancelOrderAction, CancelOrderInput,
-    CompletedOrdersWidget, CopyOrderTransportInfoAction, CreateBulkOrdersAction, CreateBulkOrdersInput,
-    CreateOrderHhhkAction, CreateOrderHhhkInput, CreateOrderHnAction, CreateOrderHnInput, CreateOrderInput,
-    CreateReturnTripAction, DeleteDraftOrder, ExportOrdersExcelAction, ExportOrdersInput, ImportOrderPackagesAction,
-    ImportOrderPackagesInput, OrderResource, PendingOrdersWidget, ReplicateOrder, SendOrderAction, TotalOrdersWidget,
-    TransportingOrdersWidget, UnsendOrderAction,
+    CopyOrderTransportInfoAction, CreateBulkOrdersAction, CreateBulkOrdersInput, CreateOrderHhhkAction,
+    CreateOrderHhhkInput, CreateOrderHnAction, CreateOrderHnInput, CreateOrderInput, CreateReturnTripAction,
+    DeleteDraftOrder, ExportOrdersExcelAction, ExportOrdersInput, ImportOrderPackagesAction, ImportOrderPackagesInput,
+    OrderResource, OrderStatsOverviewWidget, ReplicateOrder, SendOrderAction, UnsendOrderAction,
 };
 pub use overtime_registrations::{ConfirmOvertime, OvertimeRegistrationResource, RejectOvertime};
 pub use route_travel_times::{ImportRouteTravelTimesAction, ImportRouteTravelTimesInput, RouteTravelTimeResource};
