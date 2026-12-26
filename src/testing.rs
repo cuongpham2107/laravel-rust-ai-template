@@ -148,3 +148,18 @@ pub async fn race<T, U>(
 
     Ok(violated_constraint(&error).map_or_else(|| error.to_string(), str::to_owned))
 }
+
+/// Build an in-memory `.xlsx` workbook with one worksheet from plain string rows.
+pub fn xlsx(sheet: &str, rows: &[&[&str]]) -> Vec<u8> {
+    let mut workbook = rust_xlsxwriter::Workbook::new();
+    let worksheet = workbook.add_worksheet();
+    worksheet.set_name(sheet).expect("valid worksheet name");
+    for (row_index, row) in rows.iter().enumerate() {
+        for (column_index, value) in row.iter().enumerate() {
+            worksheet
+                .write_string(row_index as u32, column_index as u16, *value)
+                .expect("valid worksheet cell");
+        }
+    }
+    workbook.save_to_buffer().expect("in-memory workbook")
+}

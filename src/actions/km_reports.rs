@@ -158,7 +158,7 @@ async fn resolve_in_transaction(
         return Err(KmReportError::NegativeKm.into());
     }
 
-    db::transaction_with_attempts(3, async |_| {
+    Box::pin(db::transaction_with_attempts(3, async |_| {
         let preview = TripKmReport::find_or_fail(report_id).await?;
         let previous_checkpoint_preview = match &input.previous_trip_correction {
             Some(correction) => Some(TripCheckpoint::find_or_fail(correction.checkpoint_id).await?),
@@ -246,7 +246,7 @@ async fn resolve_in_transaction(
         .await?;
 
         Ok(report)
-    })
+    }))
     .await
 }
 
@@ -258,7 +258,7 @@ pub async fn reject(report_id: u64, admin_note: String, dispatcher: &User) -> la
     }
     let note = trimmed_note.to_owned();
 
-    db::transaction_with_attempts(3, async |_| {
+    Box::pin(db::transaction_with_attempts(3, async |_| {
         let preview = TripKmReport::find_or_fail(report_id).await?;
         Trip::query().lock_for_update().find_or_fail(preview.trip_id).await?;
 
@@ -280,7 +280,7 @@ pub async fn reject(report_id: u64, admin_note: String, dispatcher: &User) -> la
         .await?;
 
         Ok(report)
-    })
+    }))
     .await
 }
 
@@ -405,7 +405,7 @@ async fn previous_vehicle_trip(trip: &Trip) -> laravel::Result<Option<Trip>> {
     }))
 }
 
-async fn is_latest_vehicle_trip(trip: &Trip) -> laravel::Result<bool> {
+pub(crate) async fn is_latest_vehicle_trip(trip: &Trip) -> laravel::Result<bool> {
     let candidates = Trip::query()
         .filter(Trip::vehicle_id.eq(trip.vehicle_id))
         .filter(Trip::id.ne(trip.id))

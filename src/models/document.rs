@@ -9,27 +9,41 @@ use serde::{Deserialize, Serialize};
 
 use crate::models::{Driver, User, Vehicle};
 
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Enum)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Enum, halogen::HasLabel, halogen::HasOptions)]
 #[serde(rename_all = "snake_case")]
 pub enum DocumentType {
+    #[label("Bằng lái xe")]
     DrivingLicense,
+    #[label("CCCD / CMND")]
     NationalId,
+    #[label("Thẻ an ninh hàng không")]
     AviationSecurity,
+    #[label("Chứng chỉ hàng nguy hiểm")]
     DangerousGoodsCert,
+    #[label("Đăng ký xe")]
     Registration,
+    #[label("Đăng kiểm")]
     Inspection,
+    #[label("Giấy phép hàng nguy hiểm")]
     DangerousGoodsPermit,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Enum)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Enum, halogen::HasLabel, halogen::HasOptions)]
 #[serde(rename_all = "UPPERCASE")]
 pub enum LicenseClass {
+    #[label("B")]
     B,
+    #[label("B1")]
     B1,
+    #[label("C1")]
     C1,
+    #[label("C")]
     C,
+    #[label("FC")]
     Fc,
+    #[label("D")]
     D,
+    #[label("E")]
     E,
 }
 
