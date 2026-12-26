@@ -32,10 +32,10 @@ test.describe('admin auth and rbac', () => {
         await browser.waitForURL('**/admin');
 
         await app.open('/admin/roles/create');
-        await screen.getByLabel('Tên vai trò').fill(roleName);
-        await screen.getByRole('checkbox', 'Xem danh sách Đơn hàng').check();
+        await screen.getByLabel('Tên', { exact: true }).fill(roleName);
+        await screen.getByRole('group', { name: 'orders' }).getByRole('checkbox', { name: 'Xem danh sách' }).check();
         await screen.getByRole('button', 'Tạo').tap();
-        await screen.getByText('Đã tạo vai trò').waitFor();
+        await browser.waitForURL(/\/admin\/roles\/\d+\/edit/);
 
         await app.open('/admin/nhan-vien/create');
         await screen.getByLabel('Họ tên').fill('Nhân viên B');

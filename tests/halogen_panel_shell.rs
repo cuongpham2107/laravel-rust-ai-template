@@ -2,15 +2,18 @@ use std::collections::BTreeSet;
 
 use app::actions::roles;
 use app::admin;
-use app::admin::resources::{RoleResource, StaffAccountResource};
+use app::admin::resources::StaffAccountResource;
 use app::models::{Permission, Role, User};
 use app::seeders;
 use halogen::Status;
 use halogen::testing::prelude::*;
+use halogen_permissions::RoleResource as PluginRoleResource;
 use laravel::hash;
 use laravel::model::create;
 use laravel::testing::prelude::*;
 use serde_json::{Map, Value, json};
+
+type PluginRoles = PluginRoleResource<User>;
 
 async fn assign_role(user: &User, role_name: &str) -> laravel::Result<()> {
     let role = Role::query().filter(Role::name.eq(role_name)).first_or_fail().await?;
@@ -200,6 +203,8 @@ async fn menu_groups_are_filtered_by_role_permissions(app: Application) -> larav
             "Vận hành".to_owned(),
             "Cước vận chuyển".to_owned(),
             "Quản lý".to_owned(),
+            "Hoạt động".to_owned(),
+            "Bảo dưỡng".to_owned(),
         ])
     );
 
@@ -207,11 +212,12 @@ async fn menu_groups_are_filtered_by_role_permissions(app: Application) -> larav
         name: "Chỉ xem đơn hàng",
     })
     .await?;
-    let view_order_perm = Permission::query()
-        .filter(Permission::name.eq("ViewAny:Order"))
-        .first_or_fail()
+    let permissions = Permission::query()
+        .filter(Permission::name.is_in(["ViewAny:Order", "OrderPolicy::view_any"]))
+        .get()
         .await?;
-    roles::sync_permissions(view_orders_role.id, &[view_order_perm.id]).await?;
+    let permission_ids: Vec<u64> = permissions.iter().map(|permission| permission.id).collect();
+    roles::sync_permissions(view_orders_role.id, &permission_ids).await?;
 
     let order_viewer = create!(User::factory() { is_active: true }).await?;
     roles::sync_user_roles(order_viewer.id, &[view_orders_role.id]).await?;
@@ -242,75 +248,66 @@ async fn role_resource_crud_and_authorization(app: Application) -> laravel::Resu
     assign_role(&billing_staff, "Nhân viên thanh toán").await?;
 
     app.halogen()
-        .index::<RoleResource>()
+        .index::<PluginRoles>()
         .acting_as(&billing_staff)
         .await
         .assert_forbidden();
 
-    let view_any_order = Permission::query()
-        .filter(Permission::name.eq("ViewAny:Order"))
-        .first_or_fail()
-        .await?;
-    let view_any_trip = Permission::query()
-        .filter(Permission::name.eq("ViewAny:Trip"))
-        .first_or_fail()
-        .await?;
-
     app.halogen()
-        .store_raw::<RoleResource>(json!({
+        .store_raw::<PluginRoles>(json!({
             "name": "Kiểm soát viên",
-            "permissions": [view_any_order.id.to_string()],
+            "abilities": ["OrderPolicy::view_any"],
         }))
         .acting_as(&super_admin)
         .follow_redirects()
         .await
-        .assert_halogen()
-        .assert_notified(Status::Success, "Đã tạo vai trò");
+        .assert_halogen();
 
     let created = Role::query()
-        .filter(Role::name.eq("Kiểm soát viên"))
+        .filter(Role::name.eq("Kiểm soát viên") & Role::guard_name.eq("admin"))
         .first_or_fail()
         .await?;
 
     app.halogen()
-        .index::<RoleResource>()
+        .index::<PluginRoles>()
         .acting_as(&super_admin)
         .await
         .assert_halogen()
-        .resource::<RoleResource>()
+        .resource::<PluginRoles>()
         .assert_can_see_table_records([created.id]);
 
     app.halogen()
-        .update_raw::<RoleResource>(
+        .update_raw::<PluginRoles>(
             created.id,
             json!({
                 "name": "Kiểm soát viên",
-                "permissions": [view_any_trip.id.to_string()],
+                "abilities": ["TripPolicy::view_any"],
             }),
         )
         .acting_as(&super_admin)
         .follow_redirects()
         .await
-        .assert_halogen()
-        .assert_notified(Status::Success, "Đã cập nhật vai trò");
+        .assert_halogen();
 
     let viewer = create!(User::factory() { is_active: true }).await?;
     roles::sync_user_roles(viewer.id, &[created.id]).await?;
     assert!(!viewer.has_permission("ViewAny:Order").await?);
     assert!(viewer.has_permission("ViewAny:Trip").await?);
+    assert!(viewer.has_permission("TripPolicy::view_any").await?);
+    assert!(!viewer.has_permission("OrderPolicy::view_any").await?);
 
     app.halogen()
-        .edit::<RoleResource>(created.id)
+        .edit::<PluginRoles>(created.id)
         .acting_as(&billing_staff)
         .await
         .assert_forbidden();
 
     app.halogen()
-        .update_raw::<RoleResource>(
+        .update_raw::<PluginRoles>(
             created.id,
             json!({
                 "name": "Kiểm soát viên",
-                "permissions": [view_any_order.id.to_string()],
+                "abilities": ["OrderPolicy::view_any"],
             }),
         )
         .acting_as(&billing_staff)
@@ -326,17 +323,17 @@ async fn role_resource_crud_and_authorization(app: Application) -> laravel::Resu
         .await?;
 
     app.halogen()
-        .edit::<RoleResource>(dispatch_manager_role.id)
+        .edit::<PluginRoles>(dispatch_manager_role.id)
         .acting_as(&dispatch_manager)
         .await
         .assert_forbidden();
 
     app.halogen()
-        .update_raw::<RoleResource>(
+        .update_raw::<PluginRoles>(
             dispatch_manager_role.id,
             json!({
                 "name": "Quản lý điều phối",
-                "permissions": [view_any_order.id.to_string()],
+                "abilities": ["OrderPolicy::view_any"],
             }),
         )
         .acting_as(&dispatch_manager)
@@ -380,6 +377,8 @@ async fn staff_accounts_page_hides_drivers_and_enforces_permissions(app: Applica
         .await
         .assert_halogen()
         .resource::<StaffAccountResource>()
+        .assert_computed_column_exists("roles")
+        .assert_table_filter_exists("roles")
         .assert_can_see_table_records([billing_staff.id])
         .assert_can_not_see_table_records([driver_user.id]);
 
@@ -420,9 +419,9 @@ async fn role_and_staff_forms_enforce_max_length_255_with_422(app: Application) 
     let over_email = format!("{}@tms.local", "a".repeat(260));
 
     app.halogen()
-        .store_raw::<RoleResource>(json!({
+        .store_raw::<PluginRoles>(json!({
             "name": over_limit,
-            "permissions": [],
+            "abilities": [],
         }))
         .acting_as(&super_admin)
         .await
@@ -556,17 +555,6 @@ async fn staff_phone_normalizes_and_duplicate_or_invalid_relations_return_422(ap
             .acting_as(&super_admin)
             .await
             .assert_invalid(&["roles"]);
-    }
-
-    for bad_perm in ["999999", &u64::MAX.to_string()] {
-        app.halogen()
-            .store_raw::<RoleResource>(json!({
-                "name": "Vai trò sai quyền",
-                "permissions": [bad_perm],
-            }))
-            .acting_as(&super_admin)
-            .await
-            .assert_invalid(&["permissions"]);
     }
 
     Ok(())

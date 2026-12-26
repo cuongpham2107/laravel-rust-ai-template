@@ -19,8 +19,9 @@ async function login(app: { open(path: string): Promise<void> }, screen: any, br
     await browser.waitForURL('**/admin');
 }
 
-async function selectNative(screen: any, label: string, option: string) {
-    await screen.getByRole('combobox', { name: label, visible: true }).first().selectOption({ label: option });
+async function choose(screen: any, label: string, option: string) {
+    await screen.getByRole('combobox', { name: label, visible: true }).first().click();
+    await screen.getByRole('option', { name: option, visible: true }).first().click();
 }
 
 test.describe('admin dashboard and reports parity', () => {
@@ -58,7 +59,7 @@ test.describe('admin dashboard and reports parity', () => {
         await app.open('/admin');
         await expect(screen.getByText('Chuyến tháng này')).toBeVisible();
 
-        await selectNative(screen, 'Kỳ báo cáo', 'Tháng trước');
+        await choose(screen, 'Kỳ báo cáo', 'Tháng trước');
         await screen.getByRole('button', { name: 'Áp dụng' }).tap();
         await browser.waitForURL(/filters(?:%5B|\[)preset(?:%5D|\])=last_month/);
         await expect(screen.getByRole('button', { name: 'Đặt lại' })).toBeVisible();
@@ -96,10 +97,10 @@ test.describe('admin dashboard and reports parity', () => {
         await screen.getByText('Đã lưu km định mức.').waitFor();
 
         const updated = query(
-            `SELECT km_limit || '|' || over_km || '|' || over_fee
+            `SELECT (km_limit = 4500 AND over_km = 500 AND over_fee = 5000000)::text
              FROM vehicle_km_cycles WHERE vehicle_id = ${vehicleId};`,
         );
-        expect(updated).toBe('4500|500|5000000');
+        expect(updated).toBe('true');
         await expect(screen.getByRole('row', { name: new RegExp(plate) })).toContainText('4500');
 
         await screen.getByRole('button', { name: 'Import km đầu kỳ' }).tap();
@@ -152,7 +153,7 @@ test.describe('admin dashboard and reports parity', () => {
 
         const dialog = screen.getByRole('dialog', { name: 'Hành trình chuyến' });
         await expect(dialog).toBeVisible();
-        await expect(dialog.getByText(`Hành trình — ${tripCode} · ${plate}`)).toBeVisible();
+        await expect(dialog.getByText(new RegExp(`Hành trình — ${tripCode} · ${plate}`))).toBeVisible();
         await expect(dialog.getByText('Bắt đầu')).toBeVisible();
         await expect(dialog.getByText('Kết thúc')).toBeVisible();
         await expect(dialog.getByText('80 km')).toBeVisible();

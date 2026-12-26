@@ -8,6 +8,7 @@ use halogen::i18n::Label;
 use halogen::schema::{Autocomplete, Checkbox, Component, FieldBase, Form, TextInput, TextInputType};
 use halogen::widgets::Widgets;
 use halogen::{Admin, Dashboard, Icon, NavigationGroup, NavigationItem, Panel, PanelPage};
+use halogen_permissions::Permissions;
 use halogen_react::React;
 use laravel::auth::Auth;
 use laravel::hash;
@@ -24,7 +25,7 @@ use crate::models::{AdminPolicy, User};
 use self::pages::VehicleDispatchBoard;
 pub use self::pages::{DashboardPeriodFilter, DashboardPeriodPreset};
 use self::resources::{
-    DriverShiftResource, OrderResource, OvertimeRegistrationResource, RoleResource, StaffAccountResource, TripResource,
+    DriverShiftResource, OrderResource, OvertimeRegistrationResource, StaffAccountResource, TripResource,
     VehicleMaintenanceJobResource, register_master_and_pricing,
 };
 
@@ -240,7 +241,11 @@ pub fn panel() -> Panel<User, Admin> {
             NavigationGroup::new(AdminNavGroup::Activities),
             NavigationGroup::new(AdminNavGroup::Configuration),
         ])
-        .resource::<RoleResource>()
+        .plugin_with(
+            Permissions::new()
+                .super_admin("super_admin")
+                .navigation_group(AdminNavGroup::Configuration),
+        )
         .resource::<StaffAccountResource>()
         .resource::<OrderResource>()
         .resource::<TripResource>()

@@ -38,7 +38,7 @@ test.describe('admin dispatch and billing parity', () => {
         const gpsDialog = screen.getByRole('dialog');
         await expect(gpsDialog.getByText('Vị trí GPS xe 29C-88888')).toBeVisible();
         await expect(gpsDialog.getByText(/Tọa độ:/)).toBeVisible();
-        await gpsDialog.getByRole('button', { name: 'Đóng' }).tap();
+        await gpsDialog.getByRole('button', { name: 'Đóng' }).first().tap();
 
         await screen.getByRole('button', { name: 'Tạo chuyến BDSC' }).tap();
         const bdscDialog = screen.getByRole('dialog');

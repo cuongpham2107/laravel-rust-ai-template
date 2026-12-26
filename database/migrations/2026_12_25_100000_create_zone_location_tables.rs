@@ -42,7 +42,7 @@ pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
             table.decimal("lat", 10, 7).nullable();
             table.decimal("lng", 10, 7).nullable();
             table
-                .enumeration("geofence_type", ["circle", "rectangle"])
+                .enumeration("geofence_type", ["circle", "square", "rectangle"])
                 .default("circle");
             table.integer("geofence_radius_m").nullable();
             table.decimal("geofence_south", 10, 7).nullable();

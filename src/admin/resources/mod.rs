@@ -11,7 +11,6 @@ mod helpers;
 mod locations;
 mod orders;
 mod overtime_registrations;
-mod roles;
 mod route_travel_times;
 mod staff_accounts;
 mod trips;
@@ -50,7 +49,6 @@ pub use orders::{
     TransportingOrdersWidget, UnsendOrderAction,
 };
 pub use overtime_registrations::{ConfirmOvertime, OvertimeRegistrationResource, RejectOvertime};
-pub use roles::RoleResource;
 pub use route_travel_times::{ImportRouteTravelTimesAction, ImportRouteTravelTimesInput, RouteTravelTimeResource};
 pub use staff_accounts::{LockStaffAccount, ResetStaffPassword, StaffAccountResource, UnlockStaffAccount};
 pub use trips::export_excel_route as export_trips_excel_route;

@@ -2,6 +2,7 @@ import { web } from '@e2e-dev/web';
 import type { E2EConfig } from 'e2e';
 
 export default {
+    workers: 1,
     targets: [
         {
             engine: web(),
@@ -10,7 +11,10 @@ export default {
                 command: {
                     executable: 'sh',
                     // Start every run from an empty database, separate from the development one.
-                    args: ['-c', 'npm run build && cargo run -- migrate:fresh --force && exec cargo run'],
+                    args: [
+                        '-c',
+                        'rm -f public/hot && npm run build && cargo run -- migrate:fresh --force && exec cargo run',
+                    ],
                     env: {
                         SERVER_PORT: '{port}',
                         APP_URL: 'http://127.0.0.1:{port}',

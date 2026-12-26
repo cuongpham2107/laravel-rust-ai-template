@@ -1,16 +1,25 @@
 use laravel::auth::policy;
-use laravel::model::{Faker, IntoCreate, create, factory, model};
+use laravel::model::{Draft, Faker, Hooks, IntoCreate, create, factory, model};
 use laravel::time::Timestamp;
 
 use crate::models::User;
 
-/// Vai trò phân quyền động gán cho tài khoản người dùng (`super_admin`, `driver` và 5 vai trò nghiệp vụ).
-#[model]
+/// Vai trò trong bảng `roles` của `spatie-laravel-permission` (guard `admin`).
+#[model(hooks)]
 pub struct Role {
     pub id: u64,
     pub name: String,
+    #[default]
+    pub guard_name: String,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
+}
+
+impl Hooks for Role {
+    async fn creating(role: &mut Draft<Self>) -> laravel::Result<()> {
+        role.set(Role::guard_name, "admin".to_owned());
+        Ok(())
+    }
 }
 
 pub struct RolePolicy;

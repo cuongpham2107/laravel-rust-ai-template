@@ -1,21 +1,15 @@
-use std::collections::HashMap;
+use std::collections::BTreeSet;
 
+use halogen_permissions::spatie_permission::{Identifier, PermissionRegistrar};
 use laravel::db::{self, seeder};
-use laravel::model::row;
 
-use crate::models::{Permission, Role};
+use crate::support::permissions::policy_abilities_for;
 
 #[derive(Clone, Copy)]
 enum Level {
     X,
     Y,
     Z,
-}
-
-struct PermissionSeed {
-    name: String,
-    group_name: &'static str,
-    label_vi: String,
 }
 
 const RESOURCE_CATALOG: &[(&str, &str, &str)] = &[
@@ -85,43 +79,17 @@ const EXTRA_PERMISSIONS: &[(&str, &str, &str, Level)] = &[
     ),
 ];
 
-fn all_permissions() -> Vec<PermissionSeed> {
-    let mut list = Vec::new();
-    for &(model, group_name, label_vi) in RESOURCE_CATALOG {
-        list.push(PermissionSeed {
-            name: format!("ViewAny:{model}"),
-            group_name,
-            label_vi: format!("Xem danh sách {label_vi}"),
-        });
-        list.push(PermissionSeed {
-            name: format!("View:{model}"),
-            group_name,
-            label_vi: format!("Xem chi tiết {label_vi}"),
-        });
-        list.push(PermissionSeed {
-            name: format!("Create:{model}"),
-            group_name,
-            label_vi: format!("Tạo {label_vi}"),
-        });
-        list.push(PermissionSeed {
-            name: format!("Update:{model}"),
-            group_name,
-            label_vi: format!("Sửa {label_vi}"),
-        });
-        list.push(PermissionSeed {
-            name: format!("Delete:{model}"),
-            group_name,
-            label_vi: format!("Xóa {label_vi}"),
-        });
+fn all_domain_permissions() -> Vec<String> {
+    let mut names = Vec::new();
+    for &(model, _, _) in RESOURCE_CATALOG {
+        for action in ["ViewAny", "View", "Create", "Update", "Delete"] {
+            names.push(format!("{action}:{model}"));
+        }
     }
-    for &(name, group_name, label_vi, _) in EXTRA_PERMISSIONS {
-        list.push(PermissionSeed {
-            name: name.to_owned(),
-            group_name,
-            label_vi: label_vi.to_owned(),
-        });
+    for &(name, _, _, _) in EXTRA_PERMISSIONS {
+        names.push(name.to_owned());
     }
-    list
+    names
 }
 
 fn permissions_for_group(group: &str, level: Level) -> Vec<String> {
@@ -155,10 +123,96 @@ fn permissions_for_group(group: &str, level: Level) -> Vec<String> {
     names
 }
 
-/// Tạo 7 vai trò chuẩn (`super_admin`, `driver`, 5 vai trò nghiệp vụ), bảng quyền và ma trận phân quyền.
+const ACTION_ABILITIES: &[(&str, &str)] = &[
+    ("DeleteDraftOrder::authorize", "OrderPolicy::delete"),
+    ("ReplicateOrder::authorize", "OrderPolicy::create"),
+    ("ImportOrderPackagesAction::authorize", "OrderPolicy::create"),
+    ("CreateOrderHhhkAction::authorize", "OrderPolicy::create"),
+    ("CreateOrderHnAction::authorize", "OrderPolicy::create"),
+    ("CreateBulkOrdersAction::authorize", "OrderPolicy::create"),
+    ("AssignTransportAction::authorize", "OrderPolicy::update"),
+    ("SendOrderAction::authorize", "OrderPolicy::update"),
+    ("UnsendOrderAction::authorize", "OrderPolicy::update"),
+    ("CancelOrderAction::authorize", "OrderPolicy::update"),
+    ("CreateReturnTripAction::authorize", "OrderPolicy::create"),
+    ("CopyOrderTransportInfoAction::authorize", "OrderPolicy::view"),
+    ("BulkSendOrderAction::authorize", "OrderPolicy::update"),
+    ("ExportOrdersExcelAction::authorize", "OrderPolicy::view_any"),
+    ("ImportDocumentsAction::authorize", "DocumentPolicy::create"),
+    ("ResetDriverPassword::authorize", "DriverPolicy::update"),
+    ("LockDriverAccount::authorize", "DriverPolicy::update"),
+    ("UnlockDriverAccount::authorize", "DriverPolicy::update"),
+    (
+        "CreateMaintenanceJobWithTrip::authorize",
+        "VehicleMaintenanceJobPolicy::create",
+    ),
+    (
+        "UpdateMaintenancePlanAction::authorize",
+        "VehicleMaintenanceJobPolicy::update",
+    ),
+    (
+        "CompleteMaintenanceJobAction::authorize",
+        "VehicleMaintenanceJobPolicy::update",
+    ),
+    ("HandoverTrip::authorize", "TripPolicy::update"),
+    ("AssignReceiver::authorize", "TripPolicy::update"),
+    ("EditTripCheckpoint::authorize", "TripPolicy::update"),
+    ("DeleteTripCheckpoint::authorize", "TripPolicy::update"),
+    ("CancelRunningTrip::authorize", "TripPolicy::update"),
+    ("ResolveTripKmReport::authorize", "TripPolicy::update"),
+    ("RejectTripKmReport::authorize", "TripPolicy::update"),
+    ("CreateTrackingLink::authorize", "TripPolicy::view"),
+    ("ViewTripPhotos::authorize", "TripPolicy::view"),
+    ("DownloadTripPhotos::authorize", "TripPolicy::view"),
+    ("CopyTransportInfoAction::authorize", "TripPolicy::view"),
+    ("CreateEmptyRunAction::authorize", "TripPolicy::create"),
+    ("CreateBdscTripAction::authorize", "TripPolicy::create"),
+    ("EditTripAction::authorize", "TripPolicy::update"),
+    ("DriverSwapAction::authorize", "TripPolicy::update"),
+    ("ReassignDriverAction::authorize", "TripPolicy::update"),
+    ("ReassignTransportAction::authorize", "TripPolicy::update"),
+    ("ViewTripTimelineAction::authorize", "TripPolicy::view"),
+    ("ExportTripsExcelAction::authorize", "TripPolicy::view_any"),
+    ("BulkCreateShifts::authorize", "DriverShiftPolicy::create"),
+    ("EndShiftOnBehalf::authorize", "DriverShiftPolicy::update"),
+    ("EndShiftAction::authorize", "DriverShiftPolicy::update"),
+    ("ImportFreightRatesAction::authorize", "FreightRatePolicy::create"),
+    (
+        "ImportRouteTravelTimesAction::authorize",
+        "RouteTravelTimePolicy::create",
+    ),
+    ("ViewActivityLogDetail::authorize", "ActivityLogPolicy::view"),
+    ("CreateVehicleOwner::authorize", "VehiclePolicy::create"),
+    ("ResetStaffPassword::authorize", "UserPolicy::update"),
+    ("LockStaffAccount::authorize", "UserPolicy::update"),
+    ("UnlockStaffAccount::authorize", "UserPolicy::update"),
+    ("ConfirmOvertime::authorize", "OvertimeRegistrationPolicy::update"),
+    ("RejectOvertime::authorize", "OvertimeRegistrationPolicy::update"),
+];
+
+fn all_ability_names() -> BTreeSet<String> {
+    let mut names = BTreeSet::new();
+    for &(model, _, _) in RESOURCE_CATALOG {
+        for method in ["view_any", "view", "create", "update", "delete"] {
+            names.insert(format!("{model}Policy::{method}"));
+        }
+    }
+    for method in ["view_any", "view", "create", "update", "delete"] {
+        names.insert(format!("ActivityLogPolicy::{method}"));
+    }
+    for (action, _) in ACTION_ABILITIES {
+        names.insert((*action).to_owned());
+    }
+    for permission in all_domain_permissions() {
+        names.extend(policy_abilities_for(&permission));
+    }
+    names
+}
+
+/// Tạo 7 vai trò chuẩn (`super_admin`, `driver`, 5 vai trò nghiệp vụ), bảng quyền domain và ability Halogen, ma trận phân quyền trên guard `admin`.
 #[seeder(without_events)]
 pub async fn roles() -> laravel::Result<()> {
-    let role_names = [
+    const ROLE_NAMES: [&str; 7] = [
         "super_admin",
         "driver",
         "Phó TP Vận Tải",
@@ -167,38 +221,37 @@ pub async fn roles() -> laravel::Result<()> {
         "Quản lý điều phối",
         "Nhân viên điều phối",
     ];
-    let role_rows = role_names.map(|name| row!(Role { name }));
-    Role::upsert(role_rows, [Role::name], [Role::name]).await?;
 
-    let seeds = all_permissions();
-    let perm_rows: Vec<_> = seeds
+    let mut all_names: BTreeSet<String> = all_domain_permissions().into_iter().collect();
+    all_names.extend(all_ability_names());
+
+    let role_rows: Vec<_> = ROLE_NAMES
         .iter()
-        .map(|seed| {
-            row!(Permission {
-                name: &seed.name,
-                group_name: seed.group_name,
-                label_vi: &seed.label_vi,
-            })
+        .map(|name| {
+            db::values! {
+                name: *name,
+                guard_name: "admin",
+                created_at: laravel::now(),
+                updated_at: laravel::now(),
+            }
         })
         .collect();
-    Permission::upsert(
-        perm_rows,
-        [Permission::name],
-        [Permission::group_name, Permission::label_vi],
-    )
-    .await?;
+    db::table("roles").insert_or_ignore(role_rows).await?;
 
-    let role_map: HashMap<String, u64> = Role::all()
-        .await?
-        .into_iter()
-        .map(|role| (role.name, role.id))
+    let permission_rows: Vec<_> = all_names
+        .iter()
+        .map(|name| {
+            db::values! {
+                name: name.as_str(),
+                guard_name: "admin",
+                created_at: laravel::now(),
+                updated_at: laravel::now(),
+            }
+        })
         .collect();
-    let perm_map: HashMap<String, u64> = Permission::all()
-        .await?
-        .into_iter()
-        .map(|perm| (perm.name, perm.id))
-        .collect();
+    db::table("permissions").insert_or_ignore(permission_rows).await?;
 
+    let registrar = laravel::resolve::<PermissionRegistrar>().await?;
     let matrix: &[(&str, &[(&str, Level)])] = &[
         ("driver", &[]),
         (
@@ -256,30 +309,36 @@ pub async fn roles() -> laravel::Result<()> {
         ),
     ];
 
-    for &(role_name, groups) in matrix {
-        let Some(&role_id) = role_map.get(role_name) else {
-            continue;
-        };
-        let role_id_i64 = i64::try_from(role_id)?;
-        db::query!("DELETE FROM role_permissions WHERE role_id = {role_id_i64}")
-            .statement()
-            .await?;
-
-        for &(group, level) in groups {
-            for perm_name in permissions_for_group(group, level) {
-                if let Some(&perm_id) = perm_map.get(&perm_name) {
-                    let perm_id_i64 = i64::try_from(perm_id)?;
-                    db::query!(
-                        "INSERT INTO role_permissions (role_id, permission_id)
-                         VALUES ({role_id_i64}, {perm_id_i64})
-                         ON CONFLICT DO NOTHING"
-                    )
-                    .statement()
-                    .await?;
+    for &role_name in &ROLE_NAMES {
+        let role = registrar.find_role(role_name, "admin", None).await?;
+        let granted: BTreeSet<String> = if role_name == "super_admin" {
+            all_names.clone()
+        } else if role_name == "driver" {
+            BTreeSet::new()
+        } else {
+            let groups = matrix
+                .iter()
+                .find(|(name, _)| *name == role_name)
+                .map_or(&[][..], |(_, groups)| *groups);
+            let mut names = BTreeSet::new();
+            for &(group, level) in groups {
+                for domain in permissions_for_group(group, level) {
+                    names.insert(domain.clone());
+                    names.extend(policy_abilities_for(&domain));
                 }
             }
-        }
+            for (action, required) in ACTION_ABILITIES {
+                if names.contains(*required) {
+                    names.insert((*action).to_owned());
+                }
+            }
+            names
+        };
+        let identifiers: Vec<Identifier> = granted.into_iter().map(Identifier::Name).collect();
+        let assignments = registrar.role(&role).await?;
+        Box::pin(assignments.sync_permissions(identifiers)).await?;
     }
 
+    registrar.forget_cached_permissions().await?;
     Ok(())
 }

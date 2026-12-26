@@ -9,6 +9,7 @@ use halogen::table::{SelectFilter, Table, TextColumn, ToggleColumn};
 use halogen::{Color, Icon, Notification, Status};
 use laravel::auth::{Ability, Access};
 use laravel::db::{self, Builder, col};
+use laravel::model::Model;
 use laravel::time::ToSpan;
 use laravel::validation::InvalidInput;
 use serde_json::Value;
@@ -21,7 +22,7 @@ use super::helpers::ResetUserPasswordInput;
 
 #[derive(db::FromRow)]
 struct UserRoleRow {
-    user_id: i64,
+    model_id: i64,
     role_id: i64,
 }
 
@@ -128,9 +129,9 @@ impl RelatedValue<User> for StaffRoles {
             .map(|user| i64::try_from(user.id))
             .collect::<Result<_, _>>()?;
 
-        let rows: Vec<UserRoleRow> = db::table("user_roles")
-            .select(["user_id", "role_id"])
-            .filter(col("user_id").is_in(user_ids))
+        let rows: Vec<UserRoleRow> = db::table("model_has_roles")
+            .select(["model_id", "role_id"])
+            .filter(col("model_type").eq(User::META.morph) & col("model_id").is_in(user_ids))
             .order_by("role_id")
             .get()
             .await?;
@@ -138,7 +139,7 @@ impl RelatedValue<User> for StaffRoles {
         let mut by_user: BTreeMap<u64, Vec<String>> = BTreeMap::new();
         for row in rows {
             by_user
-                .entry(u64::try_from(row.user_id)?)
+                .entry(u64::try_from(row.model_id)?)
                 .or_default()
                 .push(row.role_id.to_string());
         }
@@ -151,7 +152,7 @@ impl RelatedValue<User> for StaffRoles {
 
     async fn options(&self, _record: Option<&User>, _offer: &Offer<'_>) -> laravel::Result<RelatedOptions> {
         let roles = Role::query()
-            .filter(Role::name.ne("driver"))
+            .filter(Role::name.ne("driver") & Role::guard_name.eq("admin"))
             .order_by(Role::id.asc())
             .get()
             .await?;
@@ -183,7 +184,7 @@ impl RelatedValue<User> for StaffRoles {
             let ids: Vec<i64> = parsed.iter().copied().collect();
             let found: Vec<RoleLookupRow> = db::table("roles")
                 .select(["name"])
-                .filter(col("id").is_in(ids))
+                .filter(col("id").is_in(ids) & col("guard_name").eq("admin"))
                 .get()
                 .await?;
             if found.len() != parsed.len() {
@@ -301,11 +302,14 @@ impl halogen::Action<StaffAccountResource> for UnlockStaffAccount {
 )]
 impl halogen::ResourceHooks for StaffAccountResource {
     fn query(query: Builder<User>, _user: Option<&User>, _config: &()) -> Builder<User> {
-        let driver_role_ids = db::table("roles").select(["id"]).filter(col("name").eq("driver"));
-        let has_driver_role =
-            db::exists(db::table("user_roles").filter(
-                col("user_roles.user_id").eq(col("users.id")) & col("user_roles.role_id").is_in(driver_role_ids),
-            ));
+        let driver_role_ids = db::table("roles")
+            .select(["id"])
+            .filter(col("name").eq("driver") & col("guard_name").eq("admin"));
+        let has_driver_role = db::exists(db::table("model_has_roles").filter(
+            col("model_type").eq(User::META.morph)
+                & col("model_id").eq(col("users.id"))
+                & col("role_id").is_in(driver_role_ids),
+        ));
         query.filter(!has_driver_role)
     }
 
@@ -347,30 +351,6 @@ impl halogen::ResourceHooks for StaffAccountResource {
                 ToggleColumn::new(User::is_active).label("Hoạt động"),
             ))
             .filters((
-                SelectFilter::query("role")
-                    .label("Vai trò")
-                    .options([
-                        ("super_admin", "super_admin"),
-                        ("Phó TP Vận Tải", "Phó TP Vận Tải"),
-                        ("Trưởng nhóm thanh toán", "Trưởng nhóm thanh toán"),
-                        ("Nhân viên thanh toán", "Nhân viên thanh toán"),
-                        ("Quản lý điều phối", "Quản lý điều phối"),
-                        ("Nhân viên điều phối", "Nhân viên điều phối"),
-                    ])
-                    .query_with(|query: Builder<User>, _user: &User, values: &[String]| {
-                        let Some(role_name) = values.first().filter(|value| !value.is_empty()) else {
-                            return query;
-                        };
-                        let condition: laravel::db::Condition = db::raw!(
-                            "users.id IN (
-                                SELECT ur.user_id FROM user_roles ur
-                                INNER JOIN roles r ON r.id = ur.role_id
-                                WHERE r.name = {role_name}
-                            )"
-                        )
-                        .into();
-                        query.filter(condition)
-                    }),
                 SelectFilter::query("is_active")
                     .label("Trạng thái")
                     .options([("active", "Đang hoạt động"), ("inactive", "Tắt hoạt động")])

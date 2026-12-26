@@ -12,6 +12,7 @@ name = "app"
 [dependencies]
 calamine = "0.40"
 halogen = "0.7.0"
+halogen-permissions = "0.3.0"
 halogen-react = "0.7.0"
 hex = "0.4"
 laravel-rust = { version = "0.5", features = ["database-postgres"] }

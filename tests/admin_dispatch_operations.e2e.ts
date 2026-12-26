@@ -134,13 +134,13 @@ test.describe('admin dispatch board and operations', () => {
         await screen.getByText('Đã tạo đơn hàng.').waitFor();
 
         const row = screen.getByRole('row', { name: new RegExp(catalog.customerName) });
-        await screen.getByRole('button', { name: 'Gán xe' }).first().tap();
+        await row.getByRole('button', { name: 'Gán xe' }).first().tap();
         await selectNative(screen, 'Xe', firstVehicle);
         await selectNative(screen, 'Lái xe', driverA);
         await screen.getByRole('button', { name: 'Xác nhận gán' }).tap();
         await screen.getByText('Đã gán xe cho đơn.').waitFor();
 
-        await screen.getByRole('button', { name: 'Gửi lệnh' }).first().tap();
+        await row.getByRole('button', { name: 'Gửi lệnh' }).first().tap();
         await screen.getByText('Đã gửi lệnh chuyến.').waitFor();
         const sentRowText = await row.textContent();
         const tripCode = sentRowText?.match(/CD-\d{4}-\d{2}-\d{2}-\d+/)?.[0];
@@ -148,7 +148,7 @@ test.describe('admin dispatch board and operations', () => {
             throw new Error(`trip code not found in row: ${sentRowText}`);
         }
 
-        await screen.getByRole('button', { name: 'Đổi xe' }).first().tap();
+        await row.getByRole('button', { name: 'Đổi xe' }).first().tap();
         await selectNative(screen, 'Xe mới', secondVehicle);
         await selectNative(screen, 'Lái xe mới', driverB);
         await screen.getByRole('button', { name: 'Xác nhận đổi xe' }).tap();

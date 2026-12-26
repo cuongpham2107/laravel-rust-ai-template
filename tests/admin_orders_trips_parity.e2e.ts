@@ -137,7 +137,7 @@ test.describe('admin orders and trips parity flows', () => {
         await choose(screen, 'Khách hàng', catalog.customerOption);
         await choose(screen, 'Điểm nhận hàng', catalog.locationOption);
         await chooseMulti(screen, browser, 'Điểm giao hàng', [catalog.locationOption]);
-        await screen.getByLabel('Thời gian dự kiến đóng hàng').fill('2026-12-26T09:00');
+        await screen.getByLabel('Thời gian dự kiến đóng hàng').fill('26/12/2026');
         await screen.getByRole('tab', { name: 'Phân xe và lái xe' }).tap();
         await choose(screen, 'Phương tiện', orderVehicle);
         await choose(screen, 'Lái xe', driverOption);

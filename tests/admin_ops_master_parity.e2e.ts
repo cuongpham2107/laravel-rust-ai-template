@@ -26,7 +26,7 @@ async function selectNative(screen: Screen, label: string, option: string) {
     await screen.getByRole('combobox', { name: label, visible: true }).first().selectOption({ label: option });
 }
 
-async function createAreaZoneAndLocation(app: App, screen: Screen, suffix: string, areaCode = 'NBA') {
+async function createAreaZoneAndLocation(app: App, screen: Screen, suffix: string, areaCode = `NBA${suffix}`) {
     const areaName = `Nội Bài ${suffix}`;
     const zoneCode = `NB${suffix}`;
     const zoneName = `NỘI BÀI ${suffix}`;
@@ -53,11 +53,11 @@ async function createAreaZoneAndLocation(app: App, screen: Screen, suffix: strin
     await screen.getByRole('button', { name: 'Tạo' }).tap();
     await screen.getByText('Đã tạo địa điểm').waitFor();
 
-    return { areaName, zoneName, locationName };
+    return { areaCode, areaName, areaOption: `${areaCode} - ${areaName}`, zoneName, locationName };
 }
 
 async function createCatalogWithOrder(app: App, screen: Screen, suffix: string) {
-    await createAreaZoneAndLocation(app, screen, suffix, 'NBA');
+    const catalog = await createAreaZoneAndLocation(app, screen, suffix);
     const customerCode = `KH${suffix}`;
     const customerName = `Công ty ${suffix}`;
     await app.open('/admin/customers/create');
@@ -91,7 +91,7 @@ async function createCatalogWithOrder(app: App, screen: Screen, suffix: string) 
 
     await app.open('/admin/vehicle-dispatch-board');
     await screen.getByRole('button', { name: 'Tạo đơn' }).tap();
-    await selectNative(screen, 'Khu vực', `NBA - Nội Bài ${suffix}`);
+    await selectNative(screen, 'Khu vực', catalog.areaOption);
     await selectNative(screen, 'Khách hàng', `${customerCode} - ${customerName}`);
     await selectNative(screen, 'Điểm lấy', `${`KHO${suffix}`} - Kho ${suffix}`);
     await screen.getByLabel('Tên hàng').fill(`Hàng ${suffix}`);
@@ -130,11 +130,11 @@ test.describe('admin ops and master resource parity', () => {
     test('filters locations by area tab', async ({ app, browser, screen }) => {
         await login(app, browser, screen);
         const suffix = `${Date.now().toString().slice(-5)}${Math.floor(Math.random() * 10)}`;
-        const { locationName } = await createAreaZoneAndLocation(app, screen, suffix, 'NBA');
+        const { locationName } = await createAreaZoneAndLocation(app, screen, suffix, 'BN');
 
         await app.open('/admin/locations');
-        await screen.getByText('NBA', { exact: true }).click();
-        await expect(screen.getByText(locationName)).toBeVisible();
+        await screen.getByRole('tab', { name: 'BN' }).click();
+        await expect(screen.getByRole('row', { name: new RegExp(locationName) })).toBeVisible();
     });
 
     test('opens activity log detail modal with diff and timeline', async ({ app, browser, screen }) => {
@@ -142,12 +142,8 @@ test.describe('admin ops and master resource parity', () => {
         const suffix = `${Date.now().toString().slice(-5)}${Math.floor(Math.random() * 10)}`;
         await createCatalogWithOrder(app, screen, suffix);
 
-        await app.open('/admin/activity-logs');
-        await screen
-            .getByRole('button', { name: /Mở thao tác của/ })
-            .first()
-            .click();
-        await screen.getByRole('menuitem', { name: 'Chi tiết' }).click();
+        await app.open('/admin/activity-log');
+        await screen.getByRole('button', { name: 'Chi tiết' }).first().click();
         await screen.getByText('Chi tiết hoạt động').waitFor();
         await expect(screen.getByText('Dòng thời gian hoạt động')).toBeVisible();
     });

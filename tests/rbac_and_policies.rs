@@ -10,6 +10,7 @@ use app::models::{
 };
 use app::seeders;
 use app::testing::{on_own_database, overlap};
+use halogen::testing::prelude::*;
 use laravel::db;
 use laravel::model::create;
 use laravel::testing::prelude::*;
@@ -46,6 +47,96 @@ async fn seeder_creates_super_admin_driver_and_five_business_roles_matrix(app: A
     assert!(super_admin.has_permission("ViewAny:Order").await?);
     assert!(super_admin.has_permission("Delete:Role").await?);
     assert!(super_admin.has_permission("AnyFuturePermission").await?);
+
+    for table in [
+        "roles",
+        "permissions",
+        "role_has_permissions",
+        "model_has_roles",
+        "model_has_permissions",
+    ] {
+        let exists: Option<bool> = db::query!(
+            "SELECT EXISTS (
+                SELECT 1 FROM information_schema.tables
+                WHERE table_schema = 'public' AND table_name = {table}
+            )"
+        )
+        .scalar()
+        .await?;
+        assert_eq!(exists, Some(true), "thiếu bảng Spatie `{table}`");
+    }
+    for name in [
+        "ViewAny:Order",
+        "OrderPolicy::view_any",
+        "ResetStaffPassword::authorize",
+    ] {
+        assert!(
+            Permission::query().filter(Permission::name.eq(name)).exists().await?,
+            "thiếu quyền `{name}`"
+        );
+    }
+
+    app.get("/admin/roles")
+        .acting_as(&super_admin)
+        .await
+        .assert_ok()
+        .assert_halogen();
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn halogen_permissions_protects_super_admin_and_last_holder(app: Application) -> laravel::Result<()> {
+    app.seed(seeders::roles).await;
+
+    let super_admin = create!(User::factory() { is_active: true }).await?;
+    assign_role_by_name(&super_admin, "super_admin").await?;
+    let attacker = create!(User::factory() { is_active: true }).await?;
+    assign_role_by_name(&attacker, "Phó TP Vận Tải").await?;
+    let target = create!(User::factory() { is_active: true }).await?;
+
+    let super_role = Role::query()
+        .filter(Role::name.eq("super_admin"))
+        .first_or_fail()
+        .await?;
+
+    app.get(format!("/admin/roles/{}/edit", super_role.id))
+        .acting_as(&attacker)
+        .await
+        .assert_forbidden();
+    let renamed = app
+        .patch(format!("/admin/roles/{}", super_role.id))
+        .json(json!({ "name": "Đổi tên", "abilities": [] }))
+        .acting_as(&attacker)
+        .await;
+    assert!(renamed.status().is_client_error() || renamed.status().is_redirection());
+    assert_eq!(Role::find_or_fail(super_role.id).await?.name, "super_admin");
+    app.post(format!("/admin/roles/{}/actions/delete", super_role.id))
+        .json(json!({}))
+        .acting_as(&attacker)
+        .await
+        .assert_forbidden();
+
+    let assignment = app
+        .post(format!("/admin/nhan-vien/{}/actions/assign-roles", target.id))
+        .json(json!({ "give": [i64::try_from(super_role.id)?], "take": [] }))
+        .acting_as(&attacker)
+        .await;
+    assert_eq!(assignment.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(!target.has_role("super_admin").await?);
+
+    let last_holder = roles::sync_user_roles(super_admin.id, &[]).await;
+    assert_eq!(last_holder.unwrap_err().status(), StatusCode::FORBIDDEN);
+    assert!(super_admin.has_role("super_admin").await?);
+
+    let second = create!(User::factory() { is_active: true }).await?;
+    roles::sync_user_roles(second.id, &[super_role.id]).await?;
+    roles::sync_user_roles(super_admin.id, &[]).await?;
+    assert!(!super_admin.has_role("super_admin").await?);
+    assert!(second.has_role("super_admin").await?);
+    let last_again = roles::sync_user_roles(second.id, &[]).await;
+    assert_eq!(last_again.unwrap_err().status(), StatusCode::FORBIDDEN);
+    assert!(second.has_role("super_admin").await?);
 
     Ok(())
 }
@@ -111,19 +202,21 @@ async fn dispatch_manager_cannot_elevate_own_role_permissions(app: Application) 
 
     let all_perms: Vec<u64> = Permission::query().get().await?.into_iter().map(|p| p.id).collect();
     let own_role_id = i64::try_from(own_role.id)?;
-    let before_count: i64 = db::query!("SELECT count(*)::bigint FROM role_permissions WHERE role_id = {own_role_id}")
-        .scalar()
-        .await?
-        .unwrap_or(0);
+    let before_count: i64 =
+        db::query!("SELECT count(*)::bigint FROM role_has_permissions WHERE role_id = {own_role_id}")
+            .scalar()
+            .await?
+            .unwrap_or(0);
 
     let attempt = roles::sync_permissions_for_actor(&manager, own_role.id, &all_perms).await;
     assert!(attempt.is_err(), "Quản lý điều phối không được tự nâng quyền");
     assert_eq!(attempt.unwrap_err().status(), StatusCode::FORBIDDEN);
 
-    let after_count: i64 = db::query!("SELECT count(*)::bigint FROM role_permissions WHERE role_id = {own_role_id}")
-        .scalar()
-        .await?
-        .unwrap_or(0);
+    let after_count: i64 =
+        db::query!("SELECT count(*)::bigint FROM role_has_permissions WHERE role_id = {own_role_id}")
+            .scalar()
+            .await?
+            .unwrap_or(0);
     assert_eq!(before_count, after_count);
 
     let deputy = create!(User::factory() { is_active: true }).await?;
@@ -329,6 +422,10 @@ async fn concurrent_role_permission_updates_serialize_without_mixing(_app: Appli
             .filter(Permission::name.eq("ViewAny:Customer"))
             .first_or_fail()
             .await?;
+        let p_customer_ability = Permission::query()
+            .filter(Permission::name.eq("CustomerPolicy::view_any"))
+            .first_or_fail()
+            .await?;
 
         let set_a = [p_order.id, p_trip.id];
         let set_b = [p_customer.id];
@@ -341,13 +438,16 @@ async fn concurrent_role_permission_updates_serialize_without_mixing(_app: Appli
         outcome?;
 
         let role_id = i64::try_from(role.id)?;
-        let saved: Vec<(i64,)> =
-            db::query!("SELECT permission_id FROM role_permissions WHERE role_id = {role_id} ORDER BY permission_id")
-                .select_as()
-                .await?;
+        let saved: Vec<(i64,)> = db::query!(
+            "SELECT permission_id FROM role_has_permissions WHERE role_id = {role_id} ORDER BY permission_id"
+        )
+        .select_as()
+        .await?;
         let saved_ids: Vec<u64> = saved.into_iter().map(|(id,)| u64::try_from(id).unwrap()).collect();
 
-        assert_eq!(saved_ids, vec![p_customer.id]);
+        let mut expected = vec![p_customer.id, p_customer_ability.id];
+        expected.sort_unstable();
+        assert_eq!(saved_ids, expected);
 
         Ok(())
     })

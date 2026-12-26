@@ -257,11 +257,14 @@ impl halogen::ResourceHooks for DriverResource {
                         let Some(role_name) = values.first().filter(|value| !value.is_empty()) else {
                             return query;
                         };
+                        let morph = <User as laravel::model::Model>::META.morph;
                         let condition: laravel::db::Condition = db::raw!(
                             "drivers.user_id IN (
-                                SELECT ur.user_id FROM user_roles ur
-                                INNER JOIN roles r ON r.id = ur.role_id
-                                WHERE r.name = {role_name}
+                                SELECT mhr.model_id FROM model_has_roles mhr
+                                INNER JOIN roles r ON r.id = mhr.role_id
+                                WHERE mhr.model_type = {morph}
+                                  AND r.guard_name = 'admin'
+                                  AND r.name = {role_name}
                             )"
                         )
                         .into();
@@ -396,7 +399,11 @@ impl halogen::ResourceHooks for DriverResource {
         .await
         .map_err(|error| db_errors::to_validation_error(error, "email"))?;
 
-        if let Some(driver_role) = Role::query().filter(Role::name.eq("driver")).first().await? {
+        if let Some(driver_role) = Role::query()
+            .filter(Role::name.eq("driver") & Role::guard_name.eq("admin"))
+            .first()
+            .await?
+        {
             roles::sync_user_roles(user.id, &[driver_role.id]).await?;
         }
 

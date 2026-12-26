@@ -152,10 +152,30 @@ async fn billing_staff_role_sees_freight_group_and_hides_configuration_and_activ
         name: "Nhân viên cước"
     })
     .await?;
-    let permissions = Permission::query()
-        .filter(Permission::group_name.eq("Cước vận chuyển"))
-        .get()
-        .await?;
+    let mut names = Vec::new();
+    for model in [
+        "FreightRate",
+        "WaitingFeeRate",
+        "FeeType",
+        "FeeRate",
+        "RouteTravelTime",
+        "TripCharge",
+        "TripSettlement",
+    ] {
+        for (action, method) in [
+            ("ViewAny", "view_any"),
+            ("View", "view"),
+            ("Create", "create"),
+            ("Update", "update"),
+            ("Delete", "delete"),
+        ] {
+            names.push(format!("{action}:{model}"));
+            names.push(format!("{model}Policy::{method}"));
+        }
+    }
+    names.push("View:TripStatisticsReport".to_owned());
+    names.push("Settle:TripSettlement".to_owned());
+    let permissions = Permission::query().filter(Permission::name.is_in(names)).get().await?;
     let permission_ids: Vec<u64> = permissions.iter().map(|permission| permission.id).collect();
     roles::sync_permissions(role.id, &permission_ids).await?;
 

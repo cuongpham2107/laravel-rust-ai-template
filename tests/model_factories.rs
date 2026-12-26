@@ -10,6 +10,7 @@ use app::models::{
     VehicleOwnership, VehiclePosition, VehicleType, WaitingFeeRate, WaitingFeeTier, WaitingMode, WaitingStops,
     WorkShift, Zone,
 };
+use halogen_permissions::spatie_permission::{PermissionRegistrar, Subject};
 use laravel::Application;
 use laravel::db;
 use laravel::model::create;
@@ -102,6 +103,11 @@ async fn every_table_has_a_factory_and_loads_its_relationships(_app: Application
     let user = User::factory().create().await?;
     app::actions::roles::sync_permissions(role.id, &[permission.id]).await?;
     app::actions::roles::sync_user_roles(user.id, &[role.id]).await?;
+    let registrar = laravel::resolve::<PermissionRegistrar>().await?;
+    registrar
+        .user(Subject::for_model(&user, "admin"))?
+        .give_permission_to(permission.name.clone())
+        .await?;
 
     let tables: Vec<(String,)> =
         db::query!("SELECT table_name::text FROM information_schema.tables WHERE table_schema = 'public' ORDER BY 1")

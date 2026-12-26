@@ -1,16 +1,15 @@
 use std::collections::HashSet;
 
+use halogen_permissions::spatie_permission::{GrantModel, PermissionRegistrar, Subject};
 use laravel::auth::{Authenticatable, RememberToken, policy};
-use laravel::context;
-use laravel::db;
 use laravel::hash::PasswordHash;
 use laravel::model::{Faker, HasOne, IntoCreate, create, factory, model};
 use laravel::time::Timestamp;
-use serde::{Deserialize, Serialize};
 
 use crate::models::Driver;
+use crate::support::permissions::permission_aliases;
 
-const RBAC_GENERATION_KEY: &str = "rbac.generation";
+const ADMIN_GUARD: &str = "admin";
 
 /// Tài khoản đăng nhập của nhân viên và lái xe. Hồ sơ lái xe nằm ở `Driver`.
 #[model]
@@ -38,28 +37,35 @@ pub struct User {
     pub driver: HasOne<Option<Driver>>,
 }
 
-#[derive(Clone, Serialize, Deserialize)]
-struct UserRbacSnapshot {
-    generation: u64,
-    roles: HashSet<String>,
-    permissions: HashSet<String>,
-}
-
 impl User {
     /// Kiểm tra tài khoản có đang mang vai trò `role_name` hay không.
     pub async fn has_role(&self, role_name: &str) -> laravel::Result<bool> {
-        let snapshot = self.rbac_snapshot().await?;
-        Ok(snapshot.roles.contains(role_name))
+        let registrar = laravel::resolve::<PermissionRegistrar>().await?;
+        let context = registrar.user(Subject::for_model(self, ADMIN_GUARD))?;
+        context.has_role(role_name.to_owned()).await
+    }
+
+    /// Kiểm tra tài khoản có vai trò `super_admin` hay không.
+    pub async fn is_super_admin(&self) -> laravel::Result<bool> {
+        self.has_role("super_admin").await
     }
 
     /// Kiểm tra tài khoản có quyền `permission_name` hay không (`super_admin` luôn được phép).
     pub async fn has_permission(&self, permission_name: &str) -> laravel::Result<bool> {
-        let snapshot = self.rbac_snapshot().await?;
-        if snapshot.roles.contains("super_admin") {
+        let registrar = laravel::resolve::<PermissionRegistrar>().await?;
+        let context = registrar.user(Subject::for_model(self, ADMIN_GUARD))?;
+        if context.has_role("super_admin").await? {
             return Ok(true);
         }
-
-        Ok(snapshot.permissions.contains(permission_name))
+        let granted: HashSet<String> = context
+            .get_permissions_via_roles()
+            .await?
+            .into_iter()
+            .map(|permission| permission.grant_name().to_owned())
+            .collect();
+        Ok(permission_aliases(permission_name)
+            .iter()
+            .any(|name| granted.contains(name)))
     }
 
     /// Kiểm tra tài khoản có được phép vào Panel `/admin` hay không (`is_active == true` và không phải `driver`).
@@ -72,66 +78,7 @@ impl User {
     }
 
     /// Xóa cache phân quyền trong request hiện tại sau khi cập nhật vai trò hoặc quyền.
-    pub fn clear_rbac_cache() {
-        if context::Context::current().is_some() {
-            let next = context::get_hidden::<u64>(RBAC_GENERATION_KEY).unwrap_or(0) + 1;
-            context::add_hidden(RBAC_GENERATION_KEY, next);
-        }
-    }
-
-    async fn rbac_snapshot(&self) -> laravel::Result<UserRbacSnapshot> {
-        let in_context = context::Context::current().is_some();
-        let generation = if in_context {
-            context::get_hidden::<u64>(RBAC_GENERATION_KEY).unwrap_or(0)
-        } else {
-            0
-        };
-        let cache_key = format!("rbac.user.{}", self.id);
-
-        if in_context
-            && let Some(cached) = context::get_hidden::<UserRbacSnapshot>(&cache_key)
-            && cached.generation == generation
-        {
-            return Ok(cached);
-        }
-
-        let user_id = i64::try_from(self.id)?;
-        let rows: Vec<(String, String)> = db::query!(
-            "SELECT 'r'::text AS kind, r.name::text AS item
-             FROM roles r
-             INNER JOIN user_roles ur ON ur.role_id = r.id
-             WHERE ur.user_id = {user_id}
-             UNION ALL
-             SELECT 'p'::text AS kind, p.name::text AS item
-             FROM permissions p
-             INNER JOIN role_permissions rp ON rp.permission_id = p.id
-             INNER JOIN user_roles ur ON ur.role_id = rp.role_id
-             WHERE ur.user_id = {user_id}"
-        )
-        .select_as()
-        .await?;
-
-        let mut roles = HashSet::new();
-        let mut permissions = HashSet::new();
-        for (kind, item) in rows {
-            if kind == "r" {
-                roles.insert(item);
-            } else {
-                permissions.insert(item);
-            }
-        }
-
-        let snapshot = UserRbacSnapshot {
-            generation,
-            roles,
-            permissions,
-        };
-        if in_context {
-            context::add_hidden(&cache_key, &snapshot);
-        }
-
-        Ok(snapshot)
-    }
+    pub fn clear_rbac_cache() {}
 }
 
 pub struct UserPolicy;
@@ -225,22 +172,40 @@ impl AdminPolicy {
 
     /// Người dùng có được xem nhóm widget tài chính (Cước vận chuyển) hay không.
     pub async fn view_financial_widgets(user: &User) -> laravel::Result<bool> {
-        if user.has_role("super_admin").await? {
+        let registrar = laravel::resolve::<PermissionRegistrar>().await?;
+        let context = registrar.user(Subject::for_model(user, ADMIN_GUARD))?;
+        if context.has_role("super_admin").await? {
             return Ok(true);
         }
-
-        let user_id = i64::try_from(user.id)?;
-        let count: Option<i64> = db::query!(
-            "SELECT COUNT(*)
-             FROM user_roles ur
-             INNER JOIN role_permissions rp ON rp.role_id = ur.role_id
-             INNER JOIN permissions p ON p.id = rp.permission_id
-             WHERE ur.user_id = {user_id} AND p.group_name = 'Cước vận chuyển'"
+        let granted: HashSet<String> = context
+            .get_permissions_via_roles()
+            .await?
+            .into_iter()
+            .map(|permission| permission.grant_name().to_owned())
+            .collect();
+        let aliases: HashSet<String> = [
+            "FreightRate",
+            "WaitingFeeRate",
+            "FeeType",
+            "FeeRate",
+            "RouteTravelTime",
+            "TripCharge",
+            "TripSettlement",
+        ]
+        .into_iter()
+        .flat_map(|model| {
+            ["ViewAny", "View", "Create", "Update", "Delete"]
+                .into_iter()
+                .flat_map(move |action| permission_aliases(&format!("{action}:{model}")))
+        })
+        .chain(
+            ["View:TripStatisticsReport", "Settle:TripSettlement"]
+                .into_iter()
+                .flat_map(permission_aliases),
         )
-        .scalar()
-        .await?;
+        .collect();
 
-        Ok(count.unwrap_or(0) > 0)
+        Ok(granted.iter().any(|name| aliases.contains(name)))
     }
 }
 

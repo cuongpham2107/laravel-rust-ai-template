@@ -1936,6 +1936,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "halogen-permissions"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "57f97d3244b70f776b0f4be71ac27e794c8483c4695abcc2005a2f44d4999a02"
+dependencies = [
+ "halogen",
+ "laravel-rust",
+ "serde",
+ "serde_json",
+ "spatie-laravel-permission",
+]
+
+[[package]]
 name = "halogen-react"
 version = "0.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3070,6 +3083,7 @@ version = "0.1.0"
 dependencies = [
  "calamine",
  "halogen",
+ "halogen-permissions",
  "halogen-react",
  "hex",
  "laravel-rust",
@@ -5278,6 +5292,27 @@ checksum = "6c82ecb6d3ec0fdcb95f7888314ae961077031c05fb6977ed0f27dab5433f17b"
 dependencies = [
  "libc",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "spatie-laravel-package-tools"
+version = "0.1.10"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "877f33653bdccd70b2d278df93b9994a0e262b669a441114c1841c4e7774edcd"
+dependencies = [
+ "laravel-rust",
+]
+
+[[package]]
+name = "spatie-laravel-permission"
+version = "0.1.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0debc44981e2531b75c26655f2e084379dad0f292fb393864776f59127d927b7"
+dependencies = [
+ "laravel-rust",
+ "serde",
+ "spatie-laravel-package-tools",
+ "thiserror 2.0.24",
 ]
 
 [[package]]
