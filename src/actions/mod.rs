@@ -1,5 +1,6 @@
 pub mod auth;
 pub mod charges;
+pub mod checkpoint_edits;
 pub mod checkpoints;
 pub mod handovers;
 pub mod km_cycles;

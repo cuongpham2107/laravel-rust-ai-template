@@ -372,7 +372,7 @@ async fn resolving_a_mid_trip_report_updates_checkpoints_and_recalculates_legs(
     let dispatcher = User::factory().create().await?;
 
     // Case 1: repair arrived_pickup & left_pickup from 108.020 -> 108.030 => loaded 50, total 90.
-    let setup_1 = create_six_mark_completed_trip().await?;
+    let setup_1 = Box::pin(create_six_mark_completed_trip()).await?;
     let report_1 = km_reports::report(NewKmReport {
         trip_id: setup_1.trip.id,
         driver_id: setup_1.driver.id,
@@ -410,7 +410,7 @@ async fn resolving_a_mid_trip_report_updates_checkpoints_and_recalculates_legs(
     assert_eq!((leg_1.loaded_km, leg_1.total_km), (km(50), km(90)));
 
     // Case 2: repair started 108.000 -> 107.990 => loaded 60, total 100.
-    let setup_2 = create_six_mark_completed_trip().await?;
+    let setup_2 = Box::pin(create_six_mark_completed_trip()).await?;
     let report_2 = km_reports::report(NewKmReport {
         trip_id: setup_2.trip.id,
         driver_id: setup_2.driver.id,
@@ -441,7 +441,7 @@ async fn resolving_a_mid_trip_report_updates_checkpoints_and_recalculates_legs(
     assert_eq!((leg_2.loaded_km, leg_2.total_km), (km(60), km(100)));
 
     // Case 3: repair arrived_delivery & completed 108.080 -> 108.070 => loaded 50, total 90.
-    let setup_3 = create_six_mark_completed_trip().await?;
+    let setup_3 = Box::pin(create_six_mark_completed_trip()).await?;
     let report_3 = km_reports::report(NewKmReport {
         trip_id: setup_3.trip.id,
         driver_id: setup_3.driver.id,
@@ -478,7 +478,7 @@ async fn resolving_a_mid_trip_report_updates_checkpoints_and_recalculates_legs(
     assert_eq!((leg_3.loaded_km, leg_3.total_km), (km(50), km(90)));
 
     // Case 4: repair end 108.090 -> 108.120 => loaded 60, total 120.
-    let setup_4 = create_six_mark_completed_trip().await?;
+    let setup_4 = Box::pin(create_six_mark_completed_trip()).await?;
     let report_4 = km_reports::report(NewKmReport {
         trip_id: setup_4.trip.id,
         driver_id: setup_4.driver.id,
@@ -509,7 +509,7 @@ async fn resolving_a_mid_trip_report_updates_checkpoints_and_recalculates_legs(
     assert_eq!((leg_4.loaded_km, leg_4.total_km), (km(60), km(120)));
 
     // Case 5: repair arrived_pickup 108.010, left_pickup 108.025, completed 108.085 => loaded 75, total 90.
-    let setup_5 = create_six_mark_completed_trip().await?;
+    let setup_5 = Box::pin(create_six_mark_completed_trip()).await?;
     let report_5 = km_reports::report(NewKmReport {
         trip_id: setup_5.trip.id,
         driver_id: setup_5.driver.id,

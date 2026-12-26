@@ -405,7 +405,7 @@ async fn previous_vehicle_trip(trip: &Trip) -> laravel::Result<Option<Trip>> {
     }))
 }
 
-async fn is_latest_vehicle_trip(trip: &Trip) -> laravel::Result<bool> {
+pub(crate) async fn is_latest_vehicle_trip(trip: &Trip) -> laravel::Result<bool> {
     let candidates = Trip::query()
         .filter(Trip::vehicle_id.eq(trip.vehicle_id))
         .filter(Trip::id.ne(trip.id))

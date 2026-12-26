@@ -19,9 +19,9 @@ Mỗi nhóm viết test trước, thấy test hỏng, rồi mới viết code. D
 
 ## 4. Chuyến rỗng/bảo dưỡng và sửa/xóa mốc lịch sử (`checkpoint-admin-and-special-trips`)
 
-- [ ] 4.1 Viết `tests/checkpoint_admin.rs` cho mọi scenario của `checkpoint-admin-and-special-trips` (tạo chuyến rỗng/bảo dưỡng, xóa mốc `left_pickup` lùi về `started`, sửa làm km ngược bị từ chối, hai điều hành sửa mốc cùng lúc). Kiểm tra: `cargo test --test checkpoint_admin` hỏng vì chưa có `actions::special_trips` và `actions::checkpoint_edits`
-- [ ] 4.2 Cài đặt `src/actions/special_trips.rs` và `src/actions/checkpoint_edits.rs`. Kiểm tra: toàn bộ test ở 4.1 đạt
+- [x] 4.1 Viết `tests/checkpoint_admin.rs` cho mọi scenario của `checkpoint-admin-and-special-trips` (tạo chuyến rỗng/bảo dưỡng, xóa mốc `left_pickup` lùi về `started`, sửa làm km ngược bị từ chối, hai điều hành sửa mốc cùng lúc). Kiểm tra: `cargo test --test checkpoint_admin` hỏng vì chưa có `actions::special_trips` và `actions::checkpoint_edits`
+- [x] 4.2 Cài đặt `src/actions/special_trips.rs` và `src/actions/checkpoint_edits.rs`. Kiểm tra: toàn bộ test ở 4.1 đạt
 
 ## 5. Kiểm tra chung
 
-- [ ] 5.1 Chạy `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`, `npm run types:check`, `npm run check`, `npm run test:e2e`. Kiểm tra: tất cả đạt
+- [x] 5.1 Chạy `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`, `npm run types:check`, `npm run check`, `npm run test:e2e`. Kiểm tra: tất cả đạt
