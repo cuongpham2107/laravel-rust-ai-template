@@ -1,9 +1,15 @@
+pub mod completed_trips;
+pub mod cycle_start_km;
 pub mod documents;
 pub mod freight_rates;
+pub mod order_packages;
 pub mod route_travel_times;
 
+pub use completed_trips::import_completed_trips;
+pub use cycle_start_km::import_cycle_start_km;
 pub use documents::import_vehicle_documents;
 pub use freight_rates::import_freight_rates;
+pub use order_packages::import_order_packages;
 pub use route_travel_times::import_route_travel_times;
 
 use std::io::Cursor;
@@ -12,7 +18,9 @@ use calamine::{Data, ExcelDateTime, ExcelDateTimeType, Reader, Xlsx, open_workbo
 use laravel::db::DatabaseError;
 use laravel::numeric::Decimal;
 use laravel::time::civil::{self, Date};
+use laravel::time::{Timestamp, ToSpan};
 
+const VIETNAM_TZ: &str = "Asia/Ho_Chi_Minh";
 const MIN_YEAR: i16 = 1900;
 
 /// Lỗi tại một dòng cụ thể khi nhập dữ liệu từ file Excel.
@@ -133,6 +141,20 @@ pub(crate) fn parse_date(cell: &Data) -> Option<Date> {
     }
 }
 
+pub(crate) fn parse_datetime_vn(cell: &Data) -> Option<Timestamp> {
+    match cell {
+        Data::DateTime(dt) => excel_datetime_to_vn_timestamp(*dt),
+        Data::Float(value) if *value > 0.0 && value.is_finite() => {
+            excel_datetime_to_vn_timestamp(ExcelDateTime::new(*value, ExcelDateTimeType::DateTime, false))
+        }
+        Data::Int(value) if *value > 0 => {
+            excel_datetime_to_vn_timestamp(ExcelDateTime::new(*value as f64, ExcelDateTimeType::DateTime, false))
+        }
+        Data::DateTimeIso(text) | Data::String(text) => parse_datetime_vn_str(text),
+        _ => None,
+    }
+}
+
 pub(crate) fn parse_decimal(cell: &Data) -> Option<Decimal> {
     match cell {
         Data::Int(value) => Some(Decimal::from(*value)),
@@ -164,6 +186,31 @@ fn excel_datetime_to_date(dt: ExcelDateTime) -> Option<Date> {
     Date::new(year, i8::try_from(month).ok()?, i8::try_from(day).ok()?).ok()
 }
 
+fn excel_datetime_to_vn_timestamp(dt: ExcelDateTime) -> Option<Timestamp> {
+    let (year, month, day, hour, minute, second, milli) = dt.to_ymd_hms_milli();
+    let year = i16::try_from(year).ok()?;
+    if year < MIN_YEAR {
+        return None;
+    }
+
+    let date = Date::new(year, i8::try_from(month).ok()?, i8::try_from(day).ok()?).ok()?;
+    let mut timestamp = date
+        .at(
+            i8::try_from(hour).ok()?,
+            i8::try_from(minute).ok()?,
+            i8::try_from(second).ok()?,
+            0,
+        )
+        .in_tz(VIETNAM_TZ)
+        .ok()?
+        .timestamp();
+    if milli >= 500 {
+        timestamp = timestamp.checked_add(1.second()).ok()?;
+    }
+
+    Some(timestamp)
+}
+
 fn parse_date_str(raw: &str) -> Option<Date> {
     let text = raw.trim();
     let date_only = text.split(['T', ' ']).next().unwrap_or(text);
@@ -193,6 +240,36 @@ fn parse_date_str(raw: &str) -> Option<Date> {
     }
 
     None
+}
+
+fn parse_datetime_vn_str(raw: &str) -> Option<Timestamp> {
+    let trimmed = raw.trim();
+    if let Ok(timestamp) = trimmed.parse::<Timestamp>() {
+        return Some(timestamp);
+    }
+
+    let normalized = collapse_whitespace(trimmed);
+    let (date_part, time_part) = normalized.split_once(' ').or_else(|| normalized.split_once('T'))?;
+    let date = parse_date_str(date_part)?;
+
+    let time_clean = time_part.trim_end_matches('Z');
+    let time_parts: Vec<&str> = time_clean.split(':').collect();
+    if !(2..=3).contains(&time_parts.len()) {
+        return None;
+    }
+
+    let hour: i8 = time_parts[0].parse().ok()?;
+    let minute: i8 = time_parts[1].parse().ok()?;
+    let second: i8 = if time_parts.len() == 3 {
+        time_parts[2].split('.').next()?.parse().ok()?
+    } else {
+        0
+    };
+
+    date.at(hour, minute, second, 0)
+        .in_tz(VIETNAM_TZ)
+        .ok()
+        .map(|zoned| zoned.timestamp())
 }
 
 fn parse_number_str(raw: &str) -> Option<Decimal> {

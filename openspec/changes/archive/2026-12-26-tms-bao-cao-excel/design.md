@@ -38,10 +38,11 @@ Lý do làm xem ở [proposal.md](proposal.md). Các quy tắc nằm ở ba đ�
 // src/services/reports/driver_km.rs & vehicle_km.rs & km_audit.rs
 pub struct DriverKmRow {
     pub driver_id: u64,
+    pub driver_name: String,
     pub loaded_km: Decimal,
     pub empty_km: Decimal,
-    pub outside_km: OutsideKm,
     pub trip_count: usize,
+    pub anomalous_trip_count: usize,
 }
 ```
 Một dòng tổng hợp km trong kỳ của một lái xe.
