@@ -5,7 +5,9 @@ pub mod freight_rates;
 pub mod order_packages;
 pub mod route_travel_times;
 
-pub use completed_trips::import_completed_trips;
+pub use completed_trips::{
+    CompletedTripPreview, CompletedTripPreviewRow, import_completed_trips, preview_completed_trips,
+};
 pub use cycle_start_km::import_cycle_start_km;
 pub use documents::import_vehicle_documents;
 pub use freight_rates::import_freight_rates;

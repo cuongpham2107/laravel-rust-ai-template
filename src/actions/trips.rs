@@ -100,6 +100,63 @@ async fn change_status_inner(trip_id: u64, to: TripStatus, at: Timestamp) -> lar
     .await
 }
 
+/// Các trường điều phối có thể sửa trực tiếp trên chuyến ở bảng Kiểm soát.
+pub struct DispatchTripFields {
+    pub note: Option<String>,
+    pub planned_at: Option<Timestamp>,
+    pub driver_id: Option<u64>,
+    pub vehicle_id: Option<u64>,
+    pub external_driver_name: Option<String>,
+}
+
+/// Sửa thông tin chuyến và mốc kế hoạch, từ chối `409` nếu xung đột chuyến đang chạy.
+pub async fn update_dispatch_trip(trip_id: u64, fields: DispatchTripFields) -> laravel::Result<Trip> {
+    if i64::try_from(trip_id).is_err() {
+        return Err(ModelNotFound {
+            model: "Trip",
+            key: Some(trip_id.to_string()),
+        }
+        .into());
+    }
+
+    db::transaction(async |_| {
+        let mut trip = Trip::query().lock_for_update().find_or_fail(trip_id).await?;
+        let next_driver_id = fields.driver_id.or(trip.driver_id);
+        if let Some(driver_id) = fields.driver_id {
+            let driver = Driver::query().with(Driver::user).find_or_fail(driver_id).await?;
+            if !driver.user.is_active {
+                return Err(laravel::abort_with(422, "Tài khoản lái xe đã bị khóa."));
+            }
+        }
+        let next_vehicle_id = fields.vehicle_id.unwrap_or(trip.vehicle_id);
+        if let Some(vehicle_id) = fields.vehicle_id {
+            let vehicle = Vehicle::find_or_fail(vehicle_id).await?;
+            if !vehicle.is_active || vehicle.deleted_at.is_some() {
+                return Err(laravel::abort_with(422, "Xe không còn hoạt động."));
+            }
+        }
+
+        update!(trip {
+            note: fields.note.or(trip.note.clone()),
+            planned_at: fields.planned_at.or(trip.planned_at),
+            driver_id: next_driver_id,
+            vehicle_id: next_vehicle_id,
+            external_driver_name: fields.external_driver_name.or(trip.external_driver_name.clone()),
+        })
+        .await
+        .map_err(|error| {
+            if is_running_conflict(&error) {
+                TripStatusError::AlreadyRunning.into()
+            } else {
+                error
+            }
+        })?;
+
+        Trip::find_or_fail(trip_id).await
+    })
+    .await
+}
+
 async fn notify_trip_status_change(trip: &Trip, to: TripStatus, at: Timestamp) -> laravel::Result<()> {
     let driver_user_id = match trip.driver_id {
         Some(driver_id) => Driver::find(driver_id).await?.map(|driver| driver.user_id),

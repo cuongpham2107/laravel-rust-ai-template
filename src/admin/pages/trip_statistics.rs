@@ -5,7 +5,9 @@ use halogen::i18n::Label;
 use halogen::schema::{Icon, Width};
 use halogen::{Admin, Panel, PanelPage};
 use laravel::auth::{Access, Authenticated};
+use laravel::db;
 use laravel::http::{Download, Query, Request, UploadedFile};
+use laravel::model::update;
 use laravel::numeric::Decimal;
 use laravel::prelude::*;
 use laravel::time::civil::Date;
@@ -13,13 +15,16 @@ use laravel::time::{Dates, Timestamp};
 use serde::Serialize;
 
 use crate::actions::charge_edits::{self, ChargeOverrideInput, DeliveryNoteInput, ManualFeeInput};
-use crate::actions::charges;
-use crate::actions::settlements::{self, BatchSettleResult, InvoiceDetails};
+use crate::actions::checkpoint_edits::{self, CheckpointEdit, CheckpointEdits};
+use crate::actions::pricing_admin::{self, FreightRateTierRow, SaveFreightRate};
+use crate::actions::settlements::{BatchSettleResult, InvoiceDetails};
+use crate::actions::{charges, settlements};
 use crate::admin::AdminNavGroup;
 use crate::models::{
-    AdminPolicy, Area, Customer, FeeType, Location, Order, OrderType, RouteStop, SettlementItemKind, StopKind, Trip,
-    TripCharge, TripChargeFee, TripChargeNote, TripChargeWait, TripKind, TripSettlement, TripSettlementItem,
-    TripSettlementPolicy, TripStatus, User, Vehicle, WaitingMode,
+    AdminPolicy, Area, CargoType, CheckpointType, Customer, FeeType, Location, Order, OrderType, PricingMethod,
+    RouteStop, SettlementItemKind, StopKind, Trip, TripCharge, TripChargeFee, TripChargeNote, TripChargeWait,
+    TripCheckpoint, TripKind, TripSettlement, TripSettlementItem, TripSettlementPolicy, TripStatus, User, Vehicle,
+    VehicleType, WaitingMode,
 };
 use crate::services::{activity_log, billing_statement, exports, imports};
 
@@ -76,6 +81,13 @@ impl CustomPage for TripStatisticsReport {
             .add::<SettleBatchHandler>()
             .add::<AttachInvoiceHandler>()
             .add::<VoidSettlementHandler>()
+            .add::<SaveTimestampsHandler>()
+            .add::<EditCustomerHandler>()
+            .add::<EditOrderHandler>()
+            .add::<AddFreightRateHandler>()
+            .add::<ImportOrderPackagesHandler>()
+            .add::<PreviewCompletedTripsHandler>()
+            .add::<ImportTripsHandler>()
     }
 }
 
@@ -156,6 +168,7 @@ pub struct TripBillingRow {
     pub missing_waiting_mode_count: usize,
     pub settlement_status: String,
     pub is_settled: bool,
+    pub missing_freight_rate: bool,
     pub active_settlement_id: Option<u64>,
     pub invoice_symbol: Option<String>,
     pub invoice_number: Option<String>,
@@ -228,6 +241,13 @@ pub struct BillingUrls {
     pub settle_batch: String,
     pub attach_invoice: String,
     pub void_settlement: String,
+    pub save_timestamps: String,
+    pub edit_customer: String,
+    pub edit_order: String,
+    pub add_freight_rate: String,
+    pub import_packages: String,
+    pub preview_completed_trips: String,
+    pub import_trips: String,
     pub export_statement: String,
     pub export_trips: String,
     pub import_completed_trips: String,
@@ -242,11 +262,76 @@ pub struct TripBillingDetail {
     pub fees: Vec<FeeDto>,
     pub stops: Vec<StopOptionDto>,
     pub settlements: Vec<SettlementDto>,
+    pub checkpoints: Vec<CheckpointDto>,
+    pub order: Option<OrderDetailDto>,
+    pub customer: Option<CustomerDetailDto>,
+    pub freight_context: Option<FreightContextDto>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct CheckpointDto {
+    pub id: u64,
+    pub checkpoint_type: String,
+    pub occurred_at: String,
+    pub adjusted_at: Option<String>,
+    pub effective_at: String,
+    pub km_reading: Option<String>,
+    pub stop_id: Option<u64>,
+    pub stop_label: Option<String>,
+    pub driver_id: Option<u64>,
+    pub driver_name: Option<String>,
+    pub note: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct OrderDetailDto {
+    pub id: u64,
+    pub order_code: String,
+    pub order_type: String,
+    pub area_id: u64,
+    pub customer_id: u64,
+    pub cargo_name: Option<String>,
+    pub cargo_type: String,
+    pub total_packages: Option<i32>,
+    pub total_weight: Option<String>,
+    pub chargeable_weight: Option<String>,
+    pub planned_loading_at: Option<String>,
+    pub is_return_load: bool,
+    pub rate_type: Option<String>,
+    pub notes: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct CustomerDetailDto {
+    pub id: u64,
+    pub code: String,
+    pub name: String,
+    pub phone: Option<String>,
+    pub email: Option<String>,
+    pub address: Option<String>,
+    pub contact_person: Option<String>,
+    pub tax_code: Option<String>,
+    pub fuel_adjustment_percent: String,
+    pub cancel_trip_percent: String,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct FreightContextDto {
+    pub trip_id: u64,
+    pub customer_id: u64,
+    pub origin_zone_id: Option<u64>,
+    pub destination_zone_id: Option<u64>,
+    pub vehicle_type: String,
+    pub tonnage: Option<String>,
+    pub cargo_type: String,
+    pub rate_type: String,
+    pub effective_from: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize)]
 pub struct ChargeDetailDto {
     pub id: u64,
+    pub freight_rate_id: Option<u64>,
     pub base_price: Option<String>,
     pub fuel_adjustment_percent: String,
     pub adjusted_price: Option<String>,
@@ -469,6 +554,108 @@ pub struct InvoiceAttachOutput {
 pub struct VoidSettlementOutput {
     pub trip_id: u64,
     pub settlement_id: u64,
+}
+
+#[laravel::input]
+#[validate(anyone)]
+pub struct TimestampCheckpointInput {
+    pub checkpoint_id: u64,
+    #[serde(default)]
+    pub adjusted_at: Option<Timestamp>,
+    #[serde(default)]
+    pub km_reading: Option<Decimal>,
+}
+
+#[laravel::input]
+#[validate(authenticated)]
+pub struct SaveTimestampsInput {
+    pub trip_id: u64,
+    #[serde(default)]
+    pub checkpoints: Vec<TimestampCheckpointInput>,
+    #[serde(default, alias = "deletions", alias = "deleted_ids")]
+    pub deletes: Vec<u64>,
+    #[serde(default)]
+    pub checkpoint_id: Option<u64>,
+    #[serde(default)]
+    pub adjusted_at: Option<Timestamp>,
+}
+
+#[laravel::input]
+#[validate(authenticated)]
+pub struct EditCustomerInput {
+    pub trip_id: u64,
+    #[serde(default)]
+    pub customer_id: Option<u64>,
+    #[serde(default)]
+    pub code: Option<String>,
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub phone: Option<String>,
+    #[serde(default)]
+    pub email: Option<String>,
+    #[serde(default)]
+    pub address: Option<String>,
+    #[serde(default)]
+    pub contact_person: Option<String>,
+    #[serde(default)]
+    pub tax_code: Option<String>,
+    #[serde(default)]
+    pub fuel_adjustment_percent: Option<Decimal>,
+    #[serde(default)]
+    pub cancel_trip_percent: Option<Decimal>,
+}
+
+#[laravel::input]
+#[validate(authenticated)]
+pub struct EditOrderInput {
+    pub trip_id: u64,
+    #[serde(default)]
+    pub order_id: Option<u64>,
+    #[serde(default)]
+    pub order_type: Option<String>,
+    #[serde(default)]
+    pub area_id: Option<u64>,
+    #[serde(default)]
+    pub customer_id: Option<u64>,
+    #[serde(default)]
+    pub cargo_name: Option<String>,
+    #[serde(default)]
+    pub cargo_type: Option<String>,
+    #[serde(default)]
+    pub total_packages: Option<i32>,
+    #[serde(default)]
+    pub total_weight: Option<Decimal>,
+    #[serde(default)]
+    pub chargeable_weight: Option<Decimal>,
+    #[serde(default)]
+    pub planned_loading_at: Option<String>,
+    #[serde(default)]
+    pub is_return_load: Option<bool>,
+    #[serde(default)]
+    pub rate_type: Option<String>,
+    #[serde(default)]
+    pub notes: Option<String>,
+}
+
+/// Đầu vào thêm nhanh bảng giá cước ngay từ Bảng kê cho một chuyến đang thiếu giá.
+#[laravel::input]
+#[validate(authenticated)]
+pub struct QuickFreightRateInput {
+    pub trip_id: u64,
+    pub customer_id: u64,
+    pub origin_zone_id: u64,
+    pub destination_zone_id: u64,
+    pub vehicle_type: String,
+    pub unit_price: Decimal,
+    pub effective_from: String,
+}
+
+#[laravel::input]
+#[validate(authenticated)]
+pub struct ImportFileInput {
+    #[validate(required, extensions("xlsx"), max_kilobytes(10_240))]
+    pub file: UploadedFile,
 }
 
 struct TripDetailHandler;
@@ -707,6 +894,318 @@ impl PageHandler<TripStatisticsReport> for VoidSettlementHandler {
     }
 }
 
+struct SaveTimestampsHandler;
+
+impl PageHandler<TripStatisticsReport> for SaveTimestampsHandler {
+    const NAME: &'static str = "save-timestamps";
+    type Input = SaveTimestampsInput;
+    type Output = TripBillingDetail;
+
+    async fn authorize(user: &User) -> laravel::Result<Access> {
+        can_edit_charges(user).await
+    }
+
+    async fn handle(user: &User, input: SaveTimestampsInput) -> laravel::Result<TripBillingDetail> {
+        let mut edits = CheckpointEdits::new();
+        for item in input.checkpoints {
+            edits = edits.edit(CheckpointEdit {
+                checkpoint_id: item.checkpoint_id,
+                adjusted_at: item.adjusted_at,
+                km_reading: item.km_reading,
+            });
+        }
+        if let Some(checkpoint_id) = input.checkpoint_id {
+            edits = edits.edit(CheckpointEdit {
+                checkpoint_id,
+                adjusted_at: input.adjusted_at,
+                km_reading: None,
+            });
+        }
+        edits.deletes = input.deletes;
+
+        save_timestamps(input.trip_id, edits, user).await
+    }
+}
+
+/// Lưu giờ điều chỉnh/km các mốc của chuyến, khóa chuyến và từ chối `409` nếu đã chốt cước.
+pub async fn save_timestamps(trip_id: u64, edits: CheckpointEdits, actor: &User) -> laravel::Result<TripBillingDetail> {
+    if edits.edits.is_empty() && edits.deletes.is_empty() {
+        Box::pin(db::transaction_with_attempts(3, async move |_| {
+            lock_unsettled_trip(trip_id).await?;
+            Ok(())
+        }))
+        .await?;
+    } else {
+        Box::pin(checkpoint_edits::apply_billing_edits(trip_id, edits, actor)).await?;
+    }
+    Box::pin(load_trip_detail(trip_id)).await
+}
+
+struct EditCustomerHandler;
+
+impl PageHandler<TripStatisticsReport> for EditCustomerHandler {
+    const NAME: &'static str = "edit-customer";
+    type Input = EditCustomerInput;
+    type Output = TripBillingDetail;
+
+    async fn authorize(user: &User) -> laravel::Result<Access> {
+        can_edit_charges(user).await
+    }
+
+    async fn handle(_user: &User, input: EditCustomerInput) -> laravel::Result<TripBillingDetail> {
+        let trip_id = input.trip_id;
+        let outcome = Box::pin(db::transaction_with_attempts(3, async move |_| {
+            let trip = lock_unsettled_trip(trip_id).await?;
+            let order = match trip.order_id {
+                Some(order_id) => Order::find(order_id).await?,
+                None => None,
+            };
+            let charge = TripCharge::query()
+                .filter(TripCharge::trip_id.eq(trip.id))
+                .first()
+                .await?;
+            let customer_id = input
+                .customer_id
+                .or_else(|| order.as_ref().map(|order| order.customer_id))
+                .or_else(|| charge.as_ref().map(|charge| charge.customer_id))
+                .ok_or_else(|| laravel::abort_with(422, "Chuyến chưa xác định được khách hàng."))?;
+
+            let mut customer = Customer::query().lock_for_update().find_or_fail(customer_id).await?;
+            let next_name = match input.name {
+                Some(name) => {
+                    let trimmed = name.trim();
+                    if trimmed.is_empty() {
+                        return Err(laravel::abort_with(422, "Tên khách hàng không được để trống."));
+                    }
+                    trimmed.to_owned()
+                }
+                None => customer.name.clone(),
+            };
+            let next_code = match input.code {
+                Some(code) => {
+                    let trimmed = code.trim();
+                    if trimmed.is_empty() {
+                        return Err(laravel::abort_with(422, "Mã khách hàng không được để trống."));
+                    }
+                    trimmed.to_owned()
+                }
+                None => customer.code.clone(),
+            };
+
+            update!(customer {
+                code: next_code,
+                name: next_name,
+                phone: replace_text(input.phone, customer.phone.clone()),
+                email: replace_text(input.email, customer.email.clone()),
+                address: replace_text(input.address, customer.address.clone()),
+                contact_person: replace_text(input.contact_person, customer.contact_person.clone()),
+                tax_code: replace_text(input.tax_code, customer.tax_code.clone()),
+                fuel_adjustment_percent: input
+                    .fuel_adjustment_percent
+                    .unwrap_or_else(|| customer.fuel_adjustment_percent.clone()),
+                cancel_trip_percent: input
+                    .cancel_trip_percent
+                    .unwrap_or_else(|| customer.cancel_trip_percent.clone()),
+            })
+            .await?;
+
+            Ok(())
+        }))
+        .await;
+
+        charges::map_settled_error(outcome)?;
+        Box::pin(load_trip_detail(trip_id)).await
+    }
+}
+
+struct EditOrderHandler;
+
+impl PageHandler<TripStatisticsReport> for EditOrderHandler {
+    const NAME: &'static str = "edit-order";
+    type Input = EditOrderInput;
+    type Output = TripBillingDetail;
+
+    async fn authorize(user: &User) -> laravel::Result<Access> {
+        can_edit_charges(user).await
+    }
+
+    async fn handle(_user: &User, input: EditOrderInput) -> laravel::Result<TripBillingDetail> {
+        let trip_id = input.trip_id;
+        let outcome = Box::pin(db::transaction_with_attempts(3, async move |_| {
+            let trip = lock_unsettled_trip(trip_id).await?;
+            let order_id = input
+                .order_id
+                .or(trip.order_id)
+                .ok_or_else(|| laravel::abort_with(422, "Chuyến không gắn đơn hàng."))?;
+            let mut order = Order::query().lock_for_update().find_or_fail(order_id).await?;
+
+            let next_order_type = match input.order_type.as_deref() {
+                Some(raw) => parse_order_type(raw)?,
+                None => order.order_type,
+            };
+            let next_cargo_type = match input.cargo_type.as_deref() {
+                Some(raw) => parse_cargo_type(raw)?,
+                None => order.cargo_type,
+            };
+            let next_planned_loading_at = match input.planned_loading_at.as_deref() {
+                Some(raw) => Some(parse_timestamp(raw)?),
+                None => order.planned_loading_at,
+            };
+            if let Some(area_id) = input.area_id {
+                Area::find_or_fail(area_id).await?;
+            }
+            if let Some(customer_id) = input.customer_id {
+                Customer::find_or_fail(customer_id).await?;
+            }
+
+            update!(order {
+                order_type: next_order_type,
+                area_id: input.area_id.unwrap_or(order.area_id),
+                customer_id: input.customer_id.unwrap_or(order.customer_id),
+                cargo_name: replace_text(input.cargo_name, order.cargo_name.clone()),
+                cargo_type: next_cargo_type,
+                total_packages: input.total_packages.or(order.total_packages),
+                total_weight: input.total_weight.or_else(|| order.total_weight.clone()),
+                chargeable_weight: input.chargeable_weight.or_else(|| order.chargeable_weight.clone()),
+                planned_loading_at: next_planned_loading_at,
+                is_return_load: input.is_return_load.unwrap_or(order.is_return_load),
+                rate_type: replace_text(input.rate_type, order.rate_type.clone()),
+                notes: replace_text(input.notes, order.notes.clone()),
+            })
+            .await?;
+
+            Ok(())
+        }))
+        .await;
+
+        charges::map_settled_error(outcome)?;
+        Box::pin(load_trip_detail(trip_id)).await
+    }
+}
+
+struct AddFreightRateHandler;
+
+impl PageHandler<TripStatisticsReport> for AddFreightRateHandler {
+    const NAME: &'static str = "add-freight-rate";
+    type Input = QuickFreightRateInput;
+    type Output = TripBillingDetail;
+
+    async fn authorize(user: &User) -> laravel::Result<Access> {
+        can_edit_charges(user).await
+    }
+
+    async fn handle(_user: &User, input: QuickFreightRateInput) -> laravel::Result<TripBillingDetail> {
+        let vehicle_type = parse_vehicle_type(&input.vehicle_type)?;
+        let effective_from = parse_effective_date(&input.effective_from)?;
+        let trip_id = input.trip_id;
+
+        let context = Box::pin(db::transaction_with_attempts(3, async move |_| {
+            let trip = Trip::query().lock_for_update().find_or_fail(trip_id).await?;
+            charges::ensure_not_settled(trip_id).await?;
+            if trip.kind != TripKind::Cargo {
+                return Err(laravel::abort_with(422, "Chỉ chuyến chở hàng mới có bảng giá cước."));
+            }
+            let order_id = trip
+                .order_id
+                .ok_or_else(|| laravel::abort_with(422, "Chuyến chưa gắn đơn hàng."))?;
+            let order = Order::find_or_fail(order_id).await?;
+            let charge = TripCharge::query()
+                .filter(TripCharge::trip_id.eq(trip.id))
+                .first()
+                .await?;
+            let vehicle = Vehicle::find_or_fail(trip.vehicle_id).await?;
+            let tonnage = charge
+                .as_ref()
+                .and_then(|charge| charge.chargeable_tonnage.clone())
+                .or_else(|| vehicle.load_capacity.clone())
+                .ok_or_else(|| laravel::abort_with(422, "Chuyến chưa có tải trọng tính cước."))?;
+            let rate_type = normalize_opt_str(order.rate_type.as_deref())
+                .filter(|value| !value.eq_ignore_ascii_case("chuẩn"))
+                .unwrap_or_default();
+            Ok((trip.trip_code.clone(), order.cargo_type, rate_type, tonnage))
+        }))
+        .await;
+        let (trip_code, cargo_type, rate_type, tonnage) = charges::map_settled_error(context)?;
+
+        Box::pin(pricing_admin::save_freight_rate(SaveFreightRate {
+            id: None,
+            customer_id: input.customer_id,
+            origin_zone_id: input.origin_zone_id,
+            destination_zone_id: input.destination_zone_id,
+            cargo_type,
+            rate_type,
+            pricing_method: PricingMethod::ByVehicle,
+            effective_from: Some(effective_from),
+            effective_to: None,
+            notes: Some(format!("Thêm nhanh từ bảng kê chuyến {trip_code}")),
+            tiers: vec![FreightRateTierRow {
+                vehicle_types: vec![vehicle_type],
+                tonnage: Some(tonnage),
+                from_ton: None,
+                to_ton: None,
+                price: input.unit_price,
+                label: None,
+            }],
+        }))
+        .await?;
+
+        Box::pin(charges::calculate(trip_id)).await?;
+        Box::pin(load_trip_detail(trip_id)).await
+    }
+}
+
+struct ImportOrderPackagesHandler;
+
+impl PageHandler<TripStatisticsReport> for ImportOrderPackagesHandler {
+    const NAME: &'static str = "import-packages";
+    type Input = ImportFileInput;
+    type Output = ImportCompletedTripsOutput;
+
+    async fn authorize(user: &User) -> laravel::Result<Access> {
+        can_edit_charges(user).await
+    }
+
+    async fn handle(_user: &User, input: ImportFileInput) -> laravel::Result<ImportCompletedTripsOutput> {
+        let bytes = input.file.bytes().await?;
+        let report = imports::import_order_packages(&bytes).await?;
+        Ok(map_import_report(report))
+    }
+}
+
+struct PreviewCompletedTripsHandler;
+
+impl PageHandler<TripStatisticsReport> for PreviewCompletedTripsHandler {
+    const NAME: &'static str = "preview-completed-trips";
+    type Input = ImportFileInput;
+    type Output = imports::CompletedTripPreview;
+
+    async fn authorize(user: &User) -> laravel::Result<Access> {
+        can_edit_charges(user).await
+    }
+
+    async fn handle(_user: &User, input: ImportFileInput) -> laravel::Result<imports::CompletedTripPreview> {
+        let bytes = input.file.bytes().await?;
+        imports::preview_completed_trips(&bytes).await
+    }
+}
+
+struct ImportTripsHandler;
+
+impl PageHandler<TripStatisticsReport> for ImportTripsHandler {
+    const NAME: &'static str = "import-trips";
+    type Input = ImportFileInput;
+    type Output = ImportCompletedTripsOutput;
+
+    async fn authorize(user: &User) -> laravel::Result<Access> {
+        can_edit_charges(user).await
+    }
+
+    async fn handle(user: &User, input: ImportFileInput) -> laravel::Result<ImportCompletedTripsOutput> {
+        let bytes = input.file.bytes().await?;
+        import_completed_trips_report(&bytes, user).await
+    }
+}
+
 #[laravel::input]
 #[validate(authenticated)]
 struct ExportStatementPayload {
@@ -839,9 +1338,18 @@ async fn import_completed_trips(
     }
 
     let bytes = input.file.bytes().await?;
-    let report = imports::import_completed_trips(&bytes, &user).await?;
+    let output = import_completed_trips_report(&bytes, &user).await?;
 
-    Ok(Json(ImportCompletedTripsOutput {
+    Ok(Json(output))
+}
+
+async fn import_completed_trips_report(bytes: &[u8], actor: &User) -> laravel::Result<ImportCompletedTripsOutput> {
+    let report = imports::import_completed_trips(bytes, actor).await?;
+    Ok(map_import_report(report))
+}
+
+fn map_import_report(report: imports::ImportReport) -> ImportCompletedTripsOutput {
+    ImportCompletedTripsOutput {
         succeeded: report.succeeded,
         errors: report
             .errors
@@ -851,7 +1359,105 @@ async fn import_completed_trips(
                 message: error.message,
             })
             .collect(),
-    }))
+    }
+}
+
+async fn lock_unsettled_trip(trip_id: u64) -> laravel::Result<Trip> {
+    let trip = Trip::query().lock_for_update().find_or_fail(trip_id).await?;
+    charges::ensure_not_settled(trip_id).await?;
+    Ok(trip)
+}
+
+fn replace_text(value: Option<String>, fallback: Option<String>) -> Option<String> {
+    match value {
+        Some(text) => normalize_opt_str(Some(&text)),
+        None => fallback,
+    }
+}
+
+fn parse_order_type(raw: &str) -> laravel::Result<OrderType> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "hhhk" => Ok(OrderType::Hhhk),
+        "external" | "hàng ngoài" | "hang ngoai" => Ok(OrderType::External),
+        _ => Err(laravel::abort_with(422, "Loại đơn phải là HHHK hoặc external.")),
+    }
+}
+
+fn parse_cargo_type(raw: &str) -> laravel::Result<CargoType> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "gcr" | "hàng thường" | "hang thuong" => Ok(CargoType::Gcr),
+        "dgr" | "hàng nguy hiểm" | "hang nguy hiem" => Ok(CargoType::Dgr),
+        _ => Err(laravel::abort_with(422, "Loại hàng phải là GCR hoặc DGR.")),
+    }
+}
+
+fn parse_timestamp(raw: &str) -> laravel::Result<Timestamp> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err(laravel::abort_with(422, "Thời gian không được để trống."));
+    }
+    if let Ok(timestamp) = trimmed.parse::<Timestamp>() {
+        return Ok(timestamp);
+    }
+    if let Ok(date) = trimmed.parse::<Date>() {
+        return date
+            .at(0, 0, 0, 0)
+            .in_tz(VIETNAM_TZ)
+            .map(|datetime| datetime.timestamp())
+            .map_err(|_| laravel::abort_with(422, "Thời gian không đúng định dạng."));
+    }
+    Err(laravel::abort_with(422, "Thời gian không đúng định dạng."))
+}
+
+fn parse_vehicle_type(raw: &str) -> laravel::Result<VehicleType> {
+    match raw.trim().to_ascii_lowercase().replace([' ', '-'], "_").as_str() {
+        "normal" | "xe_thuong" | "xe_thường" => Ok(VehicleType::Normal),
+        "cold" | "xe_lanh" | "xe_lạnh" => Ok(VehicleType::Cold),
+        "anti_vibration" | "chong_rung" | "chống_rung" => Ok(VehicleType::AntiVibration),
+        "container" => Ok(VehicleType::Container),
+        "flatbed" | "xe_san" | "xe_sàn" => Ok(VehicleType::Flatbed),
+        "bat_wing" | "canh_doi" | "cánh_dơi" => Ok(VehicleType::BatWing),
+        "aviation_security" | "an_ninh_hang_khong" => Ok(VehicleType::AviationSecurity),
+        "other" | "khac" | "khác" => Ok(VehicleType::Other),
+        _ => Err(laravel::abort_with(422, "Loại xe không hợp lệ.")),
+    }
+}
+
+fn parse_effective_date(raw: &str) -> laravel::Result<Date> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(crate::support::pricing::vietnam_date(laravel::now().timestamp()));
+    }
+    trimmed
+        .parse::<Date>()
+        .map_err(|_| laravel::abort_with(422, "Ngày hiệu lực không đúng định dạng."))
+}
+
+fn vehicle_type_key(vehicle_type: VehicleType) -> &'static str {
+    match vehicle_type {
+        VehicleType::Normal => "normal",
+        VehicleType::Cold => "cold",
+        VehicleType::AntiVibration => "anti_vibration",
+        VehicleType::Container => "container",
+        VehicleType::Flatbed => "flatbed",
+        VehicleType::BatWing => "bat_wing",
+        VehicleType::AviationSecurity => "aviation_security",
+        VehicleType::Other => "other",
+    }
+}
+
+fn cargo_type_key(cargo_type: CargoType) -> &'static str {
+    match cargo_type {
+        CargoType::Gcr => "GCR",
+        CargoType::Dgr => "DGR",
+    }
+}
+
+fn order_type_key(order_type: OrderType) -> &'static str {
+    match order_type {
+        OrderType::Hhhk => "HHHK",
+        OrderType::External => "external",
+    }
 }
 
 async fn build_page_props(user: &User, query: TripStatisticsQuery) -> laravel::Result<TripStatisticsProps> {
@@ -1171,6 +1777,13 @@ async fn build_page_props(user: &User, query: TripStatisticsQuery) -> laravel::R
             settle_batch: SettleBatchHandler::url()?,
             attach_invoice: AttachInvoiceHandler::url()?,
             void_settlement: VoidSettlementHandler::url()?,
+            save_timestamps: SaveTimestampsHandler::url()?,
+            edit_customer: EditCustomerHandler::url()?,
+            edit_order: EditOrderHandler::url()?,
+            add_freight_rate: AddFreightRateHandler::url()?,
+            import_packages: ImportOrderPackagesHandler::url()?,
+            preview_completed_trips: PreviewCompletedTripsHandler::url()?,
+            import_trips: ImportTripsHandler::url()?,
             export_statement: "/admin/trip-statistics/export-statement".to_owned(),
             export_trips: "/admin/trip-statistics/export-trips".to_owned(),
             import_completed_trips: "/admin/trip-statistics/import-completed-trips".to_owned(),
@@ -1327,10 +1940,115 @@ async fn load_trip_detail(trip_id: u64) -> laravel::Result<TripBillingDetail> {
         effective_ts,
     )?;
 
+    let checkpoints = TripCheckpoint::query()
+        .filter(TripCheckpoint::trip_id.eq(trip.id))
+        .order_by(TripCheckpoint::occurred_at.asc())
+        .order_by(TripCheckpoint::id.asc())
+        .get()
+        .await?;
+    let checkpoint_driver_ids: Vec<u64> = checkpoints
+        .iter()
+        .filter_map(|checkpoint| checkpoint.driver_id)
+        .collect::<HashSet<_>>()
+        .into_iter()
+        .collect();
+    let checkpoint_drivers: HashMap<u64, String> = if checkpoint_driver_ids.is_empty() {
+        HashMap::new()
+    } else {
+        User::query()
+            .filter(User::id.is_in(&checkpoint_driver_ids))
+            .get()
+            .await?
+            .into_iter()
+            .map(|user| (user.id, user.name))
+            .collect()
+    };
+    let checkpoint_dtos = checkpoints
+        .into_iter()
+        .map(|checkpoint| {
+            let effective_at = checkpoint.adjusted_at.unwrap_or(checkpoint.occurred_at);
+            CheckpointDto {
+                id: checkpoint.id,
+                checkpoint_type: checkpoint_type_key(checkpoint.checkpoint_type).to_owned(),
+                occurred_at: checkpoint.occurred_at.to_string(),
+                adjusted_at: checkpoint.adjusted_at.map(|ts| ts.to_string()),
+                effective_at: effective_at.to_string(),
+                km_reading: checkpoint.km_reading.map(|value| value.to_string()),
+                stop_id: checkpoint.stop_id,
+                stop_label: checkpoint.stop_id.and_then(|id| stop_labels.get(&id).cloned()),
+                driver_id: checkpoint.driver_id,
+                driver_name: checkpoint.driver_id.and_then(|id| checkpoint_drivers.get(&id).cloned()),
+                note: checkpoint.voice_note,
+            }
+        })
+        .collect::<Vec<_>>();
+
+    let order_detail = order.as_ref().map(|order| OrderDetailDto {
+        id: order.id,
+        order_code: order.order_code.clone(),
+        order_type: order_type_key(order.order_type).to_owned(),
+        area_id: order.area_id,
+        customer_id: order.customer_id,
+        cargo_name: order.cargo_name.clone(),
+        cargo_type: cargo_type_key(order.cargo_type).to_owned(),
+        total_packages: order.total_packages,
+        total_weight: order.total_weight.as_ref().map(ToString::to_string),
+        chargeable_weight: order.chargeable_weight.as_ref().map(ToString::to_string),
+        planned_loading_at: order.planned_loading_at.map(|ts| ts.to_string()),
+        is_return_load: order.is_return_load,
+        rate_type: order.rate_type.clone(),
+        notes: order.notes.clone(),
+    });
+    let customer_detail = customer.as_ref().map(|customer| CustomerDetailDto {
+        id: customer.id,
+        code: customer.code.clone(),
+        name: customer.name.clone(),
+        phone: customer.phone.clone(),
+        email: customer.email.clone(),
+        address: customer.address.clone(),
+        contact_person: customer.contact_person.clone(),
+        tax_code: customer.tax_code.clone(),
+        fuel_adjustment_percent: customer.fuel_adjustment_percent.to_string(),
+        cancel_trip_percent: customer.cancel_trip_percent.to_string(),
+    });
+    let pickup_zone_id = stops
+        .iter()
+        .filter(|stop| stop.kind == StopKind::Pickup)
+        .find_map(|stop| stop.location_id)
+        .and_then(|location_id| locations_by_id.get(&location_id))
+        .and_then(|location| location.zone_id);
+    let destination_zone_id = stops
+        .iter()
+        .filter(|stop| stop.kind == StopKind::Delivery)
+        .find_map(|stop| stop.location_id)
+        .and_then(|location_id| locations_by_id.get(&location_id))
+        .and_then(|location| location.zone_id);
+    let freight_context = order.as_ref().zip(customer.as_ref()).map(|(order, _customer)| {
+        let effective_date = crate::support::pricing::vietnam_date(effective_ts);
+        FreightContextDto {
+            trip_id: trip.id,
+            customer_id: order.customer_id,
+            origin_zone_id: pickup_zone_id,
+            destination_zone_id,
+            vehicle_type: vehicle
+                .as_ref()
+                .map(|vehicle| vehicle_type_key(vehicle.vehicle_type).to_owned())
+                .unwrap_or_default(),
+            tonnage: charge
+                .as_ref()
+                .and_then(|charge| charge.chargeable_tonnage.clone())
+                .or_else(|| vehicle.as_ref().and_then(|vehicle| vehicle.load_capacity.clone()))
+                .map(|value| value.to_string()),
+            cargo_type: cargo_type_key(order.cargo_type).to_owned(),
+            rate_type: normalize_opt_str(order.rate_type.as_deref()).unwrap_or_default(),
+            effective_from: Some(effective_date.to_string()),
+        }
+    });
     Ok(TripBillingDetail {
         row,
         charge: charge.as_ref().map(|c| ChargeDetailDto {
             id: c.id,
+            freight_rate_id: c.freight_rate_id,
             base_price: c.base_price.as_ref().map(ToString::to_string),
             fuel_adjustment_percent: c.fuel_adjustment_percent.to_string(),
             adjusted_price: c.adjusted_price.as_ref().map(ToString::to_string),
@@ -1435,6 +2153,10 @@ async fn load_trip_detail(trip_id: u64) -> laravel::Result<TripBillingDetail> {
                 }
             })
             .collect(),
+        checkpoints: checkpoint_dtos,
+        order: order_detail,
+        customer: customer_detail,
+        freight_context,
     })
 }
 
@@ -1523,6 +2245,7 @@ fn build_billing_row(
         missing_waiting_mode_count,
         settlement_status: settlement_status.to_owned(),
         is_settled: active_settlement.is_some(),
+        missing_freight_rate: active_settlement.is_none() && charge.is_none_or(|charge| charge.base_price.is_none()),
         active_settlement_id: active_settlement.map(|s| s.id),
         invoice_symbol: active_settlement.and_then(|s| s.invoice_symbol.clone()),
         invoice_number: active_settlement.and_then(|s| s.invoice_number.clone()),
@@ -1679,6 +2402,19 @@ fn trip_status_label(status: TripStatus) -> &'static str {
         TripStatus::Handover => "Bàn giao",
         TripStatus::Completed => "Hoàn thành",
         TripStatus::Cancelled => "Đã hủy",
+    }
+}
+
+fn checkpoint_type_key(kind: CheckpointType) -> &'static str {
+    match kind {
+        CheckpointType::Started => "started",
+        CheckpointType::ArrivedPickup => "arrived_pickup",
+        CheckpointType::LeftPickup => "left_pickup",
+        CheckpointType::ArrivedDelivery => "arrived_delivery",
+        CheckpointType::Completed => "completed",
+        CheckpointType::DriverSwap => "driver_swap",
+        CheckpointType::End => "end",
+        CheckpointType::Cancelled => "cancelled",
     }
 }
 

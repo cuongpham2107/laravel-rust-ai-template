@@ -14,13 +14,18 @@ use halogen::custom::{CustomPage, PageHandler, PageHandlers};
 use halogen::i18n::Label;
 use halogen::{Icon, PanelPage};
 
+use crate::actions::checkpoint_edits::{self, CheckpointEdit, CheckpointEdits};
 use crate::actions::orders::{self, Assignment, NewOrder, NewStop};
 use crate::actions::special_trips::{self, NewSpecialTrip};
+use crate::actions::trips::{self, DispatchTripFields};
+use crate::actions::{handovers, maintenance};
 use crate::admin::AdminNavGroup;
 use crate::models::{
-    AdminPolicy, CargoType, Driver, KmReportStatus, Location, Order, OrderStatus, OrderType, StopKind, Trip,
-    TripKmReport, TripStatus, User, Vehicle, VehicleAvailability, VehicleOwnership,
+    AdminPolicy, CargoType, CheckpointType, Driver, KmReportStatus, Location, MaintenanceJobType, MaintenancePriority,
+    MaintenanceType, Order, OrderStatus, OrderType, RouteStop, StopKind, Trip, TripCheckpoint, TripKind, TripKmReport,
+    TripStatus, User, Vehicle, VehicleAvailability, VehicleOwnership, VehiclePosition, VehicleType,
 };
+use crate::services::public_tracking::GPS_STALE_MINUTES;
 use crate::support::km::vietnam_timestamp;
 use crate::support::pricing::vietnam_date;
 
@@ -51,6 +56,11 @@ impl PanelPage for VehicleDispatchBoard {
 pub struct DispatchBoardQuery {
     pub date: Option<Date>,
     pub status: Option<String>,
+    pub area_id: Option<u64>,
+    pub vehicle_status: Option<String>,
+    pub vehicle_type: Option<String>,
+    pub ownership: Option<String>,
+    pub search: Option<String>,
 }
 
 impl CustomPage for VehicleDispatchBoard {
@@ -79,6 +89,13 @@ impl CustomPage for VehicleDispatchBoard {
             .add::<ReplicateOrderHandler>()
             .add::<ReassignOrderHandler>()
             .add::<CreateEmptyTripHandler>()
+            .add::<VehicleTripModalHandler>()
+            .add::<VehicleGpsModalHandler>()
+            .add::<TripTimelineModalHandler>()
+            .add::<EditTripModalHandler>()
+            .add::<DriverSwapModalHandler>()
+            .add::<AssignTransportModalHandler>()
+            .add::<BdscTripModalHandler>()
     }
 }
 
@@ -89,11 +106,99 @@ pub struct DispatchBoardProps {
     pub date_label: String,
     pub today: String,
     pub status_filter: Option<String>,
+    pub filters: DispatchBoardFilters,
     pub orders: Vec<DispatchOrderRow>,
+    pub plans: Vec<DispatchPlanRow>,
+    pub vehicles: Vec<VehicleBoardRow>,
     pub vehicle_groups: Vec<VehicleCardGroup>,
+    pub gps_stale_minutes: i64,
     pub action_required: ActionRequired,
     pub options: BoardOptions,
     pub handlers: BoardHandlers,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DispatchBoardFilters {
+    pub area_id: Option<u64>,
+    pub vehicle_status: Option<String>,
+    pub vehicle_type: Option<String>,
+    pub ownership: Option<String>,
+    pub search: String,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VehicleBoardRow {
+    pub id: u64,
+    pub plate_number: String,
+    pub vehicle_type: String,
+    pub vehicle_type_label: String,
+    pub ownership: String,
+    pub ownership_label: String,
+    pub availability: String,
+    pub availability_label: String,
+    pub status: String,
+    pub status_label: String,
+    pub driver_id: Option<u64>,
+    pub driver_name: Option<String>,
+    pub trip_id: Option<u64>,
+    pub trip_code: Option<String>,
+    pub trip_status: Option<String>,
+    pub trip_status_label: Option<String>,
+    pub order_id: Option<u64>,
+    pub order_code: Option<String>,
+    pub area_id: Option<u64>,
+    pub area_name: Option<String>,
+    pub gps_lat: Option<f64>,
+    pub gps_lng: Option<f64>,
+    pub gps_speed: Option<f64>,
+    pub gps_recorded_at: Option<String>,
+    pub is_gps_stale: bool,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DispatchPlanRow {
+    pub id: u64,
+    pub kind: String,
+    pub kind_label: String,
+    pub order_id: Option<u64>,
+    pub order_code: Option<String>,
+    pub order_type: Option<String>,
+    pub order_type_label: Option<String>,
+    pub status: String,
+    pub status_label: String,
+    pub area_id: Option<u64>,
+    pub area_name: Option<String>,
+    pub customer_id: Option<u64>,
+    pub customer_name: Option<String>,
+    pub cargo_name: Option<String>,
+    pub cargo_type: Option<String>,
+    pub total_packages: Option<i32>,
+    pub total_weight: Option<Decimal>,
+    pub chargeable_weight: Option<Decimal>,
+    pub planned_loading_at: Option<Timestamp>,
+    pub trip_id: Option<u64>,
+    pub trip_code: Option<String>,
+    pub vehicle_id: Option<u64>,
+    pub vehicle_plate: Option<String>,
+    pub driver_id: Option<u64>,
+    pub driver_name: Option<String>,
+    pub maintenance_types: Vec<String>,
+    pub note: Option<String>,
+}
+
+/// Dữ liệu hiển thị trong modal GPS của một phương tiện trên bảng Kiểm soát.
+#[derive(Clone, Debug, Serialize)]
+pub struct VehicleGpsPayload {
+    pub vehicle_id: u64,
+    pub plate_number: String,
+    pub lat: Option<f64>,
+    pub lng: Option<f64>,
+    pub speed_kmh: Option<f64>,
+    pub recorded_at: Option<String>,
+    pub is_stale: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -207,6 +312,9 @@ pub struct BoardOptions {
     pub drivers: Vec<DriverOption>,
     pub locations: Vec<LocationOption>,
     pub order_statuses: Vec<StatusOption>,
+    pub vehicle_types: Vec<StatusOption>,
+    pub vehicle_statuses: Vec<StatusOption>,
+    pub ownerships: Vec<StatusOption>,
 }
 
 #[derive(Debug, Serialize)]
@@ -267,6 +375,13 @@ pub struct BoardHandlers {
     pub replicate_order: String,
     pub reassign_order: String,
     pub create_empty_trip: String,
+    pub vehicle_trip_modal: String,
+    pub vehicle_gps_modal: String,
+    pub trip_timeline_modal: String,
+    pub edit_trip_modal: String,
+    pub driver_swap_modal: String,
+    pub assign_transport_modal: String,
+    pub bdsc_trip_modal: String,
 }
 
 fn stop_kind_order(kind: StopKind) -> u8 {
@@ -331,6 +446,14 @@ async fn build_props(_user: &User, query: DispatchBoardQuery) -> Result<Dispatch
         .get()
         .await?;
 
+    let areas_rows = crate::models::Area::query()
+        .order_by(crate::models::Area::sort_order.asc())
+        .order_by(crate::models::Area::id.asc())
+        .get()
+        .await?;
+    let areas_by_id: HashMap<u64, crate::models::Area> =
+        areas_rows.iter().map(|area| (area.id, area.clone())).collect();
+
     let vehicles = Vehicle::query()
         .order_by(Vehicle::plate_number.asc())
         .order_by(Vehicle::id.asc())
@@ -378,9 +501,10 @@ async fn build_props(_user: &User, query: DispatchBoardQuery) -> Result<Dispatch
     } else {
         Order::query().filter(Order::id.is_in(open_order_ids)).get().await?
     };
-    let order_codes: HashMap<u64, String> = open_orders
-        .into_iter()
-        .map(|order| (order.id, order.order_code))
+    let open_orders_by_id: HashMap<u64, Order> = open_orders.into_iter().map(|order| (order.id, order)).collect();
+    let order_codes: HashMap<u64, String> = open_orders_by_id
+        .iter()
+        .map(|(id, order)| (*id, order.order_code.clone()))
         .collect();
 
     let driver_for_vehicle: HashMap<u64, String> = drivers
@@ -392,14 +516,155 @@ async fn build_props(_user: &User, query: DispatchBoardQuery) -> Result<Dispatch
         })
         .collect();
 
+    let vehicle_ids: Vec<u64> = vehicles.iter().map(|vehicle| vehicle.id).collect();
+    let positions_by_vehicle: HashMap<u64, VehiclePosition> = if vehicle_ids.is_empty() {
+        HashMap::new()
+    } else {
+        VehiclePosition::query()
+            .filter(VehiclePosition::vehicle_id.is_in(&vehicle_ids))
+            .get()
+            .await?
+            .into_iter()
+            .map(|position| (position.vehicle_id, position))
+            .collect()
+    };
+    let pending_trips = if vehicle_ids.is_empty() {
+        Vec::new()
+    } else {
+        Trip::query()
+            .filter(Trip::vehicle_id.is_in(&vehicle_ids) & Trip::status.eq(TripStatus::Pending))
+            .order_by(Trip::id.asc())
+            .get()
+            .await?
+    };
+    let pending_order_ids: Vec<u64> = pending_trips
+        .iter()
+        .filter_map(|trip| trip.order_id)
+        .collect::<HashSet<_>>()
+        .into_iter()
+        .filter(|order_id| !open_orders_by_id.contains_key(order_id))
+        .collect();
+    let pending_orders = if pending_order_ids.is_empty() {
+        Vec::new()
+    } else {
+        Order::query().filter(Order::id.is_in(pending_order_ids)).get().await?
+    };
+    let pending_orders_by_id: HashMap<u64, Order> = pending_orders.into_iter().map(|order| (order.id, order)).collect();
+    let mut pending_trip_by_vehicle: HashMap<u64, Trip> = HashMap::new();
+    for trip in pending_trips {
+        pending_trip_by_vehicle.entry(trip.vehicle_id).or_insert(trip);
+    }
+
+    let search_lower = query.search.as_deref().map(str::trim).unwrap_or("").to_lowercase();
+    let vehicle_type_filter = query
+        .vehicle_type
+        .as_deref()
+        .map(parse_vehicle_type_filter)
+        .filter(|value| value != "all");
+    let ownership_filter = query
+        .ownership
+        .as_deref()
+        .map(parse_ownership_filter)
+        .filter(|value| value != "all");
+    let vehicle_status_filter = query
+        .vehicle_status
+        .as_deref()
+        .map(parse_vehicle_status_filter)
+        .filter(|value| value != "all");
+    let now_ts = laravel::now().timestamp();
     let mut running = Vec::new();
     let mut idle = Vec::new();
     let mut maintenance = Vec::new();
+    let mut vehicle_rows = Vec::new();
     for vehicle in &vehicles {
         if !vehicle.is_active || vehicle.deleted_at.is_some() {
             continue;
         }
         let open_trip = open_trip_by_vehicle.get(&vehicle.id);
+        let pending_trip = pending_trip_by_vehicle.get(&vehicle.id);
+        let display_trip = open_trip.or(pending_trip);
+        let display_order_id = display_trip.and_then(|trip| trip.order_id);
+        let display_order = display_order_id.and_then(|order_id| {
+            open_orders_by_id
+                .get(&order_id)
+                .or_else(|| pending_orders_by_id.get(&order_id))
+        });
+        let status_key = if open_trip.is_some() {
+            "running"
+        } else {
+            availability_key(vehicle.availability)
+        };
+        let status_label = if open_trip.is_some() {
+            "Đang chạy"
+        } else {
+            vehicle_availability_label(vehicle.availability)
+        };
+        let area_id = display_order.map(|order| order.area_id);
+        let row = VehicleBoardRow {
+            id: vehicle.id,
+            plate_number: vehicle.plate_number.clone(),
+            vehicle_type: vehicle_type_key(vehicle.vehicle_type).to_owned(),
+            vehicle_type_label: vehicle_type_label(vehicle.vehicle_type).to_owned(),
+            ownership: ownership_key(vehicle.ownership).to_owned(),
+            ownership_label: ownership_label(vehicle.ownership).to_owned(),
+            availability: availability_key(vehicle.availability).to_owned(),
+            availability_label: vehicle_availability_label(vehicle.availability).to_owned(),
+            status: status_key.to_owned(),
+            status_label: status_label.to_owned(),
+            driver_id: display_trip.and_then(|trip| trip.driver_id),
+            driver_name: display_trip
+                .and_then(|trip| driver_name_for_trip(trip, &drivers_by_id))
+                .or_else(|| driver_for_vehicle.get(&vehicle.id).cloned()),
+            trip_id: display_trip.map(|trip| trip.id),
+            trip_code: display_trip.map(|trip| trip.trip_code.clone()),
+            trip_status: display_trip.map(|trip| trip_status_key(trip.status).to_owned()),
+            trip_status_label: display_trip.map(|trip| trip_status_label(trip.status).to_owned()),
+            order_id: display_order_id,
+            order_code: display_order.map(|order| order.order_code.clone()),
+            area_id,
+            area_name: area_id.and_then(|id| areas_by_id.get(&id).map(|area| area.name.clone())),
+            gps_lat: positions_by_vehicle
+                .get(&vehicle.id)
+                .and_then(|position| decimal_to_f64(&position.lat)),
+            gps_lng: positions_by_vehicle
+                .get(&vehicle.id)
+                .and_then(|position| decimal_to_f64(&position.lng)),
+            gps_speed: positions_by_vehicle
+                .get(&vehicle.id)
+                .and_then(|position| position.speed.as_ref())
+                .and_then(decimal_to_f64),
+            gps_recorded_at: positions_by_vehicle
+                .get(&vehicle.id)
+                .map(|position| position.recorded_at.to_string()),
+            is_gps_stale: positions_by_vehicle
+                .get(&vehicle.id)
+                .is_some_and(|position| now_ts.as_second() - position.recorded_at.as_second() > GPS_STALE_MINUTES * 60),
+        };
+
+        let matches = (query.area_id.is_none() || query.area_id == row.area_id)
+            && vehicle_type_filter
+                .as_deref()
+                .is_none_or(|value| value == row.vehicle_type)
+            && ownership_filter.as_deref().is_none_or(|value| value == row.ownership)
+            && vehicle_status_filter.as_deref().is_none_or(|filter| match filter {
+                "available" => row.status == "available",
+                "running" => row.status == "running",
+                other => row.availability == other,
+            })
+            && (search_lower.is_empty()
+                || [
+                    row.plate_number.clone(),
+                    row.driver_name.clone().unwrap_or_default(),
+                    row.trip_code.clone().unwrap_or_default(),
+                    row.order_code.clone().unwrap_or_default(),
+                ]
+                .iter()
+                .any(|value| value.to_lowercase().contains(&search_lower)));
+        if !matches {
+            continue;
+        }
+
+        vehicle_rows.push(row);
         let card = build_vehicle_card(vehicle, open_trip, &drivers_by_id, &order_codes, &driver_for_vehicle);
         if open_trip.is_some() {
             running.push(card);
@@ -426,6 +691,8 @@ async fn build_props(_user: &User, query: DispatchBoardQuery) -> Result<Dispatch
             vehicles: maintenance,
         },
     ];
+
+    let plans = build_plan_rows(&vehicles_by_id, &drivers_by_id, &areas_by_id).await?;
 
     let handover_trips = Trip::query()
         .filter(Trip::status.eq(TripStatus::Handover))
@@ -498,11 +765,7 @@ async fn build_props(_user: &User, query: DispatchBoardQuery) -> Result<Dispatch
         })
         .collect::<Vec<_>>();
 
-    let areas = crate::models::Area::query()
-        .order_by(crate::models::Area::sort_order.asc())
-        .order_by(crate::models::Area::id.asc())
-        .get()
-        .await?
+    let areas = areas_rows
         .into_iter()
         .filter(|area| area.is_active)
         .map(|area| IdCodeName {
@@ -575,6 +838,42 @@ async fn build_props(_user: &User, query: DispatchBoardQuery) -> Result<Dispatch
     })
     .collect();
 
+    let vehicle_type_options = [
+        VehicleType::Normal,
+        VehicleType::Cold,
+        VehicleType::AntiVibration,
+        VehicleType::Container,
+        VehicleType::Flatbed,
+        VehicleType::BatWing,
+        VehicleType::AviationSecurity,
+        VehicleType::Other,
+    ]
+    .into_iter()
+    .map(|vehicle_type| StatusOption {
+        key: vehicle_type_key(vehicle_type).to_owned(),
+        label: vehicle_type_label(vehicle_type).to_owned(),
+    })
+    .collect();
+    let vehicle_status_options = [
+        ("available", "Sẵn sàng"),
+        ("running", "Đang chạy"),
+        ("maintenance", "Bảo dưỡng"),
+        ("off", "Nghỉ"),
+    ]
+    .into_iter()
+    .map(|(key, label)| StatusOption {
+        key: key.to_owned(),
+        label: label.to_owned(),
+    })
+    .collect();
+    let ownership_options = [("company", "Công ty"), ("rent", "Thuê ngoài")]
+        .into_iter()
+        .map(|(key, label)| StatusOption {
+            key: key.to_owned(),
+            label: label.to_owned(),
+        })
+        .collect();
+
     let handlers = BoardHandlers {
         create_order: CreateOrderHandler::url()?,
         assign_order: AssignOrderHandler::url()?,
@@ -586,6 +885,13 @@ async fn build_props(_user: &User, query: DispatchBoardQuery) -> Result<Dispatch
         replicate_order: ReplicateOrderHandler::url()?,
         reassign_order: ReassignOrderHandler::url()?,
         create_empty_trip: CreateEmptyTripHandler::url()?,
+        vehicle_trip_modal: VehicleTripModalHandler::url()?,
+        vehicle_gps_modal: VehicleGpsModalHandler::url()?,
+        trip_timeline_modal: TripTimelineModalHandler::url()?,
+        edit_trip_modal: EditTripModalHandler::url()?,
+        driver_swap_modal: DriverSwapModalHandler::url()?,
+        assign_transport_modal: AssignTransportModalHandler::url()?,
+        bdsc_trip_modal: BdscTripModalHandler::url()?,
     };
 
     Ok(DispatchBoardProps {
@@ -593,8 +899,18 @@ async fn build_props(_user: &User, query: DispatchBoardQuery) -> Result<Dispatch
         date_label,
         today: today.to_string(),
         status_filter: query.status.filter(|status| OrderStatus::parse_key(status).is_some()),
+        filters: DispatchBoardFilters {
+            area_id: query.area_id,
+            vehicle_status: vehicle_status_filter,
+            vehicle_type: vehicle_type_filter,
+            ownership: ownership_filter,
+            search: search_lower,
+        },
         orders: order_rows,
+        plans,
+        vehicles: vehicle_rows,
         vehicle_groups,
+        gps_stale_minutes: GPS_STALE_MINUTES,
         action_required: ActionRequired {
             handover_trips: handover_rows,
             pending_km_reports,
@@ -606,6 +922,9 @@ async fn build_props(_user: &User, query: DispatchBoardQuery) -> Result<Dispatch
             drivers: driver_options,
             locations: location_options,
             order_statuses: status_options,
+            vehicle_types: vehicle_type_options,
+            vehicle_statuses: vehicle_status_options,
+            ownerships: ownership_options,
         },
         handlers,
     })
@@ -707,6 +1026,243 @@ fn driver_name_for_trip(trip: &Trip, drivers: &HashMap<u64, &Driver>) -> Option<
         .and_then(|driver_id| drivers.get(&driver_id))
         .map(|driver| driver.user.name.clone())
         .or_else(|| trip.external_driver_name.clone())
+}
+
+async fn build_plan_rows(
+    vehicles_by_id: &HashMap<u64, &Vehicle>,
+    drivers_by_id: &HashMap<u64, &Driver>,
+    areas_by_id: &HashMap<u64, crate::models::Area>,
+) -> Result<Vec<DispatchPlanRow>> {
+    let draft_orders = Order::query()
+        .with((Order::trip, Order::customer, Order::area))
+        .filter(Order::cancelled_at.is_null())
+        .order_by(Order::planned_loading_at.asc())
+        .order_by(Order::id.asc())
+        .get()
+        .await?;
+    let pending_unsent_trips = Trip::query()
+        .filter(Trip::kind.eq(TripKind::Cargo) & Trip::status.eq(TripStatus::Pending) & Trip::sent_at.is_null())
+        .order_by(Trip::id.asc())
+        .get()
+        .await?;
+    let bdsc_trips = Trip::query()
+        .filter(Trip::kind.eq(TripKind::Maintenance) & Trip::status.eq(TripStatus::Pending) & Trip::driver_id.is_null())
+        .order_by(Trip::planned_at.asc())
+        .order_by(Trip::id.asc())
+        .get()
+        .await?;
+
+    let mut plans = Vec::new();
+    for order in draft_orders {
+        if order.trip.is_some() {
+            continue;
+        }
+        plans.push(plan_row_from_order(
+            &order,
+            "draft_order",
+            "Chờ gán xe",
+            None,
+            vehicles_by_id,
+            drivers_by_id,
+            areas_by_id,
+        ));
+    }
+    let pending_orders = pending_unsent_trips
+        .iter()
+        .filter_map(|trip| trip.order_id)
+        .collect::<HashSet<_>>();
+    let mut loaded_orders = if pending_orders.is_empty() {
+        Vec::new()
+    } else {
+        Order::query()
+            .with((Order::trip, Order::customer, Order::area))
+            .filter(Order::id.is_in(pending_orders))
+            .get()
+            .await?
+    };
+    loaded_orders.sort_by_key(|order| (order.planned_loading_at, order.id));
+    let orders_by_id: HashMap<u64, Order> = loaded_orders.into_iter().map(|order| (order.id, order)).collect();
+    for trip in pending_unsent_trips {
+        let Some(order) = trip.order_id.and_then(|order_id| orders_by_id.get(&order_id)) else {
+            continue;
+        };
+        plans.push(plan_row_from_order(
+            order,
+            "waiting_send",
+            "Chờ gửi lệnh",
+            Some(&trip),
+            vehicles_by_id,
+            drivers_by_id,
+            areas_by_id,
+        ));
+    }
+    for trip in bdsc_trips {
+        let maintenance_types = trip
+            .maintenance_types
+            .as_ref()
+            .map(|json| {
+                json.0
+                    .iter()
+                    .map(|kind| maintenance_type_key(*kind).to_owned())
+                    .collect()
+            })
+            .unwrap_or_default();
+        plans.push(DispatchPlanRow {
+            id: trip.id,
+            kind: "bdsc_no_driver".to_owned(),
+            kind_label: "BDSC chưa gán lái".to_owned(),
+            order_id: None,
+            order_code: None,
+            order_type: None,
+            order_type_label: None,
+            status: trip_status_key(trip.status).to_owned(),
+            status_label: trip_status_label(trip.status).to_owned(),
+            area_id: None,
+            area_name: None,
+            customer_id: None,
+            customer_name: None,
+            cargo_name: None,
+            cargo_type: None,
+            total_packages: None,
+            total_weight: None,
+            chargeable_weight: None,
+            planned_loading_at: trip.planned_at,
+            trip_id: Some(trip.id),
+            trip_code: Some(trip.trip_code.clone()),
+            vehicle_id: Some(trip.vehicle_id),
+            vehicle_plate: vehicles_by_id
+                .get(&trip.vehicle_id)
+                .map(|vehicle| vehicle.plate_number.clone()),
+            driver_id: trip.driver_id,
+            driver_name: driver_name_for_trip(&trip, drivers_by_id),
+            maintenance_types,
+            note: trip.note.clone(),
+        });
+    }
+
+    Ok(plans)
+}
+
+fn plan_row_from_order(
+    order: &Order,
+    kind: &str,
+    kind_label: &str,
+    trip: Option<&Trip>,
+    vehicles_by_id: &HashMap<u64, &Vehicle>,
+    drivers_by_id: &HashMap<u64, &Driver>,
+    areas_by_id: &HashMap<u64, crate::models::Area>,
+) -> DispatchPlanRow {
+    let status = order.status();
+    DispatchPlanRow {
+        id: order.id,
+        kind: kind.to_owned(),
+        kind_label: kind_label.to_owned(),
+        order_id: Some(order.id),
+        order_code: Some(order.order_code.clone()),
+        order_type: Some(order_type_key(order.order_type).to_owned()),
+        order_type_label: Some(order_type_label(order.order_type).to_owned()),
+        status: status.key().to_owned(),
+        status_label: status.label_vi().to_owned(),
+        area_id: Some(order.area_id),
+        area_name: areas_by_id.get(&order.area_id).map(|area| area.name.clone()),
+        customer_id: Some(order.customer_id),
+        customer_name: Some(order.customer.name.clone()),
+        cargo_name: order.cargo_name.clone(),
+        cargo_type: Some(match order.cargo_type {
+            CargoType::Gcr => "GCR".to_owned(),
+            CargoType::Dgr => "DGR".to_owned(),
+        }),
+        total_packages: order.total_packages,
+        total_weight: order.total_weight.clone(),
+        chargeable_weight: order.chargeable_weight.clone(),
+        planned_loading_at: order.planned_loading_at,
+        trip_id: trip.map(|trip| trip.id),
+        trip_code: trip.map(|trip| trip.trip_code.clone()),
+        vehicle_id: trip.map(|trip| trip.vehicle_id),
+        vehicle_plate: trip.and_then(|trip| vehicles_by_id.get(&trip.vehicle_id).map(|v| v.plate_number.clone())),
+        driver_id: trip.and_then(|trip| trip.driver_id),
+        driver_name: trip.and_then(|trip| driver_name_for_trip(trip, drivers_by_id)),
+        maintenance_types: Vec::new(),
+        note: order.notes.clone(),
+    }
+}
+
+fn vehicle_type_key(vehicle_type: VehicleType) -> &'static str {
+    match vehicle_type {
+        VehicleType::Normal => "normal",
+        VehicleType::Cold => "cold",
+        VehicleType::AntiVibration => "anti_vibration",
+        VehicleType::Container => "container",
+        VehicleType::Flatbed => "flatbed",
+        VehicleType::BatWing => "bat_wing",
+        VehicleType::AviationSecurity => "aviation_security",
+        VehicleType::Other => "other",
+    }
+}
+
+fn vehicle_type_label(vehicle_type: VehicleType) -> &'static str {
+    match vehicle_type {
+        VehicleType::Normal => "Xe thường",
+        VehicleType::Cold => "Xe lạnh",
+        VehicleType::AntiVibration => "Chống rung",
+        VehicleType::Container => "Container",
+        VehicleType::Flatbed => "Xe sàn",
+        VehicleType::BatWing => "Cánh dơi",
+        VehicleType::AviationSecurity => "An ninh hàng không",
+        VehicleType::Other => "Khác",
+    }
+}
+
+fn ownership_label(ownership: VehicleOwnership) -> &'static str {
+    match ownership {
+        VehicleOwnership::Company => "Công ty",
+        VehicleOwnership::Rent => "Thuê ngoài",
+    }
+}
+
+fn parse_vehicle_type_filter(raw: &str) -> String {
+    let value = raw.trim().to_ascii_lowercase();
+    match value.as_str() {
+        "xe thường" | "xe_thường" => "normal".to_owned(),
+        "xe lạnh" | "xe_lạnh" => "cold".to_owned(),
+        "chống rung" | "chống_rung" | "anti-vibration" => "anti_vibration".to_owned(),
+        "xe sàn" | "xe_sàn" => "flatbed".to_owned(),
+        "cánh dơi" | "canh_doi" => "bat_wing".to_owned(),
+        "an ninh hàng không" => "aviation_security".to_owned(),
+        other => other.replace(' ', "_"),
+    }
+}
+
+fn parse_ownership_filter(raw: &str) -> String {
+    let value = raw.trim().to_ascii_lowercase();
+    match value.as_str() {
+        "công ty" | "cong_ty" | "company" | "xe công ty" => "company".to_owned(),
+        "thuê ngoài" | "thuê" | "rent" => "rent".to_owned(),
+        other => other.to_owned(),
+    }
+}
+
+fn parse_vehicle_status_filter(raw: &str) -> String {
+    let value = raw.trim().to_ascii_lowercase();
+    match value.as_str() {
+        "sẵn sàng" | "sẵn_sàng" | "ready" => "available".to_owned(),
+        "đang chạy" | "đang_chạy" | "active" | "running" => "running".to_owned(),
+        "bảo dưỡng" | "bao_duong" | "maintenance" => "maintenance".to_owned(),
+        "nghỉ" | "off" => "off".to_owned(),
+        other => other.to_owned(),
+    }
+}
+
+fn maintenance_type_key(kind: MaintenanceType) -> &'static str {
+    match kind {
+        MaintenanceType::Maintenance => "maintenance",
+        MaintenanceType::Repair => "repair",
+        MaintenanceType::Inspection => "inspection",
+    }
+}
+
+fn decimal_to_f64(value: &Decimal) -> Option<f64> {
+    value.to_string().parse::<f64>().ok()
 }
 
 fn availability_key(availability: VehicleAvailability) -> &'static str {
@@ -1284,5 +1840,886 @@ impl PageHandler<VehicleDispatchBoard> for CreateEmptyTripHandler {
         )
         .await?;
         Ok(json!({ "id": trip.id, "tripCode": trip.trip_code }))
+    }
+}
+
+#[laravel::input]
+#[validate(anyone)]
+pub struct VehicleIdModalInput {
+    pub vehicle_id: u64,
+}
+
+#[laravel::input]
+#[validate(anyone)]
+pub struct TripIdModalInput {
+    pub trip_id: u64,
+}
+
+#[laravel::input]
+#[validate(anyone)]
+pub struct CheckpointAdjustInput {
+    pub checkpoint_id: u64,
+    #[serde(default)]
+    pub adjusted_at: Option<String>,
+    #[serde(default)]
+    pub km_reading: Option<Decimal>,
+}
+
+#[laravel::input]
+#[validate(anyone)]
+pub struct EditTripModalInput {
+    pub trip_id: u64,
+    #[serde(default)]
+    pub note: Option<String>,
+    #[serde(default)]
+    pub planned_at: Option<String>,
+    #[serde(default)]
+    pub driver_id: Option<u64>,
+    #[serde(default)]
+    pub vehicle_id: Option<u64>,
+    #[serde(default)]
+    pub external_driver_name: Option<String>,
+    #[serde(default)]
+    pub checkpoints: Vec<CheckpointAdjustInput>,
+    #[serde(default, alias = "deletions")]
+    pub deletes: Vec<u64>,
+}
+
+#[laravel::input]
+#[validate(anyone)]
+pub struct DriverSwapInput {
+    pub trip_id: u64,
+    #[serde(default)]
+    pub new_driver_id: Option<u64>,
+    #[serde(default)]
+    pub driver_id: Option<u64>,
+    #[serde(default)]
+    pub receiver_id: Option<u64>,
+    #[serde(default)]
+    pub reason: Option<String>,
+}
+
+#[laravel::input]
+#[validate(anyone)]
+pub struct AssignTransportInput {
+    pub order_id: u64,
+    pub vehicle_id: u64,
+    #[serde(default)]
+    pub driver_id: Option<u64>,
+    #[serde(default)]
+    pub chargeable_weight: Option<Decimal>,
+    #[serde(default)]
+    pub pickup: Option<BoardStopInput>,
+    #[serde(default)]
+    pub send: Option<bool>,
+}
+
+#[laravel::input]
+#[validate(anyone)]
+pub struct BdscTripInput {
+    #[serde(default)]
+    pub mode: Option<String>,
+    #[serde(default)]
+    pub action: Option<String>,
+    #[serde(default)]
+    pub trip_id: Option<u64>,
+    #[serde(default)]
+    pub vehicle_id: Option<u64>,
+    #[serde(default)]
+    pub driver_id: Option<u64>,
+    #[serde(default)]
+    pub maintenance_types: Vec<String>,
+    #[serde(default)]
+    pub job_type: Option<String>,
+    #[serde(default)]
+    pub title: Option<String>,
+    #[serde(default)]
+    pub planned_date: Option<String>,
+    #[serde(default)]
+    pub planned_at: Option<String>,
+    #[serde(default)]
+    pub note: Option<String>,
+    #[serde(default)]
+    pub garage: Option<String>,
+    #[serde(default)]
+    pub priority: Option<String>,
+    #[serde(default)]
+    pub start_location_id: Option<u64>,
+    #[serde(default)]
+    pub start_address: Option<String>,
+    #[serde(default, alias = "destination_location_id")]
+    pub end_location_id: Option<u64>,
+    #[serde(default, alias = "destination_address")]
+    pub end_address: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VehicleTripModalPayload {
+    pub vehicle_id: u64,
+    pub plate_number: String,
+    pub trips: Vec<TripModalRow>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TripModalRow {
+    pub id: u64,
+    pub trip_code: String,
+    pub kind: String,
+    pub status: String,
+    pub status_label: String,
+    pub driver_id: Option<u64>,
+    pub driver_name: Option<String>,
+    pub order_id: Option<u64>,
+    pub order_code: Option<String>,
+    pub customer_name: Option<String>,
+    pub planned_at: Option<Timestamp>,
+    pub started_at: Option<Timestamp>,
+    pub delivered_at: Option<Timestamp>,
+    pub completed_at: Option<Timestamp>,
+    pub note: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TripTimelinePayload {
+    pub trip_id: u64,
+    pub trip_code: String,
+    pub kind: String,
+    pub status: String,
+    pub status_label: String,
+    pub vehicle_id: u64,
+    pub vehicle_plate: Option<String>,
+    pub driver_id: Option<u64>,
+    pub driver_name: Option<String>,
+    pub order_id: Option<u64>,
+    pub order_code: Option<String>,
+    pub note: Option<String>,
+    pub planned_at: Option<Timestamp>,
+    pub checkpoints: Vec<TimelineCheckpointRow>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TimelineCheckpointRow {
+    pub id: u64,
+    pub checkpoint_type: String,
+    pub checkpoint_type_label: String,
+    pub occurred_at: String,
+    pub adjusted_at: Option<String>,
+    pub effective_at: String,
+    pub km_reading: Option<String>,
+    pub stop_id: Option<u64>,
+    pub stop_label: Option<String>,
+    pub driver_id: Option<u64>,
+    pub driver_name: Option<String>,
+    pub note: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BdscTripOutput {
+    pub trip_id: u64,
+    pub trip_code: String,
+    pub vehicle_id: u64,
+    pub driver_id: Option<u64>,
+    pub status: String,
+    pub status_label: String,
+    pub planned_at: Option<Timestamp>,
+    pub maintenance_types: Vec<String>,
+}
+
+fn authorize_read_dispatch(user: &User) -> impl Future<Output = Result<Access>> + Send + 'static {
+    let user = user.clone();
+    async move {
+        Ok(if AdminPolicy::view_dispatch_board(&user).await? {
+            Access::allow()
+        } else {
+            Access::deny("Bạn không có quyền xem bảng điều phối.")
+        })
+    }
+}
+
+pub struct VehicleTripModalHandler;
+
+impl PageHandler<VehicleDispatchBoard> for VehicleTripModalHandler {
+    const NAME: &'static str = "vehicle-trip-modal";
+    type Input = VehicleIdModalInput;
+    type Output = VehicleTripModalPayload;
+
+    fn authorize(user: &User) -> impl Future<Output = Result<Access>> + Send {
+        authorize_read_dispatch(user)
+    }
+
+    async fn handle(_user: &User, input: VehicleIdModalInput) -> Result<VehicleTripModalPayload> {
+        build_vehicle_trip_payload(input.vehicle_id).await
+    }
+}
+
+pub struct VehicleGpsModalHandler;
+
+impl PageHandler<VehicleDispatchBoard> for VehicleGpsModalHandler {
+    const NAME: &'static str = "vehicle-gps-modal";
+    type Input = VehicleIdModalInput;
+    type Output = VehicleGpsPayload;
+
+    fn authorize(user: &User) -> impl Future<Output = Result<Access>> + Send {
+        authorize_read_dispatch(user)
+    }
+
+    async fn handle(_user: &User, input: VehicleIdModalInput) -> Result<VehicleGpsPayload> {
+        build_gps_payload(input.vehicle_id).await
+    }
+}
+
+pub struct TripTimelineModalHandler;
+
+impl PageHandler<VehicleDispatchBoard> for TripTimelineModalHandler {
+    const NAME: &'static str = "trip-timeline-modal";
+    type Input = TripIdModalInput;
+    type Output = TripTimelinePayload;
+
+    fn authorize(user: &User) -> impl Future<Output = Result<Access>> + Send {
+        authorize_read_dispatch(user)
+    }
+
+    async fn handle(_user: &User, input: TripIdModalInput) -> Result<TripTimelinePayload> {
+        build_timeline_payload(input.trip_id).await
+    }
+}
+
+pub struct EditTripModalHandler;
+
+impl PageHandler<VehicleDispatchBoard> for EditTripModalHandler {
+    const NAME: &'static str = "edit-trip-modal";
+    type Input = EditTripModalInput;
+    type Output = TripTimelinePayload;
+
+    fn authorize(user: &User) -> impl Future<Output = Result<Access>> + Send {
+        let user = user.clone();
+        async move { authorize_permission(&user, "Update:Trip").await }
+    }
+
+    async fn handle(user: &User, input: EditTripModalInput) -> Result<TripTimelinePayload> {
+        let trip_id = input.trip_id;
+
+        let mut checkpoint_edits = CheckpointEdits::new();
+        for item in input.checkpoints {
+            checkpoint_edits = checkpoint_edits.edit(CheckpointEdit {
+                checkpoint_id: item.checkpoint_id,
+                adjusted_at: parse_optional_timestamp(item.adjusted_at.as_deref())?,
+                km_reading: item.km_reading,
+            });
+        }
+        checkpoint_edits.deletes = input.deletes;
+        let has_checkpoint_edits = !checkpoint_edits.edits.is_empty() || !checkpoint_edits.deletes.is_empty();
+
+        let trip_fields = DispatchTripFields {
+            note: input.note,
+            planned_at: parse_optional_timestamp(input.planned_at.as_deref())?,
+            driver_id: input.driver_id,
+            vehicle_id: input.vehicle_id,
+            external_driver_name: input.external_driver_name,
+        };
+        let has_trip_fields = trip_fields.note.is_some()
+            || trip_fields.planned_at.is_some()
+            || trip_fields.driver_id.is_some()
+            || trip_fields.vehicle_id.is_some()
+            || trip_fields.external_driver_name.is_some();
+
+        if has_trip_fields {
+            trips::update_dispatch_trip(trip_id, trip_fields).await?;
+        }
+        if has_checkpoint_edits {
+            checkpoint_edits::apply_edits(trip_id, checkpoint_edits, user).await?;
+        }
+
+        build_timeline_payload(trip_id).await
+    }
+}
+
+pub struct DriverSwapModalHandler;
+
+impl PageHandler<VehicleDispatchBoard> for DriverSwapModalHandler {
+    const NAME: &'static str = "driver-swap-modal";
+    type Input = DriverSwapInput;
+    type Output = TripTimelinePayload;
+
+    fn authorize(user: &User) -> impl Future<Output = Result<Access>> + Send {
+        let user = user.clone();
+        async move { authorize_permission(&user, "Update:Trip").await }
+    }
+
+    async fn handle(_user: &User, input: DriverSwapInput) -> Result<TripTimelinePayload> {
+        let new_driver_id = input
+            .new_driver_id
+            .or(input.driver_id)
+            .or(input.receiver_id)
+            .ok_or_else(|| laravel::abort_with(422, "Vui lòng chọn tài xế mới."))?;
+        let trip = Trip::find_or_fail(input.trip_id).await?;
+
+        match trip.status {
+            TripStatus::Handover => {
+                handovers::assign_receiver(trip.id, new_driver_id).await?;
+            }
+            TripStatus::Pending => {
+                trips::update_dispatch_trip(
+                    trip.id,
+                    DispatchTripFields {
+                        note: None,
+                        planned_at: None,
+                        driver_id: Some(new_driver_id),
+                        vehicle_id: None,
+                        external_driver_name: None,
+                    },
+                )
+                .await?;
+            }
+            _ => {
+                return Err(laravel::abort_with(
+                    409,
+                    "Chỉ đảo lái được chuyến đang chờ đổi lái hoặc chờ chạy.",
+                ));
+            }
+        }
+
+        build_timeline_payload(trip.id).await
+    }
+}
+
+pub struct AssignTransportModalHandler;
+
+impl PageHandler<VehicleDispatchBoard> for AssignTransportModalHandler {
+    const NAME: &'static str = "assign-transport-modal";
+    type Input = AssignTransportInput;
+    type Output = OrderActionOutput;
+
+    fn authorize(user: &User) -> impl Future<Output = Result<Access>> + Send {
+        let user = user.clone();
+        async move { authorize_permission(&user, "Update:Order").await }
+    }
+
+    async fn handle(user: &User, input: AssignTransportInput) -> Result<OrderActionOutput> {
+        let order_id = input.order_id;
+        let trip = orders::assign(
+            order_id,
+            Assignment {
+                vehicle_id: input.vehicle_id,
+                driver_id: input.driver_id,
+                chargeable_weight: input.chargeable_weight,
+                pickup: input.pickup.map(BoardStopInput::into_new_stop),
+            },
+            user,
+        )
+        .await?;
+        let trip = if input.send.unwrap_or(true) {
+            orders::send(order_id).await?
+        } else {
+            trip
+        };
+        let order = Order::query().with(Order::trip).find_or_fail(order_id).await?;
+        let mut output = order_output(&order);
+        output.trip_code = Some(trip.trip_code);
+        Ok(output)
+    }
+}
+
+pub struct BdscTripModalHandler;
+
+impl PageHandler<VehicleDispatchBoard> for BdscTripModalHandler {
+    const NAME: &'static str = "bdsc-trip-modal";
+    type Input = BdscTripInput;
+    type Output = BdscTripOutput;
+
+    fn authorize(user: &User) -> impl Future<Output = Result<Access>> + Send {
+        let user = user.clone();
+        async move { authorize_permission(&user, "Update:Trip").await }
+    }
+
+    async fn handle(user: &User, input: BdscTripInput) -> Result<BdscTripOutput> {
+        let raw_mode = input
+            .mode
+            .as_deref()
+            .or(input.action.as_deref())
+            .unwrap_or("")
+            .trim()
+            .to_ascii_lowercase();
+        let mode = match raw_mode.as_str() {
+            "create" | "new" => "create",
+            "edit" | "update" | "edit-bdsc-trip" | "edit_bdsc_trip" => "edit",
+            "assign_driver" | "assign-driver" | "assign" | "assign_bdsc_driver" => "assign_driver",
+            "" if input.trip_id.is_some()
+                && input.driver_id.is_some()
+                && input.vehicle_id.is_none()
+                && input.planned_date.is_none()
+                && input.planned_at.is_none()
+                && input.maintenance_types.is_empty() =>
+            {
+                "assign_driver"
+            }
+            "" if input.trip_id.is_some() => "edit",
+            "" => "create",
+            _ => return Err(laravel::abort_with(422, "Thao tác BDSC không hợp lệ.")),
+        };
+        let maintenance_types = parse_maintenance_types(&input.maintenance_types)?;
+
+        let trip_id = match mode {
+            "create" => {
+                if !user.has_permission("Create:Trip").await?
+                    || !user.has_permission("Create:VehicleMaintenanceJob").await?
+                {
+                    return Err(laravel::abort_with(403, "Bạn không có quyền tạo kế hoạch BDSC."));
+                }
+                let vehicle_id = input
+                    .vehicle_id
+                    .ok_or_else(|| laravel::abort_with(422, "Vui lòng chọn xe cho chuyến BDSC."))?;
+                let vehicle = Vehicle::find_or_fail(vehicle_id).await?;
+                let planned_at = parse_optional_timestamp(input.planned_at.as_deref())?;
+                let planned_date = match parse_optional_date(input.planned_date.as_deref())? {
+                    Some(date) => date,
+                    None => planned_at
+                        .map(vietnam_date)
+                        .unwrap_or_else(|| vietnam_date(laravel::now().timestamp())),
+                };
+                let job_type = parse_bdsc_job_type(input.job_type.as_deref(), &maintenance_types);
+                let title = input
+                    .title
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|title| !title.is_empty())
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| format!("Kế hoạch BDSC xe {}", vehicle.plate_number));
+
+                let trip = maintenance::create_job_with_trip(
+                    maintenance::NewMaintenanceJob {
+                        vehicle_id,
+                        driver_id: input.driver_id,
+                        job_type,
+                        priority: parse_maintenance_priority(input.priority.as_deref()),
+                        title,
+                        description: None,
+                        planned_date,
+                        planned_at,
+                        remind_before_days: None,
+                        estimated_cost: None,
+                        garage: input.garage.clone(),
+                        technician: None,
+                        notes: input.note.clone(),
+                        destination_location_id: input.end_location_id,
+                        destination_address: input.end_address.clone(),
+                    },
+                    user,
+                )
+                .await?;
+
+                let needs_details = !maintenance_types.is_empty()
+                    || input.start_location_id.is_some()
+                    || input.start_address.is_some()
+                    || input.note.is_some();
+                if needs_details {
+                    maintenance::update_bdsc_plan(
+                        trip.id,
+                        maintenance::UpdateBdscPlan {
+                            vehicle_id: None,
+                            driver_id: None,
+                            maintenance_types: (!maintenance_types.is_empty()).then(|| maintenance_types.clone()),
+                            planned_date: None,
+                            planned_at: None,
+                            note: input.note.clone(),
+                            garage: None,
+                            title: None,
+                            start_location_id: input.start_location_id,
+                            start_address: input.start_address.clone(),
+                            destination_location_id: None,
+                            destination_address: None,
+                        },
+                    )
+                    .await?;
+                }
+                trip.id
+            }
+            "edit" => {
+                let trip_id = input
+                    .trip_id
+                    .ok_or_else(|| laravel::abort_with(422, "Thiếu mã chuyến BDSC."))?;
+                let trip = Trip::find_or_fail(trip_id).await?;
+                maintenance::update_bdsc_plan(
+                    trip.id,
+                    maintenance::UpdateBdscPlan {
+                        vehicle_id: input.vehicle_id,
+                        driver_id: input.driver_id,
+                        maintenance_types: (!maintenance_types.is_empty()).then(|| maintenance_types.clone()),
+                        planned_date: parse_optional_date(input.planned_date.as_deref())?,
+                        planned_at: parse_optional_timestamp(input.planned_at.as_deref())?,
+                        note: input.note.clone(),
+                        garage: input.garage.clone(),
+                        title: input.title.clone(),
+                        start_location_id: input.start_location_id,
+                        start_address: input.start_address.clone(),
+                        destination_location_id: input.end_location_id,
+                        destination_address: input.end_address.clone(),
+                    },
+                )
+                .await?;
+                trip.id
+            }
+            _ => {
+                let trip_id = input
+                    .trip_id
+                    .ok_or_else(|| laravel::abort_with(422, "Thiếu mã chuyến BDSC."))?;
+                let driver_id = input
+                    .driver_id
+                    .ok_or_else(|| laravel::abort_with(422, "Vui lòng chọn lái xe cho chuyến BDSC."))?;
+                maintenance::update_bdsc_plan(
+                    trip_id,
+                    maintenance::UpdateBdscPlan {
+                        vehicle_id: None,
+                        driver_id: Some(driver_id),
+                        maintenance_types: None,
+                        planned_date: None,
+                        planned_at: None,
+                        note: None,
+                        garage: None,
+                        title: None,
+                        start_location_id: None,
+                        start_address: None,
+                        destination_location_id: None,
+                        destination_address: None,
+                    },
+                )
+                .await?;
+                trip_id
+            }
+        };
+
+        let trip = Trip::find_or_fail(trip_id).await?;
+        Ok(bdsc_trip_output(&trip))
+    }
+}
+
+async fn build_vehicle_trip_payload(vehicle_id: u64) -> Result<VehicleTripModalPayload> {
+    let vehicle = Vehicle::find_or_fail(vehicle_id).await?;
+    let trips = Trip::query()
+        .filter(Trip::vehicle_id.eq(vehicle.id))
+        .order_by(Trip::id.desc())
+        .get()
+        .await?;
+    let order_ids: Vec<u64> = trips.iter().filter_map(|trip| trip.order_id).collect();
+    let orders = if order_ids.is_empty() {
+        Vec::new()
+    } else {
+        Order::query()
+            .with(Order::customer)
+            .filter(Order::id.is_in(order_ids))
+            .get()
+            .await?
+    };
+    let orders_by_id: HashMap<u64, Order> = orders.into_iter().map(|order| (order.id, order)).collect();
+    let driver_ids: Vec<u64> = trips.iter().filter_map(|trip| trip.driver_id).collect();
+    let drivers = if driver_ids.is_empty() {
+        Vec::new()
+    } else {
+        Driver::query()
+            .with(Driver::user)
+            .filter(Driver::id.is_in(driver_ids))
+            .get()
+            .await?
+    };
+    let drivers_by_id: HashMap<u64, Driver> = drivers.into_iter().map(|driver| (driver.id, driver)).collect();
+
+    Ok(VehicleTripModalPayload {
+        vehicle_id: vehicle.id,
+        plate_number: vehicle.plate_number,
+        trips: trips
+            .into_iter()
+            .map(|trip| {
+                let order = trip.order_id.and_then(|id| orders_by_id.get(&id));
+                let driver_name = trip
+                    .driver_id
+                    .and_then(|id| drivers_by_id.get(&id))
+                    .map(|driver| driver.user.name.clone())
+                    .or_else(|| trip.external_driver_name.clone());
+                TripModalRow {
+                    id: trip.id,
+                    trip_code: trip.trip_code,
+                    kind: trip_kind_key(trip.kind).to_owned(),
+                    status: trip_status_key(trip.status).to_owned(),
+                    status_label: trip_status_label(trip.status).to_owned(),
+                    driver_id: trip.driver_id,
+                    driver_name,
+                    order_id: trip.order_id,
+                    order_code: order.map(|order| order.order_code.clone()),
+                    customer_name: order.map(|order| order.customer.name.clone()),
+                    planned_at: trip.planned_at,
+                    started_at: trip.started_at,
+                    delivered_at: trip.delivered_at,
+                    completed_at: trip.completed_at,
+                    note: trip.note,
+                }
+            })
+            .collect(),
+    })
+}
+
+async fn build_gps_payload(vehicle_id: u64) -> Result<VehicleGpsPayload> {
+    let vehicle = Vehicle::find_or_fail(vehicle_id).await?;
+    let position = VehiclePosition::query()
+        .filter(VehiclePosition::vehicle_id.eq(vehicle.id))
+        .first()
+        .await?;
+    let now = laravel::now().timestamp();
+    let is_stale = position
+        .as_ref()
+        .is_some_and(|position| now.as_second() - position.recorded_at.as_second() > GPS_STALE_MINUTES * 60);
+
+    Ok(VehicleGpsPayload {
+        vehicle_id: vehicle.id,
+        plate_number: vehicle.plate_number,
+        lat: position.as_ref().and_then(|position| decimal_to_f64(&position.lat)),
+        lng: position.as_ref().and_then(|position| decimal_to_f64(&position.lng)),
+        speed_kmh: position
+            .as_ref()
+            .and_then(|position| position.speed.as_ref())
+            .and_then(decimal_to_f64),
+        recorded_at: position.map(|position| position.recorded_at.to_string()),
+        is_stale,
+    })
+}
+
+async fn build_timeline_payload(trip_id: u64) -> Result<TripTimelinePayload> {
+    let trip = Trip::find_or_fail(trip_id).await?;
+    let vehicle = Vehicle::find(trip.vehicle_id).await?;
+    let order = match trip.order_id {
+        Some(order_id) => Order::find(order_id).await?,
+        None => None,
+    };
+    let checkpoints = TripCheckpoint::query()
+        .filter(TripCheckpoint::trip_id.eq(trip.id))
+        .order_by(TripCheckpoint::occurred_at.asc())
+        .order_by(TripCheckpoint::id.asc())
+        .get()
+        .await?;
+    let driver_ids: Vec<u64> = checkpoints
+        .iter()
+        .filter_map(|checkpoint| checkpoint.driver_id)
+        .chain(trip.driver_id)
+        .collect::<HashSet<_>>()
+        .into_iter()
+        .collect();
+    let drivers = if driver_ids.is_empty() {
+        Vec::new()
+    } else {
+        Driver::query()
+            .with(Driver::user)
+            .filter(Driver::id.is_in(driver_ids))
+            .get()
+            .await?
+    };
+    let drivers_by_id: HashMap<u64, Driver> = drivers.into_iter().map(|driver| (driver.id, driver)).collect();
+    let stop_ids: Vec<u64> = checkpoints
+        .iter()
+        .filter_map(|checkpoint| checkpoint.stop_id)
+        .collect::<HashSet<_>>()
+        .into_iter()
+        .collect();
+    let stops = if stop_ids.is_empty() {
+        Vec::new()
+    } else {
+        RouteStop::query()
+            .with(RouteStop::location)
+            .filter(RouteStop::id.is_in(stop_ids))
+            .get()
+            .await?
+    };
+    let stops_by_id: HashMap<u64, RouteStop> = stops.into_iter().map(|stop| (stop.id, stop)).collect();
+    let driver_name = trip
+        .driver_id
+        .and_then(|id| drivers_by_id.get(&id))
+        .map(|driver| driver.user.name.clone())
+        .or_else(|| trip.external_driver_name.clone());
+
+    Ok(TripTimelinePayload {
+        trip_id: trip.id,
+        trip_code: trip.trip_code,
+        kind: trip_kind_key(trip.kind).to_owned(),
+        status: trip_status_key(trip.status).to_owned(),
+        status_label: trip_status_label(trip.status).to_owned(),
+        vehicle_id: trip.vehicle_id,
+        vehicle_plate: vehicle.map(|vehicle| vehicle.plate_number),
+        driver_id: trip.driver_id,
+        driver_name,
+        order_id: trip.order_id,
+        order_code: order.map(|order| order.order_code),
+        note: trip.note,
+        planned_at: trip.planned_at,
+        checkpoints: checkpoints
+            .into_iter()
+            .map(|checkpoint| {
+                let effective_at = checkpoint.adjusted_at.unwrap_or(checkpoint.occurred_at);
+                let stop_label = checkpoint
+                    .stop_id
+                    .and_then(|stop_id| stops_by_id.get(&stop_id))
+                    .map(|stop| {
+                        stop.location
+                            .as_ref()
+                            .map(|location| location.name.clone())
+                            .or_else(|| stop.address.clone())
+                            .unwrap_or_else(|| format!("Điểm #{}", stop.id))
+                    });
+                TimelineCheckpointRow {
+                    id: checkpoint.id,
+                    checkpoint_type: checkpoint_type_key(checkpoint.checkpoint_type).to_owned(),
+                    checkpoint_type_label: checkpoint_type_label(checkpoint.checkpoint_type).to_owned(),
+                    occurred_at: checkpoint.occurred_at.to_string(),
+                    adjusted_at: checkpoint.adjusted_at.map(|ts| ts.to_string()),
+                    effective_at: effective_at.to_string(),
+                    km_reading: checkpoint.km_reading.map(|value| value.to_string()),
+                    stop_id: checkpoint.stop_id,
+                    stop_label,
+                    driver_id: checkpoint.driver_id,
+                    driver_name: checkpoint
+                        .driver_id
+                        .and_then(|id| drivers_by_id.get(&id))
+                        .map(|driver| driver.user.name.clone()),
+                    note: checkpoint.voice_note,
+                }
+            })
+            .collect(),
+    })
+}
+
+fn bdsc_trip_output(trip: &Trip) -> BdscTripOutput {
+    BdscTripOutput {
+        trip_id: trip.id,
+        trip_code: trip.trip_code.clone(),
+        vehicle_id: trip.vehicle_id,
+        driver_id: trip.driver_id,
+        status: trip_status_key(trip.status).to_owned(),
+        status_label: trip_status_label(trip.status).to_owned(),
+        planned_at: trip.planned_at,
+        maintenance_types: trip
+            .maintenance_types
+            .as_ref()
+            .map(|json| {
+                json.0
+                    .iter()
+                    .map(|kind| maintenance_type_key(*kind).to_owned())
+                    .collect()
+            })
+            .unwrap_or_default(),
+    }
+}
+
+fn parse_optional_timestamp(raw: Option<&str>) -> Result<Option<Timestamp>> {
+    let Some(text) = raw.map(str::trim).filter(|text| !text.is_empty()) else {
+        return Ok(None);
+    };
+    match text.parse::<Timestamp>() {
+        Ok(timestamp) => Ok(Some(timestamp)),
+        Err(_) => {
+            let date: Date = text
+                .parse()
+                .map_err(|_| laravel::abort_with(422, "Thời gian không đúng định dạng."))?;
+            Ok(Some(
+                date.at(0, 0, 0, 0)
+                    .in_tz(VIETNAM_TZ)
+                    .map_err(|_| laravel::abort_with(422, "Thời gian không đúng định dạng."))?
+                    .timestamp(),
+            ))
+        }
+    }
+}
+
+fn parse_optional_date(raw: Option<&str>) -> Result<Option<Date>> {
+    let Some(text) = raw.map(str::trim).filter(|text| !text.is_empty()) else {
+        return Ok(None);
+    };
+    text.parse::<Date>()
+        .map(Some)
+        .map_err(|_| laravel::abort_with(422, "Ngày không đúng định dạng."))
+}
+
+fn parse_maintenance_types(raw: &[String]) -> Result<Vec<MaintenanceType>> {
+    let mut parsed = Vec::new();
+    for value in raw {
+        let kind = match value.trim().to_ascii_lowercase().replace('-', "_").as_str() {
+            "maintenance" | "periodic_maintenance" | "bảo dưỡng" | "bao duong" => MaintenanceType::Maintenance,
+            "repair" | "sửa chữa" | "sua chua" => MaintenanceType::Repair,
+            "inspection" | "kiểm tra" | "kiem tra" => MaintenanceType::Inspection,
+            "registration" | "đăng kiểm" | "dang kiem" => MaintenanceType::Maintenance,
+            "insurance" | "bảo hiểm" | "bao hiem" => MaintenanceType::Maintenance,
+            _ => return Err(laravel::abort_with(422, "Loại bảo dưỡng không hợp lệ.")),
+        };
+        if !parsed.contains(&kind) {
+            parsed.push(kind);
+        }
+    }
+    Ok(parsed)
+}
+
+fn parse_maintenance_priority(raw: Option<&str>) -> Option<MaintenancePriority> {
+    match raw?.trim().to_ascii_lowercase().as_str() {
+        "urgent" | "khẩn cấp" | "khan cap" => Some(MaintenancePriority::Urgent),
+        "high" | "cao" => Some(MaintenancePriority::High),
+        "medium" | "trung bình" | "trung binh" => Some(MaintenancePriority::Medium),
+        "low" | "thấp" | "thap" => Some(MaintenancePriority::Low),
+        _ => None,
+    }
+}
+
+fn parse_bdsc_job_type(raw: Option<&str>, maintenance_types: &[MaintenanceType]) -> MaintenanceJobType {
+    if let Some(raw) = raw {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "periodic_maintenance" | "periodic-maintenance" | "maintenance" | "bảo dưỡng" | "bao duong" => {
+                return MaintenanceJobType::PeriodicMaintenance;
+            }
+            "repair" | "sửa chữa" | "sua chua" => return MaintenanceJobType::Repair,
+            "inspection" | "kiểm tra" | "kiem tra" => return MaintenanceJobType::Inspection,
+            "registration" | "đăng kiểm" | "dang kiem" => return MaintenanceJobType::Registration,
+            "insurance" | "bảo hiểm" | "bao hiem" => return MaintenanceJobType::Insurance,
+            _ => {}
+        }
+    }
+    if maintenance_types.contains(&MaintenanceType::Repair) {
+        MaintenanceJobType::Repair
+    } else if maintenance_types.contains(&MaintenanceType::Inspection) {
+        MaintenanceJobType::Inspection
+    } else {
+        MaintenanceJobType::PeriodicMaintenance
+    }
+}
+
+fn trip_kind_key(kind: TripKind) -> &'static str {
+    match kind {
+        TripKind::Cargo => "cargo",
+        TripKind::Empty => "empty",
+        TripKind::Maintenance => "maintenance",
+    }
+}
+
+fn checkpoint_type_key(kind: CheckpointType) -> &'static str {
+    match kind {
+        CheckpointType::Started => "started",
+        CheckpointType::ArrivedPickup => "arrived_pickup",
+        CheckpointType::LeftPickup => "left_pickup",
+        CheckpointType::ArrivedDelivery => "arrived_delivery",
+        CheckpointType::Completed => "completed",
+        CheckpointType::DriverSwap => "driver_swap",
+        CheckpointType::End => "end",
+        CheckpointType::Cancelled => "cancelled",
+    }
+}
+
+fn checkpoint_type_label(kind: CheckpointType) -> &'static str {
+    match kind {
+        CheckpointType::Started => "Bắt đầu chuyến",
+        CheckpointType::ArrivedPickup => "Đến điểm lấy",
+        CheckpointType::LeftPickup => "Rời điểm lấy",
+        CheckpointType::ArrivedDelivery => "Đến điểm trả",
+        CheckpointType::Completed => "Hoàn thành giao",
+        CheckpointType::DriverSwap => "Đổi lái",
+        CheckpointType::End => "Kết thúc chuyến",
+        CheckpointType::Cancelled => "Hủy chuyến",
     }
 }

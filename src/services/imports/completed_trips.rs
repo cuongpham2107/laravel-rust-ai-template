@@ -5,6 +5,7 @@ use laravel::db;
 use laravel::model::create;
 use laravel::numeric::Decimal;
 use laravel::time::Timestamp;
+use serde::Serialize;
 
 use crate::jobs::charges::CalculateTripCharge;
 use crate::models::{
@@ -66,41 +67,97 @@ struct ParsedTripRow {
     end_km: Option<Decimal>,
 }
 
+/// Kết quả xem trước một dòng trong tệp Excel chuyến hoàn thành trước khi nhập thật.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct CompletedTripPreviewRow {
+    pub row_number: usize,
+    pub plate_number: String,
+    pub customer_code: String,
+    pub valid: bool,
+    pub error: Option<String>,
+}
+
+/// Tổng kết bước xem trước tệp Excel chuyến hoàn thành mà không ghi dữ liệu vào DB.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct CompletedTripPreview {
+    pub total_rows: usize,
+    pub valid_count: usize,
+    pub error_count: usize,
+    pub rows: Vec<CompletedTripPreviewRow>,
+}
+
+/// Phân tích tệp `.xlsx` chuyến hoàn thành và trả về kết quả xem trước từng dòng mà không ghi DB.
+pub async fn preview_completed_trips(bytes: &[u8]) -> laravel::Result<CompletedTripPreview> {
+    let (rows, header_row_idx, columns) = read_completed_trip_sheet(bytes)?;
+    let master = load_master_data().await?;
+    let now = laravel::now().timestamp();
+    let mut preview = CompletedTripPreview::default();
+
+    for (offset, row) in rows.iter().skip(header_row_idx + 1).enumerate() {
+        if is_blank_row(row) {
+            continue;
+        }
+        let row_number = header_row_idx + 1 + offset + 1;
+        let plate_number = cell_text(cell_at(row, Some(columns.plate)));
+        let customer_code = cell_text(cell_at(row, Some(columns.customer)));
+        let outcome = preview_row(row, &columns, &master, now).await;
+        preview.total_rows += 1;
+
+        match outcome {
+            Ok(()) => {
+                preview.valid_count += 1;
+                preview.rows.push(CompletedTripPreviewRow {
+                    row_number,
+                    plate_number,
+                    customer_code,
+                    valid: true,
+                    error: None,
+                });
+            }
+            Err(message) => {
+                preview.error_count += 1;
+                preview.rows.push(CompletedTripPreviewRow {
+                    row_number,
+                    plate_number,
+                    customer_code,
+                    valid: false,
+                    error: Some(message),
+                });
+            }
+        }
+    }
+
+    Ok(preview)
+}
+
+async fn preview_row(row: &[Data], columns: &Columns, master: &MasterData, now: Timestamp) -> Result<(), String> {
+    if let Some(col) = columns.order_code {
+        let code = cell_text(cell_at(row, Some(col)));
+        if !code.is_empty() {
+            let exists = Order::query()
+                .filter(Order::order_code.eq(&code))
+                .exists()
+                .await
+                .map_err(|error| error.to_string())?;
+            if exists {
+                return Err(format!("Đơn {code} đã tồn tại."));
+            }
+            return Err(format!(
+                "Không tìm thấy đơn {code}, để trống cột Mã đơn hàng để tự sinh mã."
+            ));
+        }
+    }
+
+    let parsed = parse_row(row, columns, master, now)?;
+    compute_trip_legs(&parsed)?;
+
+    Ok(())
+}
+
 /// Nhập các chuyến đã hoàn thành bổ sung từ file `.xlsx`: mỗi dòng hợp lệ tạo đơn hàng, chuyến
 /// `completed`, các mốc A/B/C/D và chặng `trip_legs` trong một giao dịch riêng.
 pub async fn import_completed_trips(xlsx: &[u8], actor: &User) -> laravel::Result<ImportReport> {
-    let rows = open_sheet_rows(xlsx, None)?;
-    let Some((header_row_idx, headers)) = find_header_row(&rows, HEADER_SEARCH_ROWS, &["bsx", "biển số xe", "biển số"])
-    else {
-        return Err(laravel::Error::msg("missing header row for completed trips import"));
-    };
-
-    let columns = Columns {
-        service: col_index(&headers, &["loại hình phục vụ"])
-            .ok_or_else(|| laravel::Error::msg("missing service type column"))?,
-        order_code: col_index(&headers, &["mã đơn hàng", "mã đơn"]),
-        date: col_index(&headers, &["ngày"]),
-        plate: col_index(&headers, &["bsx", "biển số xe", "biển số"])
-            .ok_or_else(|| laravel::Error::msg("missing vehicle plate column"))?,
-        journey: col_index(&headers, &["hành trình"]).ok_or_else(|| laravel::Error::msg("missing journey column"))?,
-        loading_at: col_index(&headers, &["thời gian đóng hàng"])
-            .ok_or_else(|| laravel::Error::msg("missing loading time column"))?,
-        departed_at: col_index(&headers, &["thời gian xe chạy"])
-            .ok_or_else(|| laravel::Error::msg("missing departure time column"))?,
-        arrived_at: col_index(&headers, &["thời gian vào kho"])
-            .ok_or_else(|| laravel::Error::msg("missing arrival time column"))?,
-        unloaded_at: col_index(&headers, &["thời gian hạ hàng"])
-            .ok_or_else(|| laravel::Error::msg("missing unloading time column"))?,
-        customer: col_index(&headers, &["khách hàng", "mã khách hàng"])
-            .ok_or_else(|| laravel::Error::msg("missing customer column"))?,
-        cargo: col_index(&headers, &["loại hàng"]),
-        tonnage: col_index(&headers, &["trọng tải tính cước"]),
-        area: col_index(&headers, &["khu vực"]).ok_or_else(|| laravel::Error::msg("missing area column"))?,
-        driver: col_index(&headers, &["lái xe", "mã lái xe", "mã nhân viên"]),
-        start_km: col_index(&headers, &["km đầu", "km bắt đầu"]),
-        end_km: col_index(&headers, &["km cuối", "km kết thúc"]),
-    };
-
+    let (rows, header_row_idx, columns) = read_completed_trip_sheet(xlsx)?;
     let master = load_master_data().await?;
     let now = laravel::now().timestamp();
     let mut report = ImportReport::default();
@@ -147,6 +204,42 @@ pub async fn import_completed_trips(xlsx: &[u8], actor: &User) -> laravel::Resul
     }
 
     Ok(report)
+}
+
+fn read_completed_trip_sheet(xlsx: &[u8]) -> laravel::Result<(Vec<Vec<Data>>, usize, Columns)> {
+    let rows = open_sheet_rows(xlsx, None)?;
+    let Some((header_row_idx, headers)) = find_header_row(&rows, HEADER_SEARCH_ROWS, &["bsx", "biển số xe", "biển số"])
+    else {
+        return Err(laravel::Error::msg("missing header row for completed trips import"));
+    };
+
+    let columns = Columns {
+        service: col_index(&headers, &["loại hình phục vụ"])
+            .ok_or_else(|| laravel::Error::msg("missing service type column"))?,
+        order_code: col_index(&headers, &["mã đơn hàng", "mã đơn"]),
+        date: col_index(&headers, &["ngày"]),
+        plate: col_index(&headers, &["bsx", "biển số xe", "biển số"])
+            .ok_or_else(|| laravel::Error::msg("missing vehicle plate column"))?,
+        journey: col_index(&headers, &["hành trình"]).ok_or_else(|| laravel::Error::msg("missing journey column"))?,
+        loading_at: col_index(&headers, &["thời gian đóng hàng"])
+            .ok_or_else(|| laravel::Error::msg("missing loading time column"))?,
+        departed_at: col_index(&headers, &["thời gian xe chạy"])
+            .ok_or_else(|| laravel::Error::msg("missing departure time column"))?,
+        arrived_at: col_index(&headers, &["thời gian vào kho"])
+            .ok_or_else(|| laravel::Error::msg("missing arrival time column"))?,
+        unloaded_at: col_index(&headers, &["thời gian hạ hàng"])
+            .ok_or_else(|| laravel::Error::msg("missing unloading time column"))?,
+        customer: col_index(&headers, &["khách hàng", "mã khách hàng"])
+            .ok_or_else(|| laravel::Error::msg("missing customer column"))?,
+        cargo: col_index(&headers, &["loại hàng"]),
+        tonnage: col_index(&headers, &["trọng tải tính cước"]),
+        area: col_index(&headers, &["khu vực"]).ok_or_else(|| laravel::Error::msg("missing area column"))?,
+        driver: col_index(&headers, &["lái xe", "mã lái xe", "mã nhân viên"]),
+        start_km: col_index(&headers, &["km đầu", "km bắt đầu"]),
+        end_km: col_index(&headers, &["km cuối", "km kết thúc"]),
+    };
+
+    Ok((rows, header_row_idx, columns))
 }
 
 async fn load_master_data() -> laravel::Result<MasterData> {

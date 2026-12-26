@@ -20,7 +20,7 @@
     ]
   },
   "resources/js/pages/Admin/DispatchBoard.tsx": {
-    "file": "DispatchBoard-BCP6e8pG.js",
+    "file": "DispatchBoard-B6T2E6Fb.js",
     "name": "DispatchBoard",
     "src": "resources/js/pages/Admin/DispatchBoard.tsx",
     "isDynamicEntry": true
@@ -59,7 +59,7 @@
     "isDynamicEntry": true
   },
   "resources/js/pages/Admin/TripStatistics.tsx": {
-    "file": "TripStatistics-BaB0P4an.js",
+    "file": "TripStatistics-I7aiyKMC.js",
     "name": "TripStatistics",
     "src": "resources/js/pages/Admin/TripStatistics.tsx",
     "isDynamicEntry": true
