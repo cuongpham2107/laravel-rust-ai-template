@@ -247,6 +247,12 @@ pub fn panel() -> Panel<User, Admin> {
             halogen::AssetModule::new(React, "/halogen-extensions/extensions.js").pages([
                 pages::dispatch_board::VehicleDispatchBoard::COMPONENT,
                 pages::TripStatisticsReport::COMPONENT,
+                "Admin/DriverDutyReport",
+                "Admin/DriverMonthlyKmReport",
+                "Admin/DriverTimesheetReport",
+                "Admin/GoogleMapTracking",
+                "Admin/VehicleKmCycleReport",
+                "Admin/VehicleKmReport",
             ]),
         );
     let panel = register_master_and_pricing(panel);

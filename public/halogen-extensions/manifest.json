@@ -1,4 +1,8 @@
 {
+  "_ReportFilters-C8_ZJd63.js": {
+    "file": "ReportFilters-C8_ZJd63.js",
+    "name": "ReportFilters"
+  },
   "resources/js/halogen-extensions.ts": {
     "file": "extensions.js",
     "name": "halogen-extensions",
@@ -6,7 +10,13 @@
     "isEntry": true,
     "dynamicImports": [
       "resources/js/pages/Admin/DispatchBoard.tsx",
-      "resources/js/pages/Admin/TripStatistics.tsx"
+      "resources/js/pages/Admin/TripStatistics.tsx",
+      "resources/js/pages/Admin/DriverDutyReport.tsx",
+      "resources/js/pages/Admin/DriverMonthlyKmReport.tsx",
+      "resources/js/pages/Admin/DriverTimesheetReport.tsx",
+      "resources/js/pages/Admin/GoogleMapTracking.tsx",
+      "resources/js/pages/Admin/VehicleKmCycleReport.tsx",
+      "resources/js/pages/Admin/VehicleKmReport.tsx"
     ]
   },
   "resources/js/pages/Admin/DispatchBoard.tsx": {
@@ -15,10 +25,61 @@
     "src": "resources/js/pages/Admin/DispatchBoard.tsx",
     "isDynamicEntry": true
   },
+  "resources/js/pages/Admin/DriverDutyReport.tsx": {
+    "file": "DriverDutyReport-DyzkiXPv.js",
+    "name": "DriverDutyReport",
+    "src": "resources/js/pages/Admin/DriverDutyReport.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "_ReportFilters-C8_ZJd63.js"
+    ]
+  },
+  "resources/js/pages/Admin/DriverMonthlyKmReport.tsx": {
+    "file": "DriverMonthlyKmReport-URy4AOZy.js",
+    "name": "DriverMonthlyKmReport",
+    "src": "resources/js/pages/Admin/DriverMonthlyKmReport.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "_ReportFilters-C8_ZJd63.js"
+    ]
+  },
+  "resources/js/pages/Admin/DriverTimesheetReport.tsx": {
+    "file": "DriverTimesheetReport-D-bHX1hv.js",
+    "name": "DriverTimesheetReport",
+    "src": "resources/js/pages/Admin/DriverTimesheetReport.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "_ReportFilters-C8_ZJd63.js"
+    ]
+  },
+  "resources/js/pages/Admin/GoogleMapTracking.tsx": {
+    "file": "GoogleMapTracking-BrILbk6T.js",
+    "name": "GoogleMapTracking",
+    "src": "resources/js/pages/Admin/GoogleMapTracking.tsx",
+    "isDynamicEntry": true
+  },
   "resources/js/pages/Admin/TripStatistics.tsx": {
     "file": "TripStatistics-BaB0P4an.js",
     "name": "TripStatistics",
     "src": "resources/js/pages/Admin/TripStatistics.tsx",
     "isDynamicEntry": true
+  },
+  "resources/js/pages/Admin/VehicleKmCycleReport.tsx": {
+    "file": "VehicleKmCycleReport-BC0H2JdK.js",
+    "name": "VehicleKmCycleReport",
+    "src": "resources/js/pages/Admin/VehicleKmCycleReport.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "_ReportFilters-C8_ZJd63.js"
+    ]
+  },
+  "resources/js/pages/Admin/VehicleKmReport.tsx": {
+    "file": "VehicleKmReport-CdXBAnNN.js",
+    "name": "VehicleKmReport",
+    "src": "resources/js/pages/Admin/VehicleKmReport.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "_ReportFilters-C8_ZJd63.js"
+    ]
   }
 }

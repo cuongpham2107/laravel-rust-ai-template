@@ -9,9 +9,13 @@ const E2E_DATABASE_URL = 'postgres://postgres:postgres@127.0.0.1/laravel_e2e';
 type App = WebApp;
 type Browser = WebFixtures['browser'];
 
-async function choose(screen: Screen, label: string, option: string) {
+async function choose(screen: Screen, label: string, option: string | RegExp) {
     await screen.getByRole('combobox', { name: label, visible: true }).first().click();
     await screen.getByRole('option', { name: option, visible: true }).first().click();
+}
+
+async function selectNative(screen: Screen, label: string, option: string) {
+    await screen.getByRole('combobox', { name: label, visible: true }).first().selectOption({ label: option });
 }
 
 async function login(app: App, browser: Browser, screen: Screen) {
@@ -122,17 +126,17 @@ test.describe('admin dispatch board and operations', () => {
 
         await app.open('/admin/vehicle-dispatch-board');
         await screen.getByRole('button', { name: 'Tạo đơn' }).tap();
-        await choose(screen, 'Khu vực', catalog.areaOption);
-        await choose(screen, 'Khách hàng', catalog.customerOption);
-        await choose(screen, 'Điểm lấy', catalog.locationOption);
+        await selectNative(screen, 'Khu vực', catalog.areaOption);
+        await selectNative(screen, 'Khách hàng', catalog.customerOption);
+        await selectNative(screen, 'Điểm lấy', catalog.locationOption);
         await screen.getByLabel('Tên hàng').fill(`Hàng điều phối ${suffix}`);
         await screen.getByRole('button', { name: 'Lưu đơn' }).tap();
         await screen.getByText('Đã tạo đơn hàng.').waitFor();
 
         const row = screen.getByRole('row', { name: new RegExp(catalog.customerName) });
         await screen.getByRole('button', { name: 'Gán xe' }).first().tap();
-        await choose(screen, 'Xe', firstVehicle);
-        await choose(screen, 'Lái xe', driverA);
+        await selectNative(screen, 'Xe', firstVehicle);
+        await selectNative(screen, 'Lái xe', driverA);
         await screen.getByRole('button', { name: 'Xác nhận gán' }).tap();
         await screen.getByText('Đã gán xe cho đơn.').waitFor();
 
@@ -145,8 +149,8 @@ test.describe('admin dispatch board and operations', () => {
         }
 
         await screen.getByRole('button', { name: 'Đổi xe' }).first().tap();
-        await choose(screen, 'Xe mới', secondVehicle);
-        await choose(screen, 'Lái xe mới', driverB);
+        await selectNative(screen, 'Xe mới', secondVehicle);
+        await selectNative(screen, 'Lái xe mới', driverB);
         await screen.getByRole('button', { name: 'Xác nhận đổi xe' }).tap();
         await screen.getByText('Đã đổi xe và giữ nguyên mã chuyến.').waitFor();
 
@@ -163,7 +167,8 @@ test.describe('admin dispatch board and operations', () => {
 
         await app.open('/admin/driver-shifts');
         await screen.getByRole('button', { name: 'Tạo ca hàng loạt' }).tap();
-        await choose(screen, 'Lái xe', driverName);
+        await choose(screen, 'Lái xe', new RegExp(`^${driverName} \\(#\\d+\\)$`));
+        await browser.keyboard.press('Escape');
         await choose(screen, 'Loại ca', 'Cả ca');
         await screen.getByRole('button', { name: 'Tạo ca hàng loạt' }).last().tap();
         await screen.getByText('Đã tạo 1 ca.').waitFor();

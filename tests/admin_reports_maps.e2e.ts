@@ -8,7 +8,7 @@ import { expect } from 'e2e';
 const E2E_DATABASE_URL = 'postgres://postgres:postgres@127.0.0.1/laravel_e2e';
 
 function query(sql: string): string {
-    return execFileSync('psql', [E2E_DATABASE_URL, '-v', 'ON_ERROR_STOP=1', '-At', '-c', sql], {
+    return execFileSync('psql', [E2E_DATABASE_URL, '-q', '-v', 'ON_ERROR_STOP=1', '-At', '-c', sql], {
         encoding: 'utf8',
     }).trim();
 }
