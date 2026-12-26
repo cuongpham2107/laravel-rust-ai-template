@@ -1,4 +1,5 @@
 pub mod auth;
+pub mod charge_edits;
 pub mod charges;
 pub mod maintenance;
 pub mod orders;

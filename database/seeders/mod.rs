@@ -1,3 +1,4 @@
+mod billing_e2e;
 mod roles;
 
 use laravel::db::seeder;
@@ -6,6 +7,7 @@ use laravel::model::create;
 use crate::actions::roles as role_actions;
 use crate::models::{Role, User};
 
+pub use billing_e2e::billing_e2e;
 pub use roles::roles;
 
 #[seeder(default, without_events)]

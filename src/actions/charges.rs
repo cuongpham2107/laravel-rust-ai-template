@@ -483,7 +483,7 @@ pub async fn set_waiting_mode(trip_charge_wait_id: u64, mode: WaitingMode) -> la
     map_settled_error(outcome)
 }
 
-async fn ensure_not_settled(trip_id: u64) -> laravel::Result<()> {
+pub(crate) async fn ensure_not_settled(trip_id: u64) -> laravel::Result<()> {
     let settled = TripSettlement::query()
         .filter(TripSettlement::trip_id.eq(trip_id) & TripSettlement::voided_at.is_null())
         .exists()
@@ -495,7 +495,7 @@ async fn ensure_not_settled(trip_id: u64) -> laravel::Result<()> {
     Ok(())
 }
 
-fn map_settled_error<T>(outcome: laravel::Result<T>) -> laravel::Result<T> {
+pub(crate) fn map_settled_error<T>(outcome: laravel::Result<T>) -> laravel::Result<T> {
     match outcome {
         Ok(value) => Ok(value),
         Err(error) if is_settled_violation(&error) => Err(ChargeError::AlreadySettled.into()),

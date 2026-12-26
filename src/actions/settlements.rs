@@ -1,10 +1,11 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use laravel::db::{self, DatabaseError};
 use laravel::errors::Status;
 use laravel::model::{create, update};
 use laravel::numeric::Decimal;
 use laravel::time::civil::Date;
+use serde::Serialize;
 
 use crate::models::{
     Customer, FeeType, Location, Order, RouteStop, SettlementItemKind, StopKind, Trip, TripCharge, TripChargeFee,
@@ -162,6 +163,31 @@ pub async fn settle(trip_id: u64, actor: &User) -> laravel::Result<TripSettlemen
         Ok(settlement)
     })
     .await
+}
+
+/// Kết quả chốt cước hàng loạt: danh sách chuyến chốt thành công và lỗi theo từng chuyến.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct BatchSettleResult {
+    pub settled_ids: Vec<u64>,
+    pub failures: Vec<(u64, String)>,
+}
+
+/// Chốt lần lượt nhiều chuyến trong giao dịch riêng, trả danh sách chuyến thành công và lý do lỗi từng chuyến.
+pub async fn settle_batch(trip_ids: &[u64], actor: &User) -> laravel::Result<BatchSettleResult> {
+    let mut result = BatchSettleResult::default();
+    let mut seen = HashSet::with_capacity(trip_ids.len());
+
+    for &trip_id in trip_ids {
+        if !seen.insert(trip_id) {
+            continue;
+        }
+        match settle(trip_id, actor).await {
+            Ok(_) => result.settled_ids.push(trip_id),
+            Err(error) => result.failures.push((trip_id, error.to_string())),
+        }
+    }
+
+    Ok(result)
 }
 
 /// Cập nhật ký hiệu, số và ngày hóa đơn cho bản chốt hiệu lực mà không đổi số tiền.

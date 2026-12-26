@@ -1,3 +1,4 @@
+pub mod pages;
 pub mod resources;
 
 use halogen::i18n::Label;
@@ -215,7 +216,7 @@ async fn reject_out_of_range_ids(request: Request, next: Next) -> laravel::Resul
 }
 
 pub fn panel() -> Panel<User, Admin> {
-    Panel::new(AdminPolicy::view_panel)
+    let panel = Panel::new(AdminPolicy::view_panel)
         .renderer::<React>()
         .locale("vi")
         .timezone("Asia/Ho_Chi_Minh")
@@ -398,5 +399,7 @@ pub fn panel() -> Panel<User, Admin> {
         .routes(|route| {
             route.get("/login", show_login);
             route.post("/login", login);
-        })
+        });
+
+    pages::register_billing_page(panel)
 }

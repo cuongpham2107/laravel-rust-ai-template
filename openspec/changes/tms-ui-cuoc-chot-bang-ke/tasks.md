@@ -4,8 +4,8 @@ Mỗi nhóm viết test trước, thấy test hỏng, rồi mới viết code. L
 
 ## 1. Thao tác sửa cước tay và chốt hàng loạt
 
-- [ ] 1.1 Viết `tests/charge_edits_and_batch_settle.rs` cho `charge_edits::save_manual_fee`, `delete_manual_fee`, `replace_notes` (ghi `manually_updated_at`, từ chối 409 khi đã chốt) và `settlements::settle_batch` (chốt được các chuyến hợp lệ và báo lỗi riêng chuyến thiếu `waiting_mode`). Kiểm tra: `cargo test --test charge_edits_and_batch_settle` hỏng
-- [ ] 1.2 Cài đặt `src/actions/charge_edits.rs` và `settlements::settle_batch` trong `src/actions/settlements.rs`. Kiểm tra: toàn bộ test ở 1.1 đạt
+- [x] 1.1 Viết `tests/charge_edits_and_batch_settle.rs` cho `charge_edits::save_manual_fee`, `delete_manual_fee`, `replace_notes` (ghi `manually_updated_at`, từ chối 409 khi đã chốt) và `settlements::settle_batch` (chốt được các chuyến hợp lệ và báo lỗi riêng chuyến thiếu `waiting_mode`). Kiểm tra: `cargo test --test charge_edits_and_batch_settle` hỏng
+- [x] 1.2 Cài đặt `src/actions/charge_edits.rs` và `settlements::settle_batch` trong `src/actions/settlements.rs`. Kiểm tra: toàn bộ test ở 1.1 đạt
 
 ## 2. Màn hình `TripStatisticsReport` (`billing-and-settlement-ui`)
 
