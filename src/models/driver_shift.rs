@@ -1,3 +1,4 @@
+use laravel::auth::policy;
 use laravel::model::{BelongsTo, Faker, HasMany, IntoCreate, create, factory, model};
 use laravel::numeric::Decimal;
 use laravel::prelude::*;
@@ -5,7 +6,7 @@ use laravel::time::Timestamp;
 use laravel::time::civil::Date;
 use serde::{Deserialize, Serialize};
 
-use crate::models::{Driver, ShiftVehicle, TripLeg};
+use crate::models::{Driver, ShiftVehicle, TripLeg, User};
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Enum)]
 #[serde(rename_all = "snake_case")]
@@ -38,6 +39,31 @@ pub struct DriverShift {
     pub vehicles: HasMany<ShiftVehicle>,
     #[has_many(foreign_key = "shift_id")]
     pub legs: HasMany<TripLeg>,
+}
+
+pub struct DriverShiftPolicy;
+
+#[policy]
+impl DriverShiftPolicy {
+    pub async fn view_any(user: &User) -> laravel::Result<bool> {
+        user.has_permission("ViewAny:DriverShift").await
+    }
+
+    pub async fn view(user: &User, _shift: &DriverShift) -> laravel::Result<bool> {
+        user.has_permission("View:DriverShift").await
+    }
+
+    pub async fn create(user: &User) -> laravel::Result<bool> {
+        user.has_permission("Create:DriverShift").await
+    }
+
+    pub async fn update(user: &User, _shift: &DriverShift) -> laravel::Result<bool> {
+        user.has_permission("Update:DriverShift").await
+    }
+
+    pub async fn delete(user: &User, _shift: &DriverShift) -> laravel::Result<bool> {
+        user.has_permission("Delete:DriverShift").await
+    }
 }
 
 #[factory(DriverShift)]

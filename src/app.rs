@@ -1,6 +1,9 @@
+use halogen::HalogenServiceProvider;
+use halogen_react::React;
 use laravel::foundation::ApplicationBuilder;
 use laravel::{Application, inertia, model};
 
+use crate::admin;
 use crate::http::middleware::{HandleInertiaRequests, example_middleware};
 use crate::models::User;
 use crate::routes;
@@ -11,6 +14,11 @@ pub fn configure() -> ApplicationBuilder {
     Application::configure()
         .with_migrations(migrations())
         .with_schema(laravel::db::schema!("database/schema"))
+        .with_providers(|providers| {
+            providers
+                .add(HalogenServiceProvider::<React>::new())
+                .add(admin::panel());
+        })
         .with_auth(|auth, _| {
             auth.session::<model::Users<User>>();
         })

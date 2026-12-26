@@ -1,3 +1,4 @@
+use laravel::auth::policy;
 use laravel::model::{BelongsTo, Faker, IntoCreate, create, factory, model};
 use laravel::numeric::Decimal;
 use laravel::prelude::*;
@@ -44,6 +45,31 @@ pub struct TripKmReport {
     pub vehicle: BelongsTo<Option<Vehicle>>,
     #[belongs_to(foreign_key = "resolved_by")]
     pub resolver: BelongsTo<Option<User>>,
+}
+
+pub struct TripKmReportPolicy;
+
+#[policy]
+impl TripKmReportPolicy {
+    pub async fn view_any(user: &User) -> laravel::Result<bool> {
+        user.has_permission("ViewAny:TripKmReport").await
+    }
+
+    pub async fn view(user: &User, _report: &TripKmReport) -> laravel::Result<bool> {
+        user.has_permission("View:TripKmReport").await
+    }
+
+    pub async fn create(user: &User) -> laravel::Result<bool> {
+        user.has_permission("Create:TripKmReport").await
+    }
+
+    pub async fn update(user: &User, _report: &TripKmReport) -> laravel::Result<bool> {
+        user.has_permission("Update:TripKmReport").await
+    }
+
+    pub async fn delete(user: &User, _report: &TripKmReport) -> laravel::Result<bool> {
+        user.has_permission("Delete:TripKmReport").await
+    }
 }
 
 #[factory(TripKmReport)]

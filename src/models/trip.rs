@@ -1,3 +1,4 @@
+use laravel::auth::policy;
 use laravel::db::Json;
 use laravel::model::{BelongsTo, Faker, HasMany, HasOne, IntoCreate, create, factory, model};
 use laravel::prelude::*;
@@ -113,6 +114,31 @@ pub struct Trip {
     pub charge: HasOne<Option<TripCharge>>,
     #[has_many]
     pub settlements: HasMany<TripSettlement>,
+}
+
+pub struct TripPolicy;
+
+#[policy]
+impl TripPolicy {
+    pub async fn view_any(user: &User) -> laravel::Result<bool> {
+        user.has_permission("ViewAny:Trip").await
+    }
+
+    pub async fn view(user: &User, _trip: &Trip) -> laravel::Result<bool> {
+        user.has_permission("View:Trip").await
+    }
+
+    pub async fn create(user: &User) -> laravel::Result<bool> {
+        user.has_permission("Create:Trip").await
+    }
+
+    pub async fn update(user: &User, _trip: &Trip) -> laravel::Result<bool> {
+        user.has_permission("Update:Trip").await
+    }
+
+    pub async fn delete(user: &User, _trip: &Trip) -> laravel::Result<bool> {
+        user.has_permission("Delete:Trip").await
+    }
 }
 
 #[factory(Trip)]

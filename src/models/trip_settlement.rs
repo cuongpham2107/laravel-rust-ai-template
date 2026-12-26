@@ -1,3 +1,4 @@
+use laravel::auth::policy;
 use laravel::model::{BelongsTo, Faker, HasMany, IntoCreate, create, factory, model};
 use laravel::numeric::Decimal;
 use laravel::time::Timestamp;
@@ -52,6 +53,35 @@ pub struct TripSettlement {
     pub voider: BelongsTo<Option<User>>,
     #[has_many]
     pub items: HasMany<TripSettlementItem>,
+}
+
+pub struct TripSettlementPolicy;
+
+#[policy]
+impl TripSettlementPolicy {
+    pub async fn view_any(user: &User) -> laravel::Result<bool> {
+        user.has_permission("ViewAny:TripSettlement").await
+    }
+
+    pub async fn view(user: &User, _settlement: &TripSettlement) -> laravel::Result<bool> {
+        user.has_permission("View:TripSettlement").await
+    }
+
+    pub async fn create(user: &User) -> laravel::Result<bool> {
+        user.has_permission("Create:TripSettlement").await
+    }
+
+    pub async fn update(user: &User, _settlement: &TripSettlement) -> laravel::Result<bool> {
+        user.has_permission("Update:TripSettlement").await
+    }
+
+    pub async fn delete(user: &User, _settlement: &TripSettlement) -> laravel::Result<bool> {
+        user.has_permission("Delete:TripSettlement").await
+    }
+
+    pub async fn settle(user: &User) -> laravel::Result<bool> {
+        Ok(user.has_permission("Settle:TripSettlement").await? || user.has_permission("Create:TripSettlement").await?)
+    }
 }
 
 #[factory(TripSettlement)]

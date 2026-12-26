@@ -1,3 +1,4 @@
+use laravel::auth::policy;
 use laravel::model::{BelongsTo, Faker, HasMany, IntoCreate, create, factory, model};
 use laravel::prelude::*;
 use laravel::time::Timestamp;
@@ -38,6 +39,31 @@ pub struct Driver {
     pub shifts: HasMany<DriverShift>,
     #[has_many]
     pub trips: HasMany<Trip>,
+}
+
+pub struct DriverPolicy;
+
+#[policy]
+impl DriverPolicy {
+    pub async fn view_any(user: &User) -> laravel::Result<bool> {
+        user.has_permission("ViewAny:Driver").await
+    }
+
+    pub async fn view(user: &User, _driver: &Driver) -> laravel::Result<bool> {
+        user.has_permission("View:Driver").await
+    }
+
+    pub async fn create(user: &User) -> laravel::Result<bool> {
+        user.has_permission("Create:Driver").await
+    }
+
+    pub async fn update(user: &User, _driver: &Driver) -> laravel::Result<bool> {
+        user.has_permission("Update:Driver").await
+    }
+
+    pub async fn delete(user: &User, _driver: &Driver) -> laravel::Result<bool> {
+        user.has_permission("Delete:Driver").await
+    }
 }
 
 #[factory(Driver)]

@@ -1,3 +1,4 @@
+use laravel::auth::policy;
 use laravel::db::Condition;
 use laravel::model::{BelongsTo, Faker, IntoCreate, create, factory, model};
 use laravel::numeric::Decimal;
@@ -74,6 +75,31 @@ pub struct VehicleMaintenanceJob {
 impl VehicleMaintenanceJob {
     pub fn is_not_deleted() -> Condition {
         Self::deleted_at.is_null()
+    }
+}
+
+pub struct VehicleMaintenanceJobPolicy;
+
+#[policy]
+impl VehicleMaintenanceJobPolicy {
+    pub async fn view_any(user: &User) -> laravel::Result<bool> {
+        user.has_permission("ViewAny:VehicleMaintenanceJob").await
+    }
+
+    pub async fn view(user: &User, _job: &VehicleMaintenanceJob) -> laravel::Result<bool> {
+        user.has_permission("View:VehicleMaintenanceJob").await
+    }
+
+    pub async fn create(user: &User) -> laravel::Result<bool> {
+        user.has_permission("Create:VehicleMaintenanceJob").await
+    }
+
+    pub async fn update(user: &User, _job: &VehicleMaintenanceJob) -> laravel::Result<bool> {
+        user.has_permission("Update:VehicleMaintenanceJob").await
+    }
+
+    pub async fn delete(user: &User, _job: &VehicleMaintenanceJob) -> laravel::Result<bool> {
+        user.has_permission("Delete:VehicleMaintenanceJob").await
     }
 }
 

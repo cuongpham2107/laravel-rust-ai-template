@@ -11,6 +11,8 @@ use crate::models::{
     CargoType, Driver, Location, Order, OrderType, RouteStop, StopKind, Trip, TripKind, TripStatus, User, Vehicle,
     VehicleAvailability, VehicleOwnership,
 };
+use crate::services::activity_log::{self, ActivityEntry};
+use crate::services::notifications::{self, NewNotification};
 
 /// Một điểm người dùng nhập; phải có ít nhất một trong hai (`location_id` hoặc `address`).
 pub struct NewStop {
@@ -253,7 +255,24 @@ pub async fn assign(order_id: u64, assignment: Assignment, dispatcher: &User) ->
         .await;
 
         match created {
-            Ok(trip) => Ok(trip),
+            Ok(trip) => {
+                Box::pin(activity_log::record(ActivityEntry {
+                    actor_id: Some(dispatcher.id),
+                    subject_type: "order".to_owned(),
+                    subject_id: order.id,
+                    event: "assigned".to_owned(),
+                    description: format!("Gán xe cho đơn {}", order.order_code),
+                    properties: serde_json::json!({
+                        "order_code": order.order_code,
+                        "trip_id": trip.id,
+                        "vehicle_id": vehicle.id,
+                        "driver_id": assignment.driver_id,
+                    }),
+                }))
+                .await?;
+
+                Ok(trip)
+            }
             Err(error) if is_order_trip_conflict(&error) => Err(DispatchError::AlreadyAssigned.into()),
             Err(error) => Err(error),
         }
@@ -278,6 +297,23 @@ pub async fn send(order_id: u64) -> laravel::Result<Trip> {
         })
         .await?;
 
+        if let Some(driver_id) = trip.driver_id {
+            let driver = Driver::find_or_fail(driver_id).await?;
+            Box::pin(notifications::notify(NewNotification {
+                user_id: driver.user_id,
+                kind: "trip_sent".to_owned(),
+                title: "Lệnh chuyến mới".to_owned(),
+                body: format!("Bạn được gửi lệnh đơn {}", order.order_code),
+                data: serde_json::json!({
+                    "order_id": order.id,
+                    "order_code": order.order_code,
+                    "trip_id": trip.id,
+                }),
+                dedupe_key: format!("trip_sent:{}:{}", trip.id, driver.user_id),
+            }))
+            .await?;
+        }
+
         Ok(trip)
     })
     .await
@@ -290,8 +326,47 @@ pub async fn recall(order_id: u64) -> laravel::Result<()> {
     db::transaction(async |_| {
         let order = Order::query().lock_for_update().find_or_fail(order_id).await?;
         let trip = lock_pending_trip(&order).await?.ok_or(DispatchError::NotAssigned)?;
+        let driver_user_id = match (trip.sent_at.is_some(), trip.driver_id) {
+            (true, Some(driver_id)) => Some(Driver::find_or_fail(driver_id).await?.user_id),
+            _ => None,
+        };
+        let trip_id = trip.id;
 
         trip.delete().await?;
+
+        Box::pin(activity_log::record(ActivityEntry {
+            actor_id: None,
+            subject_type: "order".to_owned(),
+            subject_id: order.id,
+            event: "recalled".to_owned(),
+            description: format!("Thu hồi điều phối đơn {}", order.order_code),
+            properties: serde_json::json!({
+                "order_code": order.order_code,
+                "deletion_context": {
+                    "action": "recall_trip",
+                    "parent_type": "order",
+                    "parent_id": order.id,
+                    "trip_id": trip_id,
+                },
+            }),
+        }))
+        .await?;
+
+        if let Some(user_id) = driver_user_id {
+            Box::pin(notifications::notify(NewNotification {
+                user_id,
+                kind: "trip_recalled".to_owned(),
+                title: "Thu hồi lệnh chuyến".to_owned(),
+                body: format!("Lệnh chuyến đơn {} đã được thu hồi", order.order_code),
+                data: serde_json::json!({
+                    "order_id": order.id,
+                    "order_code": order.order_code,
+                    "trip_id": trip_id,
+                }),
+                dedupe_key: format!("trip_recalled:{trip_id}:{user_id}"),
+            }))
+            .await?;
+        }
 
         Ok(())
     })
@@ -308,18 +383,55 @@ pub async fn cancel(order_id: u64, reason: Option<String>) -> laravel::Result<()
         let cancelled_at = laravel::now().timestamp();
 
         if let Some(trip) = lock_pending_trip(&order).await? {
+            let driver_user_id = match (trip.sent_at.is_some(), trip.driver_id) {
+                (true, Some(driver_id)) => Some(Driver::find_or_fail(driver_id).await?.user_id),
+                _ => None,
+            };
             let mut cancelled_trip =
                 Box::pin(trips::change_status(trip.id, TripStatus::Cancelled, cancelled_at)).await?;
-            if let Some(reason) = reason {
-                update!(cancelled_trip { cancel_reason: reason }).await?;
+            if let Some(reason_value) = reason.clone() {
+                update!(cancelled_trip {
+                    cancel_reason: reason_value,
+                })
+                .await?;
+            }
+            if let Some(user_id) = driver_user_id {
+                Box::pin(notifications::notify(NewNotification {
+                    user_id,
+                    kind: "trip_cancelled".to_owned(),
+                    title: "Hủy chuyến".to_owned(),
+                    body: format!("Chuyến của đơn {} đã bị hủy", order.order_code),
+                    data: serde_json::json!({
+                        "order_id": order.id,
+                        "order_code": order.order_code,
+                        "trip_id": cancelled_trip.id,
+                    }),
+                    dedupe_key: format!("trip_cancelled:{}:{user_id}", cancelled_trip.id),
+                }))
+                .await?;
             }
         } else {
             update!(order {
                 cancelled_at: cancelled_at,
-                cancel_reason: reason,
+                cancel_reason: reason.clone(),
             })
             .await?;
         }
+
+        Box::pin(activity_log::record(ActivityEntry {
+            actor_id: None,
+            subject_type: "order".to_owned(),
+            subject_id: order.id,
+            event: "cancelled".to_owned(),
+            description: format!("Hủy đơn {}", order.order_code),
+            properties: serde_json::json!({
+                "order_code": order.order_code,
+                "attributes": {
+                    "cancel_reason": reason,
+                },
+            }),
+        }))
+        .await?;
 
         Ok(())
     })

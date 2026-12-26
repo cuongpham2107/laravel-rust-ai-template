@@ -1,3 +1,4 @@
+use laravel::auth::policy;
 use laravel::db::{Condition, Json};
 use laravel::model::{BelongsTo, Faker, IntoCreate, create, factory, model};
 use laravel::numeric::Decimal;
@@ -65,6 +66,31 @@ pub struct Document {
 impl Document {
     pub fn is_not_deleted() -> Condition {
         Self::deleted_at.is_null()
+    }
+}
+
+pub struct DocumentPolicy;
+
+#[policy]
+impl DocumentPolicy {
+    pub async fn view_any(user: &User) -> laravel::Result<bool> {
+        user.has_permission("ViewAny:Document").await
+    }
+
+    pub async fn view(user: &User, _document: &Document) -> laravel::Result<bool> {
+        user.has_permission("View:Document").await
+    }
+
+    pub async fn create(user: &User) -> laravel::Result<bool> {
+        user.has_permission("Create:Document").await
+    }
+
+    pub async fn update(user: &User, _document: &Document) -> laravel::Result<bool> {
+        user.has_permission("Update:Document").await
+    }
+
+    pub async fn delete(user: &User, _document: &Document) -> laravel::Result<bool> {
+        user.has_permission("Delete:Document").await
     }
 }
 

@@ -1,10 +1,11 @@
+use laravel::auth::policy;
 use laravel::model::{BelongsTo, Faker, HasMany, IntoCreate, create, factory, model};
 use laravel::prelude::*;
 use laravel::time::Timestamp;
 use laravel::time::civil::Date;
 use serde::{Deserialize, Serialize};
 
-use crate::models::{Customer, Location, WaitingFeeTier, Zone};
+use crate::models::{Customer, Location, User, WaitingFeeTier, Zone};
 
 /// Phí chờ áp dụng khi lấy hàng, khi trả hàng, hay cả hai.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Enum)]
@@ -54,6 +55,31 @@ pub struct WaitingFeeRate {
     pub zone: BelongsTo<Option<Zone>>,
     #[has_many]
     pub tiers: HasMany<WaitingFeeTier>,
+}
+
+pub struct WaitingFeeRatePolicy;
+
+#[policy]
+impl WaitingFeeRatePolicy {
+    pub async fn view_any(user: &User) -> laravel::Result<bool> {
+        user.has_permission("ViewAny:WaitingFeeRate").await
+    }
+
+    pub async fn view(user: &User, _rate: &WaitingFeeRate) -> laravel::Result<bool> {
+        user.has_permission("View:WaitingFeeRate").await
+    }
+
+    pub async fn create(user: &User) -> laravel::Result<bool> {
+        user.has_permission("Create:WaitingFeeRate").await
+    }
+
+    pub async fn update(user: &User, _rate: &WaitingFeeRate) -> laravel::Result<bool> {
+        user.has_permission("Update:WaitingFeeRate").await
+    }
+
+    pub async fn delete(user: &User, _rate: &WaitingFeeRate) -> laravel::Result<bool> {
+        user.has_permission("Delete:WaitingFeeRate").await
+    }
 }
 
 #[factory(WaitingFeeRate)]
