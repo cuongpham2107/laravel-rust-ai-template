@@ -37,16 +37,28 @@ pub use fee_rates::{FeeRateInput, FeeRateResource};
 pub use fee_types::FeeTypeResource;
 pub use freight_rates::{FreightRateInput, FreightRateResource, ImportFreightRatesAction, ImportFreightRatesInput};
 pub use locations::LocationResource;
+pub use orders::export_excel_route as export_orders_excel_route;
 pub use orders::{
-    DeleteDraftOrder, ImportOrderPackagesAction, ImportOrderPackagesInput, OrderResource, ReplicateOrder,
+    AssignTransportAction, AssignTransportInput, BulkSendOrderAction, CancelOrderAction, CancelOrderInput,
+    CompletedOrdersWidget, CopyOrderTransportInfoAction, CreateBulkOrdersAction, CreateBulkOrdersInput,
+    CreateOrderHhhkAction, CreateOrderHhhkInput, CreateOrderHnAction, CreateOrderHnInput, CreateOrderInput,
+    CreateReturnTripAction, DeleteDraftOrder, ExportOrdersExcelAction, ExportOrdersInput, ImportOrderPackagesAction,
+    ImportOrderPackagesInput, OrderResource, PendingOrdersWidget, ReplicateOrder, SendOrderAction, TotalOrdersWidget,
+    TransportingOrdersWidget, UnsendOrderAction,
 };
 pub use overtime_registrations::{ConfirmOvertime, OvertimeRegistrationResource, RejectOvertime};
 pub use roles::RoleResource;
 pub use route_travel_times::{ImportRouteTravelTimesAction, ImportRouteTravelTimesInput, RouteTravelTimeResource};
 pub use staff_accounts::StaffAccountResource;
+pub use trips::export_excel_route as export_trips_excel_route;
 pub use trips::{
-    CancelRunningTrip, CancelRunningTripInput, CreateTrackingLink, EditTripCheckpoint, EditTripCheckpointInput,
-    HandoverTrip, HandoverTripInput, ResolveKmReportActionInput, ResolveTripKmReport, TripResource,
+    CancelRunningTrip, CancelRunningTripInput, CancelTrip, CopyTrackingLink, CopyTransportInfoAction,
+    CreateBdscTripAction, CreateBdscTripInput, CreateEmptyRunAction, CreateEmptyRunInput, CreateTrackingLink,
+    DownloadTripPhotos, DriverSwapAction, DriverSwapInput, EditTripAction, EditTripCheckpoint, EditTripCheckpointInput,
+    EditTripInput, ExportTripsExcelAction, ExportTripsInput, HandoverTrip, HandoverTripInput, ReassignDriverAction,
+    ReassignDriverActionInput, ReassignTransportAction, ReassignTransportActionInput, RejectKmReportActionInput,
+    RejectTripKmReport, ResolveKmReportActionInput, ResolveTripKmReport, TripResource, TripStatsOverviewWidget,
+    ViewTripPhotos, ViewTripTimelineAction,
 };
 pub use vehicle_maintenance_jobs::{
     CompleteMaintenanceJobAction, CompleteMaintenanceJobInput, CreateMaintenanceJobInput, CreateMaintenanceJobWithTrip,

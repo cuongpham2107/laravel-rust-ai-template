@@ -15,6 +15,7 @@
       "resources/js/pages/Admin/DriverMonthlyKmReport.tsx",
       "resources/js/pages/Admin/DriverTimesheetReport.tsx",
       "resources/js/pages/Admin/GoogleMapTracking.tsx",
+      "resources/js/pages/Admin/TripTimeline.tsx",
       "resources/js/pages/Admin/VehicleKmCycleReport.tsx",
       "resources/js/pages/Admin/VehicleKmReport.tsx"
     ]
@@ -53,7 +54,7 @@
     ]
   },
   "resources/js/pages/Admin/GoogleMapTracking.tsx": {
-    "file": "GoogleMapTracking-BrILbk6T.js",
+    "file": "GoogleMapTracking-CktXnyr_.js",
     "name": "GoogleMapTracking",
     "src": "resources/js/pages/Admin/GoogleMapTracking.tsx",
     "isDynamicEntry": true
@@ -62,6 +63,12 @@
     "file": "TripStatistics-BaB0P4an.js",
     "name": "TripStatistics",
     "src": "resources/js/pages/Admin/TripStatistics.tsx",
+    "isDynamicEntry": true
+  },
+  "resources/js/pages/Admin/TripTimeline.tsx": {
+    "file": "TripTimeline-CeOBtb_W.js",
+    "name": "TripTimeline",
+    "src": "resources/js/pages/Admin/TripTimeline.tsx",
     "isDynamicEntry": true
   },
   "resources/js/pages/Admin/VehicleKmCycleReport.tsx": {

@@ -251,10 +251,16 @@ pub fn panel() -> Panel<User, Admin> {
                 "Admin/DriverMonthlyKmReport",
                 "Admin/DriverTimesheetReport",
                 "Admin/GoogleMapTracking",
+                "Admin/TripTimeline",
                 "Admin/VehicleKmCycleReport",
                 "Admin/VehicleKmReport",
             ]),
-        );
+        )
+        .authenticated_routes(|route| {
+            route.get("/orders/export", resources::export_orders_excel_route);
+            route.get("/trips/export", resources::export_trips_excel_route);
+            route.get("/trips/{trip}/timeline", pages::trip_timeline::show);
+        });
     let panel = register_master_and_pricing(panel);
     let panel = panel
         .navigation_item(

@@ -1,25 +1,46 @@
 use std::collections::HashMap;
 
-use laravel::auth::{Ability, Access};
-use laravel::db::Builder;
-use laravel::http::Download;
+use laravel::auth::{Ability, Access, Authenticated};
+use laravel::db::{self, Builder};
+use laravel::http::{Download, Query};
 use laravel::model::ModelNotFound;
 use laravel::numeric::Decimal;
-use laravel::time::Timestamp;
+use laravel::prelude::*;
+use laravel::time::civil::Date;
+use laravel::time::{Timestamp, ToSpan};
 use serde::{Deserialize, Serialize};
 
-use halogen::action::{ActionDefinition, ActionResult, Actions, EditAction, InputField};
+use halogen::action::{ActionDefinition, ActionResult, Actions, EditAction, FooterAction, InputField, ResourceAction};
 use halogen::entries::{Infolist, TextEntry};
-use halogen::form::{DateTimePicker, Form, TextInput, Textarea};
-use halogen::table::{Table, TextColumn};
-use halogen::{Color, Icon, Notification, Status, Width};
+use halogen::form::{DatePicker, DateTimePicker, Form, Hidden, Select, Tab, Tabs, TextInput, Textarea, Toggle};
+use halogen::table::{
+    DateFilter, QueryFilter, SelectFilter, SortDirection, Tab as TableTab, Table, TableQuery, TextColumn,
+};
+use halogen::widgets::{Context, Stat, StatsOverviewWidget, Widget, Widgets};
+use halogen::{Badge, Color, Icon, Notification, Status, Width};
 
 use crate::actions::checkpoint_edits::{CheckpointEdit, CheckpointEdits, apply_checkpoint_edits};
 use crate::actions::km_reports::{ResolveKmReport, reject as reject_km_report, resolve as resolve_km_report};
-use crate::actions::trips;
+use crate::actions::orders::NewStop;
+use crate::actions::special_trips::{self, NewSpecialTrip, SpecialTripKind};
+use crate::actions::trips::{self, DriverSwapInput as ActionDriverSwapInput, ReassignDriverInput};
 use crate::actions::{checkpoints, handovers};
 use crate::admin::AdminNavGroup;
-use crate::models::{KmReportStatus, Trip, TripKmReport, TripPolicy, TripStatus, User};
+use crate::models::{
+    CheckpointType, Driver, KmReportStatus, MaintenanceType, Order, RouteStop, Trip, TripCheckpoint, TripKind,
+    TripKmReport, TripPolicy, TripStatus, User, Vehicle, VehicleOwner,
+};
+use crate::services::exports::export_trips_xlsx;
+
+use super::orders::{
+    encode_query_value, filter_list, filter_single, label_area_values, label_driver, label_driver_values,
+    label_location, label_vehicle, label_vehicle_values, parse_date_range, search_areas, search_drivers,
+    search_locations, search_vehicles, vn_day_start,
+};
+
+fn default_bdsc_mode() -> String {
+    "send".to_owned()
+}
 
 fn trip_status_label(status: TripStatus) -> &'static str {
     match status {
@@ -31,6 +52,186 @@ fn trip_status_label(status: TripStatus) -> &'static str {
         TripStatus::Completed => "Hoàn thành",
         TripStatus::Cancelled => "Đã hủy",
     }
+}
+
+fn trip_kind_label(kind: TripKind) -> &'static str {
+    match kind {
+        TripKind::Cargo => "Chở hàng",
+        TripKind::Empty => "Chạy rỗng",
+        TripKind::Maintenance => "BDSC",
+    }
+}
+
+fn checkpoint_label(kind: CheckpointType) -> &'static str {
+    match kind {
+        CheckpointType::Started => "Bắt đầu",
+        CheckpointType::ArrivedPickup => "Đến lấy",
+        CheckpointType::LeftPickup => "Rời lấy",
+        CheckpointType::ArrivedDelivery => "Đến giao",
+        CheckpointType::Completed => "Hoàn tất",
+        CheckpointType::DriverSwap => "Đảo lái",
+        CheckpointType::End => "Kết thúc",
+        CheckpointType::Cancelled => "Hủy",
+    }
+}
+
+fn parse_trip_kind(raw: &str) -> Option<TripKind> {
+    match raw {
+        "cargo" => Some(TripKind::Cargo),
+        "empty" => Some(TripKind::Empty),
+        "maintenance" => Some(TripKind::Maintenance),
+        _ => None,
+    }
+}
+
+fn parse_export_status(raw: &str) -> Option<Vec<TripStatus>> {
+    match raw {
+        "pending" => Some(vec![TripStatus::Pending]),
+        "running" | "active" => Some(vec![TripStatus::Started, TripStatus::Delivering, TripStatus::Handover]),
+        "started" => Some(vec![TripStatus::Started]),
+        "delivering" => Some(vec![TripStatus::Delivering]),
+        "delivered" => Some(vec![TripStatus::Delivered]),
+        "handover" => Some(vec![TripStatus::Handover]),
+        "completed" => Some(vec![TripStatus::Completed, TripStatus::Delivered]),
+        "cancelled" => Some(vec![TripStatus::Cancelled]),
+        _ => None,
+    }
+}
+
+async fn search_owners(search: String) -> laravel::Result<Vec<(u64, String)>> {
+    let keyword = search.trim().to_lowercase();
+    let owners = VehicleOwner::query().order_by(VehicleOwner::id.asc()).get().await?;
+    Ok(owners
+        .into_iter()
+        .map(|owner| (owner.id, owner.name))
+        .filter(|(_, label)| keyword.is_empty() || label.to_lowercase().contains(&keyword))
+        .take(50)
+        .collect())
+}
+
+async fn label_owner(id: u64) -> laravel::Result<Option<String>> {
+    Ok(VehicleOwner::find(id).await?.map(|owner| owner.name))
+}
+
+async fn label_owner_values(values: Vec<String>) -> laravel::Result<Vec<(u64, String)>> {
+    let ids = values
+        .iter()
+        .filter_map(|value| value.parse::<u64>().ok())
+        .collect::<Vec<_>>();
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let owners = VehicleOwner::query().filter(VehicleOwner::id.is_in(ids)).get().await?;
+    Ok(owners.into_iter().map(|owner| (owner.id, owner.name)).collect())
+}
+
+async fn search_orders(search: String) -> laravel::Result<Vec<(u64, String)>> {
+    let keyword = search.trim().to_lowercase();
+    let orders = Order::query().order_by(Order::id.desc()).get().await?;
+    Ok(orders
+        .into_iter()
+        .map(|order| (order.id, order.order_code))
+        .filter(|(_, label)| keyword.is_empty() || label.to_lowercase().contains(&keyword))
+        .take(50)
+        .collect())
+}
+
+async fn label_order(id: u64) -> laravel::Result<Option<String>> {
+    Ok(Order::find(id).await?.map(|order| order.order_code))
+}
+
+fn trip_driver_name(trip: &Trip) -> String {
+    trip.driver
+        .as_ref()
+        .map(|driver| driver.user.name.clone())
+        .or_else(|| trip.external_driver_name.clone())
+        .unwrap_or_else(|| "—".to_owned())
+}
+
+fn trip_legs_text(trip: &Trip) -> String {
+    let mut legs = trip.legs.iter().collect::<Vec<_>>();
+    legs.sort_by_key(|leg| (leg.sequence, leg.id));
+    legs.iter()
+        .map(|leg| {
+            format!(
+                "#{} {} → {} km (có hàng {}, rỗng {})",
+                leg.sequence,
+                leg.start_km
+                    .as_ref()
+                    .map_or_else(|| "-".to_owned(), ToString::to_string),
+                leg.end_km.as_ref().map_or_else(|| "-".to_owned(), ToString::to_string),
+                leg.loaded_km,
+                leg.empty_km
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn trip_checkpoints_text(trip: &Trip) -> String {
+    let mut checkpoints = trip.checkpoints.iter().collect::<Vec<_>>();
+    checkpoints.sort_by_key(|checkpoint| (checkpoint.occurred_at, checkpoint.id));
+    checkpoints
+        .iter()
+        .map(|checkpoint| {
+            format!(
+                "{} lúc {} km {} (geofence xe: {}, điểm: {})",
+                checkpoint_label(checkpoint.checkpoint_type),
+                checkpoint.occurred_at,
+                checkpoint
+                    .km_reading
+                    .as_ref()
+                    .map_or_else(|| "-".to_owned(), ToString::to_string),
+                checkpoint
+                    .vehicle_geo_status
+                    .map_or_else(|| "—".to_owned(), |status| format!("{status:?}")),
+                checkpoint
+                    .location_geo_status
+                    .map_or_else(|| "—".to_owned(), |status| format!("{status:?}")),
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn trip_photos_text(trip: &Trip) -> String {
+    let mut lines = Vec::new();
+    let mut checkpoints = trip.checkpoints.iter().collect::<Vec<_>>();
+    checkpoints.sort_by_key(|checkpoint| (checkpoint.occurred_at, checkpoint.id));
+    for checkpoint in checkpoints {
+        for photo in &checkpoint.photos {
+            lines.push(format!(
+                "{} {} - {}",
+                checkpoint_label(checkpoint.checkpoint_type),
+                checkpoint.occurred_at,
+                photo.photo_path
+            ));
+        }
+    }
+    if lines.is_empty() {
+        "Chưa có ảnh chuyến đi".to_owned()
+    } else {
+        lines.join("\n")
+    }
+}
+
+fn trip_order_text(trip: &Trip) -> String {
+    let Some(order) = trip.order.as_ref() else {
+        return "Chuyến không gắn đơn hàng".to_owned();
+    };
+    format!(
+        "{} - {} - {} - {} kiện - {}",
+        order.order_code,
+        order.customer.name,
+        order.status().label_vi(),
+        order
+            .total_packages
+            .map_or_else(|| "—".to_owned(), |value| value.to_string()),
+        order
+            .total_weight
+            .as_ref()
+            .map_or_else(|| "—".to_owned(), ToString::to_string),
+    )
 }
 
 #[derive(halogen::Input, Serialize, Deserialize)]
@@ -66,13 +267,11 @@ impl halogen::Action<TripResource> for HandoverTrip {
             .visible_with(|trip| matches!(trip.status, TripStatus::Started | TripStatus::Delivering))
             .schema((
                 TextInput::new(HandoverTripInput::KM).label("Km bàn giao").required(),
-                halogen::form::Select::new(HandoverTripInput::REASON)
-                    .label("Lý do")
-                    .options([
-                        ("shift_handover", "Bàn giao ca"),
-                        ("cargo_not_unloaded", "Chưa dỡ hàng"),
-                        ("other", "Khác"),
-                    ]),
+                Select::new(HandoverTripInput::REASON).label("Lý do").options([
+                    ("shift_handover", "Bàn giao ca"),
+                    ("cargo_not_unloaded", "Chưa dỡ hàng"),
+                    ("other", "Khác"),
+                ]),
                 Textarea::new(HandoverTripInput::NOTE).label("Ghi chú"),
                 TextInput::new(HandoverTripInput::RECEIVER_ID)
                     .label("Mã lái xe nhận")
@@ -259,6 +458,8 @@ impl CancelRunningTripInput {
 #[derive(halogen::Action)]
 pub struct CancelRunningTrip;
 
+pub type CancelTrip = CancelRunningTrip;
+
 impl halogen::Action<TripResource> for CancelRunningTrip {
     type Input = CancelRunningTripInput;
 
@@ -266,10 +467,12 @@ impl halogen::Action<TripResource> for CancelRunningTrip {
         definition: ActionDefinition<Trip, CancelRunningTripInput>,
     ) -> ActionDefinition<Trip, CancelRunningTripInput> {
         definition
-            .label("Hủy chuyến đang chạy")
+            .label("Huỷ chuyến")
             .icon(Icon::X)
             .color(Color::Danger)
             .requires_confirmation()
+            .modal_heading("Huỷ chuyến")
+            .modal_description("Nhập số km và lý do huỷ chuyến")
             .visible_with(|trip| {
                 matches!(
                     trip.status,
@@ -466,12 +669,14 @@ impl halogen::Action<TripResource> for RejectTripKmReport {
 #[derive(halogen::Action)]
 pub struct CreateTrackingLink;
 
+pub type CopyTrackingLink = CreateTrackingLink;
+
 impl halogen::Action<TripResource> for CreateTrackingLink {
     type Input = ();
 
     fn definition(definition: ActionDefinition<Trip, ()>) -> ActionDefinition<Trip, ()> {
         definition
-            .label("Tạo link theo dõi")
+            .label("Copy link theo dõi")
             .icon(Icon::Link)
             .color(Color::Gray)
     }
@@ -501,6 +706,7 @@ impl halogen::Action<TripResource> for ViewTripPhotos {
             .icon(Icon::Camera)
             .modal_width(Width::TwoExtraLarge)
             .modal_submit_action_label("Đóng")
+            .extra_footer_action::<DownloadTripPhotos>()
             .content(
                 Infolist::new().components((TextEntry::loaded(
                     "photos",
@@ -508,13 +714,31 @@ impl halogen::Action<TripResource> for ViewTripPhotos {
                     |trip_ids: Vec<u64>| async move {
                         let mut values = HashMap::new();
                         for trip_id in trip_ids {
-                            let photos = trips::trip_photos(trip_id).await?;
-                            let lines = photos
-                                .iter()
-                                .map(|photo| photo.photo_path.clone())
-                                .collect::<Vec<_>>()
-                                .join("\n");
-                            values.insert(trip_id, lines);
+                            let checkpoints = TripCheckpoint::query()
+                                .filter(TripCheckpoint::trip_id.eq(trip_id))
+                                .with(TripCheckpoint::photos)
+                                .order_by(TripCheckpoint::occurred_at.asc())
+                                .get()
+                                .await?;
+                            let mut lines = Vec::new();
+                            for checkpoint in checkpoints {
+                                for photo in &checkpoint.photos {
+                                    lines.push(format!(
+                                        "{} · {} · {} km · {}",
+                                        checkpoint_label(checkpoint.checkpoint_type),
+                                        checkpoint.occurred_at,
+                                        checkpoint
+                                            .km_reading
+                                            .as_ref()
+                                            .map_or_else(|| "—".to_owned(), ToString::to_string),
+                                        photo.photo_path
+                                    ));
+                                }
+                            }
+                            if lines.is_empty() {
+                                lines.push("Chưa có ảnh chuyến đi".to_owned());
+                            }
+                            values.insert(trip_id, lines.join("\n"));
                         }
                         Ok(values)
                     },
@@ -559,6 +783,946 @@ impl halogen::Action<TripResource> for DownloadTripPhotos {
     }
 }
 
+impl FooterAction<()> for DownloadTripPhotos {
+    type Resource = TripResource;
+
+    fn fill(_record: &Trip, _user: &User, _parent: ()) {}
+}
+
+#[derive(halogen::Action)]
+pub struct CopyTransportInfoAction;
+
+impl halogen::Action<TripResource> for CopyTransportInfoAction {
+    type Input = ();
+
+    fn definition(definition: ActionDefinition<Trip, ()>) -> ActionDefinition<Trip, ()> {
+        definition
+            .label("Copy thông tin xe+lái")
+            .icon(Icon::Copy)
+            .color(Color::Gray)
+    }
+
+    async fn authorize(user: &User, trip: &Trip) -> laravel::Result<Access> {
+        Ability::check(TripPolicy::view, Some(user), trip).await
+    }
+
+    async fn handle(trip: &mut Trip, _user: &User, _input: ()) -> laravel::Result<ActionResult> {
+        let info = trips::format_transport_info(trip.id).await?;
+        Ok(
+            ActionResult::success(Notification::new("Đã copy thông tin").body(info.clone()))
+                .data(serde_json::json!({ "text": info })),
+        )
+    }
+}
+
+#[derive(halogen::Input, Serialize, Deserialize)]
+pub struct CreateEmptyRunInput {
+    pub vehicle_id: u64,
+    #[serde(default)]
+    pub driver_id: Option<u64>,
+    #[serde(default)]
+    pub start_location_id: Option<u64>,
+    #[serde(default)]
+    pub end_location_id: Option<u64>,
+    #[serde(default)]
+    pub note: Option<String>,
+}
+
+impl CreateEmptyRunInput {
+    const VEHICLE_ID: InputField<Self, u64> = InputField::new("vehicle_id");
+    const DRIVER_ID: InputField<Self, Option<u64>> = InputField::new("driver_id");
+    const START_LOCATION_ID: InputField<Self, Option<u64>> = InputField::new("start_location_id");
+    const END_LOCATION_ID: InputField<Self, Option<u64>> = InputField::new("end_location_id");
+    const NOTE: InputField<Self, Option<String>> = InputField::new("note");
+}
+
+#[derive(halogen::Action)]
+pub struct CreateEmptyRunAction;
+
+impl ResourceAction<TripResource> for CreateEmptyRunAction {
+    type Input = CreateEmptyRunInput;
+
+    fn definition(definition: ActionDefinition<(), CreateEmptyRunInput>) -> ActionDefinition<(), CreateEmptyRunInput> {
+        definition
+            .label("Tạo chuyến không hàng")
+            .icon(Icon::Truck)
+            .color(Color::Primary)
+            .modal_heading("Tạo chuyến không hàng")
+            .modal_description("Tạo chuyến chạy rỗng không gắn đơn hàng")
+            .modal_submit_action_label("Tạo")
+            .schema((
+                Select::new(CreateEmptyRunInput::VEHICLE_ID)
+                    .label("Phương tiện")
+                    .search_results_with(search_vehicles)
+                    .option_label_with(label_vehicle)
+                    .required(),
+                Select::new(CreateEmptyRunInput::DRIVER_ID)
+                    .label("Lái xe")
+                    .search_results_with(search_drivers)
+                    .option_label_with(label_driver),
+                Select::new(CreateEmptyRunInput::START_LOCATION_ID)
+                    .label("Điểm đi")
+                    .search_results_with(search_locations)
+                    .option_label_with(label_location),
+                Select::new(CreateEmptyRunInput::END_LOCATION_ID)
+                    .label("Điểm đến")
+                    .search_results_with(search_locations)
+                    .option_label_with(label_location),
+                Textarea::new(CreateEmptyRunInput::NOTE).label("Ghi chú"),
+            ))
+    }
+
+    async fn authorize(user: &User) -> laravel::Result<Access> {
+        Ability::check(TripPolicy::create, Some(user), ()).await
+    }
+
+    async fn handle(user: &User, input: CreateEmptyRunInput) -> laravel::Result<ActionResult> {
+        let trip = special_trips::create_special_trip(
+            NewSpecialTrip {
+                kind: SpecialTripKind::Empty,
+                vehicle_id: input.vehicle_id,
+                driver_id: input.driver_id,
+                note: input.note,
+                start: input.start_location_id.map(|location_id| NewStop {
+                    location_id: Some(location_id),
+                    address: None,
+                }),
+                end: input.end_location_id.map(|location_id| NewStop {
+                    location_id: Some(location_id),
+                    address: None,
+                }),
+            },
+            user,
+        )
+        .await?;
+        Ok(ActionResult::success(format!(
+            "Đã tạo chuyến không hàng {}.",
+            trip.trip_code
+        )))
+    }
+}
+
+#[derive(halogen::Input, Serialize, Deserialize)]
+pub struct CreateBdscTripInput {
+    pub vehicle_id: u64,
+    #[serde(default)]
+    pub driver_id: Option<u64>,
+    #[serde(default)]
+    pub destination_location_id: Option<u64>,
+    #[serde(default)]
+    pub planned_at: Option<Timestamp>,
+    #[serde(default)]
+    pub note: Option<String>,
+    #[serde(default)]
+    pub maintenance_types: Vec<String>,
+    #[serde(default = "default_bdsc_mode")]
+    pub mode: String,
+}
+
+impl CreateBdscTripInput {
+    const VEHICLE_ID: InputField<Self, u64> = InputField::new("vehicle_id");
+    const DRIVER_ID: InputField<Self, Option<u64>> = InputField::new("driver_id");
+    const DESTINATION_LOCATION_ID: InputField<Self, Option<u64>> = InputField::new("destination_location_id");
+    const PLANNED_AT: InputField<Self, Option<Timestamp>> = InputField::new("planned_at");
+    const NOTE: InputField<Self, Option<String>> = InputField::new("note");
+    const MAINTENANCE_TYPES: InputField<Self, Vec<String>> = InputField::new("maintenance_types");
+    const MODE: InputField<Self, String> = InputField::new("mode");
+}
+
+#[derive(halogen::Action)]
+pub struct CreateBdscTripAction;
+
+impl ResourceAction<TripResource> for CreateBdscTripAction {
+    type Input = CreateBdscTripInput;
+
+    fn definition(definition: ActionDefinition<(), CreateBdscTripInput>) -> ActionDefinition<(), CreateBdscTripInput> {
+        definition
+            .label("Tạo chuyến đi sửa chữa")
+            .icon(Icon::Wrench)
+            .color(Color::Warning)
+            .modal_width(Width::TwoExtraLarge)
+            .modal_heading("Tạo chuyến đi sửa chữa")
+            .modal_description("Tạo chuyến bảo dưỡng, sửa chữa hoặc đăng kiểm")
+            .modal_submit_action_label("Tạo chuyến BDSC")
+            .schema((Tabs::new()
+                .tab(
+                    Tab::new("Thông tin BDSC").schema((
+                        Select::new(CreateBdscTripInput::MAINTENANCE_TYPES)
+                            .label("Loại hình BDSC")
+                            .multiple()
+                            .options([
+                                ("maintenance", "Bảo dưỡng"),
+                                ("repair", "Sửa chữa"),
+                                ("inspection", "Đăng kiểm"),
+                            ]),
+                        Select::new(CreateBdscTripInput::DESTINATION_LOCATION_ID)
+                            .label("Xưởng đích")
+                            .search_results_with(search_locations)
+                            .option_label_with(label_location),
+                        DateTimePicker::new(CreateBdscTripInput::PLANNED_AT).label("Thời gian dự kiến"),
+                        Textarea::new(CreateBdscTripInput::NOTE).label("Ghi chú"),
+                    )),
+                )
+                .tab(
+                    Tab::new("Phân xe và lái xe").schema((
+                        Select::new(CreateBdscTripInput::VEHICLE_ID)
+                            .label("Phương tiện")
+                            .search_results_with(search_vehicles)
+                            .option_label_with(label_vehicle)
+                            .required(),
+                        Select::new(CreateBdscTripInput::DRIVER_ID)
+                            .label("Lái xe")
+                            .search_results_with(search_drivers)
+                            .option_label_with(label_driver),
+                        Select::new(CreateBdscTripInput::MODE)
+                            .label("Chế độ")
+                            .options([("send", "Gán và gửi lệnh"), ("plan", "Lưu kế hoạch")])
+                            .default("send")
+                            .required(),
+                    )),
+                ),))
+    }
+
+    async fn authorize(user: &User) -> laravel::Result<Access> {
+        Ability::check(TripPolicy::create, Some(user), ()).await
+    }
+
+    async fn handle(user: &User, input: CreateBdscTripInput) -> laravel::Result<ActionResult> {
+        let trip = special_trips::create_special_trip(
+            NewSpecialTrip {
+                kind: SpecialTripKind::Maintenance,
+                vehicle_id: input.vehicle_id,
+                driver_id: input.driver_id,
+                note: input.note,
+                start: None,
+                end: input.destination_location_id.map(|location_id| NewStop {
+                    location_id: Some(location_id),
+                    address: None,
+                }),
+            },
+            user,
+        )
+        .await?;
+
+        let maintenance_types = input
+            .maintenance_types
+            .iter()
+            .filter_map(|value| match value.as_str() {
+                "maintenance" => Some(MaintenanceType::Maintenance),
+                "repair" => Some(MaintenanceType::Repair),
+                "inspection" => Some(MaintenanceType::Inspection),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        let send_now = input.mode == "send";
+
+        let trip_id = trip.id;
+        let mut trip = trip;
+        let mut save = trip.update();
+        let mut changed = false;
+        if let Some(planned_at) = input.planned_at {
+            save = save.planned_at(planned_at);
+            changed = true;
+        }
+        if !maintenance_types.is_empty() {
+            save = save.maintenance_types(Some(laravel::db::Json(maintenance_types)));
+            changed = true;
+        }
+        if send_now {
+            save = save.sent_at(laravel::now().timestamp());
+            changed = true;
+        }
+        if changed {
+            save.await?;
+        }
+        let trip = Trip::query().find_or_fail(trip_id).await?;
+
+        let message = if send_now {
+            format!("Đã tạo và gửi lệnh chuyến BDSC {}.", trip.trip_code)
+        } else {
+            format!("Đã lưu kế hoạch chuyến BDSC {}.", trip.trip_code)
+        };
+        Ok(ActionResult::success(message))
+    }
+}
+
+#[derive(halogen::Input, Serialize, Deserialize)]
+pub struct EditTripInput {
+    #[serde(default)]
+    pub vehicle_id: Option<u64>,
+    #[serde(default)]
+    pub driver_id: Option<u64>,
+    #[serde(default)]
+    pub external_driver_name: Option<String>,
+    #[serde(default)]
+    pub planned_at: Option<Timestamp>,
+    #[serde(default)]
+    pub note: Option<String>,
+    #[serde(default)]
+    pub checkpoint_id: Option<u64>,
+    #[serde(default)]
+    pub km_reading: Option<Decimal>,
+    #[serde(default)]
+    pub adjusted_at: Option<Timestamp>,
+    #[serde(default)]
+    pub delete_checkpoint_id: Option<u64>,
+}
+
+impl EditTripInput {
+    const VEHICLE_ID: InputField<Self, Option<u64>> = InputField::new("vehicle_id");
+    const DRIVER_ID: InputField<Self, Option<u64>> = InputField::new("driver_id");
+    const EXTERNAL_DRIVER_NAME: InputField<Self, Option<String>> = InputField::new("external_driver_name");
+    const PLANNED_AT: InputField<Self, Option<Timestamp>> = InputField::new("planned_at");
+    const NOTE: InputField<Self, Option<String>> = InputField::new("note");
+    const CHECKPOINT_ID: InputField<Self, Option<u64>> = InputField::new("checkpoint_id");
+    const KM_READING: InputField<Self, Option<Decimal>> = InputField::new("km_reading");
+    const ADJUSTED_AT: InputField<Self, Option<Timestamp>> = InputField::new("adjusted_at");
+    const DELETE_CHECKPOINT_ID: InputField<Self, Option<u64>> = InputField::new("delete_checkpoint_id");
+}
+
+#[derive(halogen::Action)]
+pub struct EditTripAction;
+
+impl halogen::Action<TripResource> for EditTripAction {
+    type Input = EditTripInput;
+
+    fn definition(definition: ActionDefinition<Trip, EditTripInput>) -> ActionDefinition<Trip, EditTripInput> {
+        definition
+            .label("Sửa chuyến")
+            .icon(Icon::Pencil)
+            .color(Color::Primary)
+            .modal_width(Width::TwoExtraLarge)
+            .modal_heading("Sửa chuyến")
+            .modal_submit_action_label("Lưu thay đổi")
+            .schema((Tabs::new()
+                .tab(
+                    Tab::new("Thông tin chuyến").schema((
+                        Select::new(EditTripInput::VEHICLE_ID)
+                            .label("Phương tiện")
+                            .search_results_with(search_vehicles)
+                            .option_label_with(label_vehicle),
+                        Select::new(EditTripInput::DRIVER_ID)
+                            .label("Lái xe")
+                            .search_results_with(search_drivers)
+                            .option_label_with(label_driver),
+                        TextInput::new(EditTripInput::EXTERNAL_DRIVER_NAME)
+                            .label("Lái xe thuê ngoài")
+                            .max_length(255),
+                        DateTimePicker::new(EditTripInput::PLANNED_AT).label("Giờ dự kiến"),
+                        Textarea::new(EditTripInput::NOTE).label("Ghi chú"),
+                    )),
+                )
+                .tab(
+                    Tab::new("Sửa mốc lịch sử").schema((
+                        TextInput::new(EditTripInput::CHECKPOINT_ID)
+                            .label("Mã mốc cần sửa")
+                            .integer(),
+                        TextInput::new(EditTripInput::KM_READING).label("Km mốc"),
+                        DateTimePicker::new(EditTripInput::ADJUSTED_AT).label("Giờ điều chỉnh"),
+                        TextInput::new(EditTripInput::DELETE_CHECKPOINT_ID)
+                            .label("Mã mốc cần xóa")
+                            .integer(),
+                    )),
+                ),))
+    }
+
+    async fn authorize(user: &User, trip: &Trip) -> laravel::Result<Access> {
+        Ability::check(TripPolicy::update, Some(user), trip).await
+    }
+
+    async fn handle(trip: &mut Trip, user: &User, input: EditTripInput) -> laravel::Result<ActionResult> {
+        let trip_id = trip.id;
+        Box::pin(db::transaction(async |_| {
+            let mut trip = Trip::query().lock_for_update().find_or_fail(trip_id).await?;
+            let mut save = trip.update();
+            let mut changed = false;
+            if let Some(vehicle_id) = input.vehicle_id {
+                let vehicle = Vehicle::find_or_fail(vehicle_id).await?;
+                if !vehicle.is_active || vehicle.deleted_at.is_some() {
+                    return Err(trips::ReassignError::VehicleUnavailable.into());
+                }
+                save = save.vehicle_id(vehicle_id);
+                changed = true;
+            }
+            if let Some(driver_id) = input.driver_id {
+                let driver = Driver::query().with(Driver::user).find_or_fail(driver_id).await?;
+                if !driver.user.is_active {
+                    return Err(trips::ReassignError::DriverUnavailable.into());
+                }
+                save = save.driver_id(Some(driver_id));
+                changed = true;
+            }
+            if let Some(name) = input.external_driver_name.clone() {
+                save = save.external_driver_name(name);
+                changed = true;
+            }
+            if let Some(planned_at) = input.planned_at {
+                save = save.planned_at(planned_at);
+                changed = true;
+            }
+            if let Some(note) = input.note.clone() {
+                save = save.note(note);
+                changed = true;
+            }
+            if changed {
+                save.await?;
+            }
+            Ok(())
+        }))
+        .await?;
+
+        let mut edits = Vec::new();
+        if let Some(checkpoint_id) = input.checkpoint_id {
+            edits.push(CheckpointEdit {
+                checkpoint_id,
+                adjusted_at: input.adjusted_at,
+                km_reading: input.km_reading,
+            });
+        }
+        let mut deletes = Vec::new();
+        if let Some(checkpoint_id) = input.delete_checkpoint_id {
+            deletes.push(checkpoint_id);
+        }
+        if !edits.is_empty() || !deletes.is_empty() {
+            apply_checkpoint_edits(trip_id, CheckpointEdits { edits, deletes }, user).await?;
+        }
+
+        Ok(ActionResult::success("Đã cập nhật chuyến đi."))
+    }
+}
+
+#[derive(halogen::Input, Serialize, Deserialize)]
+pub struct DriverSwapInput {
+    #[serde(default)]
+    pub from_driver_id: Option<u64>,
+    pub to_driver_id: u64,
+    pub handover_km: Decimal,
+    pub reason: String,
+    #[serde(default)]
+    pub note: Option<String>,
+}
+
+impl DriverSwapInput {
+    const FROM_DRIVER_ID: InputField<Self, Option<u64>> = InputField::new("from_driver_id");
+    const TO_DRIVER_ID: InputField<Self, u64> = InputField::new("to_driver_id");
+    const HANDOVER_KM: InputField<Self, Decimal> = InputField::new("handover_km");
+    const REASON: InputField<Self, String> = InputField::new("reason");
+    const NOTE: InputField<Self, Option<String>> = InputField::new("note");
+}
+
+#[derive(halogen::Action)]
+pub struct DriverSwapAction;
+
+impl halogen::Action<TripResource> for DriverSwapAction {
+    type Input = DriverSwapInput;
+
+    fn definition(definition: ActionDefinition<Trip, DriverSwapInput>) -> ActionDefinition<Trip, DriverSwapInput> {
+        definition
+            .label("Đảo lái")
+            .icon(Icon::Users)
+            .color(Color::Warning)
+            .modal_heading("Đảo lái")
+            .modal_description("Chuyển chuyến cho tài xế mới kèm số km bàn giao")
+            .visible_with(|trip| trip.driver_id.is_some() && trip.status != TripStatus::Cancelled)
+            .schema((
+                Hidden::new(DriverSwapInput::FROM_DRIVER_ID),
+                Select::new(DriverSwapInput::TO_DRIVER_ID)
+                    .label("Tài xế mới")
+                    .search_results_with(search_drivers)
+                    .option_label_with(label_driver)
+                    .required(),
+                TextInput::new(DriverSwapInput::HANDOVER_KM)
+                    .label("Km bàn giao")
+                    .numeric()
+                    .required(),
+                TextInput::new(DriverSwapInput::REASON)
+                    .label("Lý do đảo lái")
+                    .required(),
+                Textarea::new(DriverSwapInput::NOTE).label("Ghi chú"),
+            ))
+    }
+
+    async fn authorize(user: &User, trip: &Trip) -> laravel::Result<Access> {
+        Ability::check(TripPolicy::update, Some(user), trip).await
+    }
+
+    async fn handle(trip: &mut Trip, user: &User, input: DriverSwapInput) -> laravel::Result<ActionResult> {
+        trips::driver_swap(
+            ActionDriverSwapInput {
+                trip_id: trip.id,
+                from_driver_id: input.from_driver_id,
+                to_driver_id: input.to_driver_id,
+                handover_km: input.handover_km,
+                reason: input.reason,
+                note: input.note,
+            },
+            user,
+        )
+        .await?;
+        Ok(ActionResult::success("Đảo lái thành công."))
+    }
+}
+
+#[derive(halogen::Input, Serialize, Deserialize)]
+pub struct ReassignDriverActionInput {
+    pub new_driver_id: u64,
+    #[serde(default)]
+    pub handover_km: Option<Decimal>,
+    pub reason: String,
+    #[serde(default)]
+    pub create_return_trip: bool,
+    #[serde(default)]
+    pub return_vehicle_id: Option<u64>,
+    #[serde(default)]
+    pub start_location_id: Option<u64>,
+    #[serde(default)]
+    pub end_location_id: Option<u64>,
+}
+
+impl ReassignDriverActionInput {
+    const NEW_DRIVER_ID: InputField<Self, u64> = InputField::new("new_driver_id");
+    const HANDOVER_KM: InputField<Self, Option<Decimal>> = InputField::new("handover_km");
+    const REASON: InputField<Self, String> = InputField::new("reason");
+    const CREATE_RETURN_TRIP: InputField<Self, bool> = InputField::new("create_return_trip");
+    const RETURN_VEHICLE_ID: InputField<Self, Option<u64>> = InputField::new("return_vehicle_id");
+    const START_LOCATION_ID: InputField<Self, Option<u64>> = InputField::new("start_location_id");
+    const END_LOCATION_ID: InputField<Self, Option<u64>> = InputField::new("end_location_id");
+}
+
+#[derive(halogen::Action)]
+pub struct ReassignDriverAction;
+
+impl halogen::Action<TripResource> for ReassignDriverAction {
+    type Input = ReassignDriverActionInput;
+
+    fn definition(
+        definition: ActionDefinition<Trip, ReassignDriverActionInput>,
+    ) -> ActionDefinition<Trip, ReassignDriverActionInput> {
+        definition
+            .label("Gán lại tài xế")
+            .icon(Icon::Users)
+            .color(Color::Warning)
+            .modal_heading("Gán lại tài xế")
+            .modal_description("Chọn tài xế mới, km bàn giao và tùy chọn tạo chuyến không hàng quay đầu")
+            .schema((
+                Select::new(ReassignDriverActionInput::NEW_DRIVER_ID)
+                    .label("Tài xế mới")
+                    .search_results_with(search_drivers)
+                    .option_label_with(label_driver)
+                    .required(),
+                TextInput::new(ReassignDriverActionInput::HANDOVER_KM)
+                    .label("Km bàn giao")
+                    .numeric(),
+                TextInput::new(ReassignDriverActionInput::REASON)
+                    .label("Lý do")
+                    .required(),
+                Toggle::new(ReassignDriverActionInput::CREATE_RETURN_TRIP)
+                    .label("Tạo chuyến không hàng (quay đầu)")
+                    .default(false),
+                Select::new(ReassignDriverActionInput::RETURN_VEHICLE_ID)
+                    .label("Xe cho chuyến quay đầu")
+                    .search_results_with(search_vehicles)
+                    .option_label_with(label_vehicle),
+                Select::new(ReassignDriverActionInput::START_LOCATION_ID)
+                    .label("Điểm bắt đầu")
+                    .search_results_with(search_locations)
+                    .option_label_with(label_location),
+                Select::new(ReassignDriverActionInput::END_LOCATION_ID)
+                    .label("Điểm kết thúc")
+                    .search_results_with(search_locations)
+                    .option_label_with(label_location),
+            ))
+    }
+
+    async fn authorize(user: &User, trip: &Trip) -> laravel::Result<Access> {
+        Ability::check(TripPolicy::update, Some(user), trip).await
+    }
+
+    async fn handle(trip: &mut Trip, user: &User, input: ReassignDriverActionInput) -> laravel::Result<ActionResult> {
+        let create_return_trip = input.create_return_trip;
+        trips::reassign_driver(
+            ReassignDriverInput {
+                trip_id: trip.id,
+                new_driver_id: input.new_driver_id,
+                handover_km: input.handover_km,
+                reason: input.reason,
+                create_return_trip,
+                return_vehicle_id: input.return_vehicle_id,
+                start_location_id: input.start_location_id,
+                end_location_id: input.end_location_id,
+            },
+            user,
+        )
+        .await?;
+        let message = if create_return_trip {
+            "Đã gán lại tài xế và tạo chuyến quay đầu."
+        } else {
+            "Đã gán lại tài xế."
+        };
+        Ok(ActionResult::success(message))
+    }
+}
+
+#[derive(halogen::Input, Serialize, Deserialize)]
+pub struct ReassignTransportActionInput {
+    pub vehicle_id: u64,
+    #[serde(default)]
+    pub driver_id: Option<u64>,
+}
+
+impl ReassignTransportActionInput {
+    const VEHICLE_ID: InputField<Self, u64> = InputField::new("vehicle_id");
+    const DRIVER_ID: InputField<Self, Option<u64>> = InputField::new("driver_id");
+}
+
+#[derive(halogen::Action)]
+pub struct ReassignTransportAction;
+
+impl halogen::Action<TripResource> for ReassignTransportAction {
+    type Input = ReassignTransportActionInput;
+
+    fn definition(
+        definition: ActionDefinition<Trip, ReassignTransportActionInput>,
+    ) -> ActionDefinition<Trip, ReassignTransportActionInput> {
+        definition
+            .label("Gán lại xe & lái")
+            .icon(Icon::Truck)
+            .color(Color::Primary)
+            .modal_heading("Gán lại xe & lái")
+            .modal_description("Đổi phương tiện và lái xe cho chuyến chưa kết thúc")
+            .schema((
+                Select::new(ReassignTransportActionInput::VEHICLE_ID)
+                    .label("Phương tiện")
+                    .search_results_with(search_vehicles)
+                    .option_label_with(label_vehicle)
+                    .required(),
+                Select::new(ReassignTransportActionInput::DRIVER_ID)
+                    .label("Lái xe")
+                    .search_results_with(search_drivers)
+                    .option_label_with(label_driver),
+            ))
+    }
+
+    async fn authorize(user: &User, trip: &Trip) -> laravel::Result<Access> {
+        Ability::check(TripPolicy::update, Some(user), trip).await
+    }
+
+    async fn handle(
+        trip: &mut Trip,
+        user: &User,
+        input: ReassignTransportActionInput,
+    ) -> laravel::Result<ActionResult> {
+        trips::reassign_transport(trip.id, input.vehicle_id, input.driver_id, user).await?;
+        Ok(ActionResult::success("Đã gán lại xe và lái xe."))
+    }
+}
+
+#[derive(halogen::Action)]
+pub struct ViewTripTimelineAction;
+
+impl halogen::Action<TripResource> for ViewTripTimelineAction {
+    type Input = ();
+
+    fn definition(definition: ActionDefinition<Trip, ()>) -> ActionDefinition<Trip, ()> {
+        definition.label("Hành trình").icon(Icon::MapPin).color(Color::Gray)
+    }
+
+    async fn authorize(user: &User, trip: &Trip) -> laravel::Result<Access> {
+        Ability::check(TripPolicy::view, Some(user), trip).await
+    }
+
+    async fn handle(trip: &mut Trip, _user: &User, _input: ()) -> laravel::Result<ActionResult> {
+        Ok(ActionResult::none().redirect(format!("/admin/trips/{}/timeline", trip.id)))
+    }
+}
+
+#[derive(halogen::Input, Serialize, Deserialize)]
+pub struct ExportTripsInput {
+    #[serde(default)]
+    pub date_from: Option<Date>,
+    #[serde(default)]
+    pub date_to: Option<Date>,
+    #[serde(default)]
+    pub status: Option<String>,
+    #[serde(default)]
+    pub vehicle_id: Option<u64>,
+    #[serde(default)]
+    pub driver_id: Option<u64>,
+    #[serde(default)]
+    pub vehicle_owner_id: Option<u64>,
+}
+
+impl ExportTripsInput {
+    const DATE_FROM: InputField<Self, Option<Date>> = InputField::new("date_from");
+    const DATE_TO: InputField<Self, Option<Date>> = InputField::new("date_to");
+    const STATUS: InputField<Self, Option<String>> = InputField::new("status");
+    const VEHICLE_ID: InputField<Self, Option<u64>> = InputField::new("vehicle_id");
+    const DRIVER_ID: InputField<Self, Option<u64>> = InputField::new("driver_id");
+    const VEHICLE_OWNER_ID: InputField<Self, Option<u64>> = InputField::new("vehicle_owner_id");
+}
+
+async fn export_trips(input: &ExportTripsInput) -> laravel::Result<Vec<u8>> {
+    let mut query = Trip::query();
+    if let Some(from) = input.date_from {
+        query = query.filter(Trip::started_at.ge(vn_day_start(from)));
+    }
+    if let Some(to) = input.date_to {
+        query = query.filter(Trip::started_at.lt(vn_day_start(to.plus(1.day()))));
+    }
+    if let Some(statuses) = input.status.as_deref().and_then(parse_export_status) {
+        query = query.filter(Trip::status.is_in(statuses));
+    }
+    if let Some(vehicle_id) = input.vehicle_id {
+        query = query.filter(Trip::vehicle_id.eq(vehicle_id));
+    }
+    if let Some(driver_id) = input.driver_id {
+        query = query.filter(Trip::driver_id.eq(driver_id));
+    }
+    if let Some(owner_id) = input.vehicle_owner_id {
+        let condition: laravel::db::Condition = db::raw!(
+            "EXISTS (SELECT 1 FROM vehicles WHERE vehicles.id = trips.vehicle_id AND vehicles.owner_id = {owner_id})"
+        )
+        .into();
+        query = query.filter(condition);
+    }
+    let trips = query.order_by(Trip::id.asc()).get().await?;
+    let ids = trips.into_iter().map(|trip| trip.id).collect::<Vec<_>>();
+    export_trips_xlsx(&ids).await
+}
+
+pub(crate) fn trip_export_query(input: &ExportTripsInput) -> String {
+    let mut pairs: Vec<String> = Vec::new();
+    if let Some(value) = input.date_from {
+        pairs.push(format!("date_from={value}"));
+    }
+    if let Some(value) = input.date_to {
+        pairs.push(format!("date_to={value}"));
+    }
+    if let Some(value) = input.status.as_deref() {
+        pairs.push(format!("status={}", encode_query_value(value)));
+    }
+    if let Some(value) = input.vehicle_id {
+        pairs.push(format!("vehicle_id={value}"));
+    }
+    if let Some(value) = input.driver_id {
+        pairs.push(format!("driver_id={value}"));
+    }
+    if let Some(value) = input.vehicle_owner_id {
+        pairs.push(format!("vehicle_owner_id={value}"));
+    }
+    pairs.join("&")
+}
+
+#[derive(halogen::Action)]
+pub struct ExportTripsExcelAction;
+
+impl ResourceAction<TripResource> for ExportTripsExcelAction {
+    type Input = ExportTripsInput;
+
+    fn definition(definition: ActionDefinition<(), ExportTripsInput>) -> ActionDefinition<(), ExportTripsInput> {
+        definition
+            .label("Xuất Excel")
+            .icon(Icon::Download)
+            .color(Color::Success)
+            .modal_width(Width::TwoExtraLarge)
+            .modal_heading("Xuất Excel danh sách chuyến đi")
+            .modal_description("Tùy chọn bộ lọc chuyến đi trước khi xuất file Excel.")
+            .modal_submit_action_label("Xuất dữ liệu")
+            .schema((
+                DatePicker::new(ExportTripsInput::DATE_FROM).label("Từ ngày"),
+                DatePicker::new(ExportTripsInput::DATE_TO).label("Đến ngày"),
+                Select::new(ExportTripsInput::STATUS).label("Trạng thái").options([
+                    ("all", "Tất cả"),
+                    ("pending", "Chờ chạy"),
+                    ("running", "Đang chạy"),
+                    ("completed", "Hoàn thành"),
+                    ("cancelled", "Đã hủy"),
+                ]),
+                Select::new(ExportTripsInput::VEHICLE_ID)
+                    .label("Xe")
+                    .search_results_with(search_vehicles)
+                    .option_label_with(label_vehicle),
+                Select::new(ExportTripsInput::DRIVER_ID)
+                    .label("Tài xế")
+                    .search_results_with(search_drivers)
+                    .option_label_with(label_driver),
+                Select::new(ExportTripsInput::VEHICLE_OWNER_ID)
+                    .label("Đơn vị xe")
+                    .search_results_with(search_owners)
+                    .option_label_with(label_owner),
+            ))
+    }
+
+    async fn authorize(user: &User) -> laravel::Result<Access> {
+        Ability::check(TripPolicy::view_any, Some(user), ()).await
+    }
+
+    async fn handle(_user: &User, input: ExportTripsInput) -> laravel::Result<ActionResult> {
+        let query = trip_export_query(&input);
+        let url = if query.is_empty() {
+            "/admin/trips/export".to_owned()
+        } else {
+            format!("/admin/trips/export?{query}")
+        };
+        Ok(ActionResult::none().redirect(url))
+    }
+}
+
+#[laravel::query]
+#[derive(Clone, Debug, Default)]
+pub struct TripExportQuery {
+    pub date_from: Option<String>,
+    pub date_to: Option<String>,
+    pub status: Option<String>,
+    pub vehicle_id: Option<u64>,
+    pub driver_id: Option<u64>,
+    pub vehicle_owner_id: Option<u64>,
+}
+
+/// Route xuất Excel danh sách chuyến đi theo bộ lọc query string.
+pub async fn export_excel_route(
+    Authenticated(user): Authenticated<User>,
+    Query(query): Query<TripExportQuery>,
+) -> laravel::Result<Download> {
+    Ability::check(TripPolicy::view_any, Some(&user), ())
+        .await?
+        .authorize()?;
+    let input = ExportTripsInput {
+        date_from: query.date_from.as_deref().and_then(|value| value.parse().ok()),
+        date_to: query.date_to.as_deref().and_then(|value| value.parse().ok()),
+        status: query.status,
+        vehicle_id: query.vehicle_id,
+        driver_id: query.driver_id,
+        vehicle_owner_id: query.vehicle_owner_id,
+    };
+    let bytes = export_trips(&input).await?;
+    Ok(Download::new("chuyen-di.xlsx", bytes))
+}
+
+fn apply_trip_input_filters(
+    mut query: Builder<Trip>,
+    table_query: Option<&TableQuery>,
+    user: Option<&User>,
+) -> Builder<Trip> {
+    if let Some(kind) = filter_single(table_query, "kind").and_then(|value| parse_trip_kind(&value)) {
+        query = query.filter(Trip::kind.eq(kind));
+    }
+    let vehicle_ids = filter_list(table_query, "vehicle_id")
+        .into_iter()
+        .filter_map(|value| value.parse::<u64>().ok())
+        .collect::<Vec<_>>();
+    if !vehicle_ids.is_empty() {
+        query = query.filter(Trip::vehicle_id.is_in(vehicle_ids));
+    }
+    let driver_ids = filter_list(table_query, "driver_id")
+        .into_iter()
+        .filter_map(|value| value.parse::<u64>().ok())
+        .collect::<Vec<_>>();
+    if !driver_ids.is_empty() {
+        query = query.filter(Trip::driver_id.is_in(driver_ids));
+    }
+    let owner_ids = filter_list(table_query, "vehicle_owner_id")
+        .into_iter()
+        .filter_map(|value| value.parse::<u64>().ok())
+        .collect::<Vec<_>>();
+    if let Some(owner_id) = owner_ids.first() {
+        let condition: laravel::db::Condition = db::raw!(
+            "EXISTS (SELECT 1 FROM vehicles WHERE vehicles.id = trips.vehicle_id AND vehicles.owner_id = {owner_id})"
+        )
+        .into();
+        query = query.filter(condition);
+    }
+    let area_ids = filter_list(table_query, "area_id")
+        .into_iter()
+        .filter_map(|value| value.parse::<u64>().ok())
+        .collect::<Vec<_>>();
+    if let Some(area_id) = area_ids.first() {
+        let condition: laravel::db::Condition =
+            db::raw!("EXISTS (SELECT 1 FROM orders WHERE orders.id = trips.order_id AND orders.area_id = {area_id})")
+                .into();
+        query = query.filter(condition);
+    }
+    if table_query
+        .and_then(|query| query.filters.get("km_report"))
+        .is_some_and(|value| value.is_on())
+    {
+        let condition: laravel::db::Condition = db::raw!(
+            "EXISTS (SELECT 1 FROM trip_km_reports WHERE trip_km_reports.trip_id = trips.id AND trip_km_reports.status = 'pending')"
+        )
+        .into();
+        query = query.filter(condition);
+    }
+    if let Some(range) = filter_single(table_query, "started_at") {
+        let (from, to) = parse_date_range(&range);
+        if let Some(from) = from {
+            query = query.filter(Trip::started_at.ge(vn_day_start(from)));
+        }
+        if let Some(to) = to {
+            query = query.filter(Trip::started_at.lt(vn_day_start(to.plus(1.day()))));
+        }
+    }
+    if table_query
+        .and_then(|query| query.filters.get("mine"))
+        .is_some_and(|value| value.is_on())
+        && let Some(user) = user
+    {
+        let user_id = user.id;
+        let condition: laravel::db::Condition = db::raw!(
+            "(trips.created_by = {user_id} OR EXISTS (SELECT 1 FROM orders WHERE orders.id = trips.order_id AND orders.created_by = {user_id}))"
+        )
+        .into();
+        query = query.filter(condition);
+    }
+    query
+}
+
+#[derive(Widget)]
+pub struct TripStatsOverviewWidget;
+
+impl Widget for TripStatsOverviewWidget {
+    type User = User;
+    type Filters = ();
+    type Content = StatsOverviewWidget;
+    const HEADING: Option<&'static str> = Some("Thống kê chuyến đi");
+
+    async fn content(context: &Context<'_, Self>) -> laravel::Result<StatsOverviewWidget> {
+        let query = apply_trip_input_filters(
+            context.scope::<Trip>(Trip::query()),
+            context.table_query(),
+            Some(context.user()),
+        );
+        let total = query.clone().count().await?;
+        let running = query
+            .clone()
+            .filter(Trip::status.is_in([TripStatus::Started, TripStatus::Delivering, TripStatus::Handover]))
+            .count()
+            .await?;
+        let pending = query
+            .clone()
+            .filter(Trip::status.eq(TripStatus::Pending))
+            .count()
+            .await?;
+        let completed = query
+            .filter(Trip::status.is_in([TripStatus::Completed, TripStatus::Delivered]))
+            .count()
+            .await?;
+        Ok(StatsOverviewWidget::new([
+            Stat::new("Tổng chuyến", i64::try_from(total).unwrap_or(i64::MAX))
+                .icon(Icon::Truck)
+                .color(Color::Primary),
+            Stat::new("Đang chạy", i64::try_from(running).unwrap_or(i64::MAX))
+                .icon(Icon::Navigation)
+                .color(Color::Info),
+            Stat::new("Chờ chạy", i64::try_from(pending).unwrap_or(i64::MAX))
+                .icon(Icon::Clock)
+                .color(Color::Warning),
+            Stat::new("Hoàn thành", i64::try_from(completed).unwrap_or(i64::MAX))
+                .icon(Icon::Check)
+                .color(Color::Success),
+        ]))
+    }
+}
+
 #[halogen::resource(
     model = Trip,
     policy = TripPolicy,
@@ -568,120 +1732,293 @@ impl halogen::Action<TripResource> for DownloadTripPhotos {
 )]
 impl halogen::ResourceHooks for TripResource {
     fn query(query: Builder<Trip>, _user: Option<&User>, _configuration: &()) -> Builder<Trip> {
-        query.with((Trip::legs, Trip::checkpoints))
+        query.with((
+            Trip::vehicle,
+            Trip::driver.with(Driver::user),
+            Trip::order.with((Order::customer, Order::area)),
+            Trip::stops.with(RouteStop::location),
+            Trip::legs,
+            Trip::checkpoints.with(TripCheckpoint::photos),
+        ))
     }
 
     fn form(form: Form<Trip>) -> Form<Trip> {
-        form.components((
-            TextInput::new(Trip::external_driver_name)
-                .label("Lái xe thuê ngoài")
-                .max_length(255),
-            TextInput::new(Trip::vehicle_id).label("Xe").integer().required(),
-            TextInput::new(Trip::driver_id).label("Lái xe").integer(),
-            DateTimePicker::new(Trip::planned_at).label("Giờ dự kiến"),
-            TextInput::new(Trip::note).label("Ghi chú").max_length(255),
-        ))
+        form.components((Tabs::new()
+            .tab(
+                Tab::new("Thông tin chuyến").schema((
+                    Select::new(Trip::kind)
+                        .label("Loại chuyến")
+                        .options([
+                            (TripKind::Cargo, "Chở hàng"),
+                            (TripKind::Empty, "Chạy rỗng"),
+                            (TripKind::Maintenance, "BDSC"),
+                        ])
+                        .required(),
+                    Select::new(Trip::status)
+                        .label("Trạng thái")
+                        .options([
+                            (TripStatus::Pending, "Chờ chạy"),
+                            (TripStatus::Started, "Đã bắt đầu"),
+                            (TripStatus::Delivering, "Đang giao"),
+                            (TripStatus::Delivered, "Đã giao"),
+                            (TripStatus::Handover, "Chờ đổi lái"),
+                            (TripStatus::Completed, "Hoàn thành"),
+                            (TripStatus::Cancelled, "Đã hủy"),
+                        ])
+                        .required(),
+                    Select::new(Trip::order_id)
+                        .label("Đơn hàng")
+                        .search_results_with(search_orders)
+                        .option_label_with(label_order),
+                    DateTimePicker::new(Trip::planned_at).label("Giờ dự kiến"),
+                    Textarea::new(Trip::note).label("Ghi chú"),
+                    TextInput::new(Trip::maintenance_job_id)
+                        .label("Mã phiếu bảo dưỡng")
+                        .integer(),
+                )),
+            )
+            .tab(
+                Tab::new("Phân xe và lái xe").schema((
+                    Select::new(Trip::vehicle_id)
+                        .label("Xe")
+                        .search_results_with(search_vehicles)
+                        .option_label_with(label_vehicle)
+                        .required(),
+                    Select::new(Trip::driver_id)
+                        .label("Lái xe")
+                        .search_results_with(search_drivers)
+                        .option_label_with(label_driver),
+                    TextInput::new(Trip::external_driver_name)
+                        .label("Lái xe thuê ngoài")
+                        .max_length(255),
+                )),
+            ),))
     }
 
     fn table(table: Table<Trip>) -> Table<Trip> {
-        table.columns((
-            TextColumn::new(Trip::trip_code)
-                .label("Mã chuyến")
-                .searchable()
-                .sortable(),
-            TextColumn::computed("status", |trip: &Trip| trip_status_label(trip.status)).label("Trạng thái"),
-            TextColumn::new(Trip::vehicle_id).label("Xe").sortable(),
-            TextColumn::new(Trip::driver_id).label("Lái xe"),
-            TextColumn::new(Trip::planned_at)
-                .label("Dự kiến")
-                .date_time()
-                .sortable(),
-            TextColumn::new(Trip::started_at).label("Bắt đầu").date_time(),
-            TextColumn::new(Trip::completed_at).label("Hoàn thành").date_time(),
-            TextColumn::new(Trip::created_at)
-                .label("Ngày tạo")
-                .date_time()
-                .sortable(),
-        ))
+        table
+            .columns((
+                TextColumn::new(Trip::trip_code)
+                    .label("Mã chuyến")
+                    .searchable()
+                    .sortable(),
+                TextColumn::computed("status", |trip: &Trip| trip_status_label(trip.status)).label("Trạng thái"),
+                TextColumn::computed("kind", |trip: &Trip| trip_kind_label(trip.kind)).label("Loại chuyến"),
+                TextColumn::computed("vehicle_plate", |trip: &Trip| trip.vehicle.plate_number.clone()).label("Xe"),
+                TextColumn::computed("driver_name", |trip: &Trip| trip_driver_name(trip)).label("Lái xe"),
+                TextColumn::computed("order_code", |trip: &Trip| {
+                    trip.order
+                        .as_ref()
+                        .map(|order| order.order_code.clone())
+                        .unwrap_or_default()
+                })
+                .label("Đơn hàng"),
+                TextColumn::new(Trip::planned_at)
+                    .label("Dự kiến")
+                    .date_time()
+                    .sortable(),
+                TextColumn::new(Trip::started_at).label("Bắt đầu").date_time(),
+                TextColumn::new(Trip::completed_at).label("Hoàn thành").date_time(),
+                TextColumn::new(Trip::created_at)
+                    .label("Ngày tạo")
+                    .date_time()
+                    .sortable(),
+            ))
+            .filters((
+                SelectFilter::query("kind")
+                    .label("Loại chuyến")
+                    .placeholder("Tất cả")
+                    .options([
+                        ("cargo", "Chở hàng"),
+                        ("empty", "Chạy rỗng"),
+                        ("maintenance", "BDSC"),
+                    ])
+                    .query_with(|query: Builder<Trip>, _user: &User, values: &[String]| {
+                        match values.first().and_then(|value| parse_trip_kind(value)) {
+                            Some(kind) => query.filter(Trip::kind.eq(kind)),
+                            None => query,
+                        }
+                    }),
+                SelectFilter::query("vehicle_owner_id")
+                    .label("Đơn vị xe")
+                    .placeholder("Tất cả")
+                    .search_results_with(search_owners)
+                    .option_labels_with(label_owner_values)
+                    .query_with(|query: Builder<Trip>, _user: &User, values: &[String]| {
+                        let Some(owner_id) = values.first().and_then(|value| value.parse::<u64>().ok()) else {
+                            return query;
+                        };
+                        let condition: laravel::db::Condition = db::raw!(
+                            "EXISTS (SELECT 1 FROM vehicles WHERE vehicles.id = trips.vehicle_id AND vehicles.owner_id = {owner_id})"
+                        )
+                        .into();
+                        query.filter(condition)
+                    }),
+                SelectFilter::query("area_id")
+                    .label("Khu vực")
+                    .placeholder("Tất cả")
+                    .search_results_with(search_areas)
+                    .option_labels_with(label_area_values)
+                    .query_with(|query: Builder<Trip>, _user: &User, values: &[String]| {
+                        let Some(area_id) = values.first().and_then(|value| value.parse::<u64>().ok()) else {
+                            return query;
+                        };
+                        let condition: laravel::db::Condition = db::raw!(
+                            "EXISTS (SELECT 1 FROM orders WHERE orders.id = trips.order_id AND orders.area_id = {area_id})"
+                        )
+                        .into();
+                        query.filter(condition)
+                    }),
+                SelectFilter::query("vehicle_id")
+                    .label("Xe")
+                    .placeholder("Tất cả")
+                    .search_results_with(search_vehicles)
+                    .option_labels_with(label_vehicle_values)
+                    .query_with(|query: Builder<Trip>, _user: &User, values: &[String]| {
+                        let ids = values
+                            .iter()
+                            .filter_map(|value| value.parse::<u64>().ok())
+                            .collect::<Vec<_>>();
+                        if ids.is_empty() {
+                            query
+                        } else {
+                            query.filter(Trip::vehicle_id.is_in(ids))
+                        }
+                    }),
+                SelectFilter::query("driver_id")
+                    .label("Tài xế")
+                    .placeholder("Tất cả")
+                    .search_results_with(search_drivers)
+                    .option_labels_with(label_driver_values)
+                    .query_with(|query: Builder<Trip>, _user: &User, values: &[String]| {
+                        let ids = values
+                            .iter()
+                            .filter_map(|value| value.parse::<u64>().ok())
+                            .collect::<Vec<_>>();
+                        if ids.is_empty() {
+                            query
+                        } else {
+                            query.filter(Trip::driver_id.is_in(ids))
+                        }
+                    }),
+                QueryFilter::new("km_report")
+                    .toggle()
+                    .label("Báo sai km")
+                    .query_with(|query: Builder<Trip>, _user: &User| {
+                        let condition: laravel::db::Condition = db::raw!(
+                            "EXISTS (SELECT 1 FROM trip_km_reports WHERE trip_km_reports.trip_id = trips.id AND trip_km_reports.status = 'pending')"
+                        )
+                        .into();
+                        query.filter(condition)
+                    }),
+                DateFilter::new(Trip::started_at).label("Ngày bắt đầu"),
+                QueryFilter::new("mine")
+                    .toggle()
+                    .label("Chỉ chuyến của tôi")
+                    .query_with(|query: Builder<Trip>, user: &User| {
+                        let user_id = user.id;
+                        let condition: laravel::db::Condition = db::raw!(
+                            "(trips.created_by = {user_id} OR EXISTS (SELECT 1 FROM orders WHERE orders.id = trips.order_id AND orders.created_by = {user_id}))"
+                        )
+                        .into();
+                        query.filter(condition)
+                    }),
+            ))
+            .tabs([
+                TableTab::new("all").label("Tất cả").badge_count(),
+                TableTab::new("pending")
+                    .label("Chờ chạy")
+                    .query_with(|query: Builder<Trip>, _user: &User| {
+                        query.filter(Trip::status.eq(TripStatus::Pending))
+                    })
+                    .badge_count(),
+                TableTab::new("running")
+                    .label("Đang chạy")
+                    .query_with(|query: Builder<Trip>, _user: &User| {
+                        query.filter(Trip::status.is_in([
+                            TripStatus::Started,
+                            TripStatus::Delivering,
+                            TripStatus::Handover,
+                        ]))
+                    })
+                    .badge_count(),
+                TableTab::new("completed")
+                    .label("Hoàn thành")
+                    .query_with(|query: Builder<Trip>, _user: &User| {
+                        query.filter(Trip::status.is_in([TripStatus::Completed, TripStatus::Delivered]))
+                    })
+                    .badge_count(),
+                TableTab::new("cancelled")
+                    .label("Đã hủy")
+                    .query_with(|query: Builder<Trip>, _user: &User| {
+                        query.filter(Trip::status.eq(TripStatus::Cancelled))
+                    })
+                    .badge_count(),
+            ])
+            .default_sort(Trip::created_at, SortDirection::Desc)
     }
 
     fn infolist(infolist: Infolist<Trip>) -> Infolist<Trip> {
         infolist.components((
             TextEntry::new(Trip::trip_code).label("Mã chuyến"),
             TextEntry::computed("status", |trip: &Trip| trip_status_label(trip.status)).label("Trạng thái"),
-            TextEntry::computed("legs", |trip: &Trip| {
-                trip.legs
-                    .iter()
-                    .map(|leg| {
-                        format!(
-                            "#{} {} → {} km (có hàng {}, rỗng {})",
-                            leg.sequence,
-                            leg.start_km
-                                .as_ref()
-                                .map_or_else(|| "-".to_owned(), ToString::to_string),
-                            leg.end_km.as_ref().map_or_else(|| "-".to_owned(), ToString::to_string),
-                            leg.loaded_km,
-                            leg.empty_km
-                        )
-                    })
-                    .collect::<Vec<_>>()
-                    .join("\n")
-            })
-            .label("Chặng lái"),
-            TextEntry::computed("checkpoints", |trip: &Trip| {
-                trip.checkpoints
-                    .iter()
-                    .map(|checkpoint| {
-                        format!(
-                            "{:?} lúc {} km {}",
-                            checkpoint.checkpoint_type,
-                            checkpoint.occurred_at,
-                            checkpoint
-                                .km_reading
-                                .as_ref()
-                                .map_or_else(|| "-".to_owned(), ToString::to_string)
-                        )
-                    })
-                    .collect::<Vec<_>>()
-                    .join("\n")
-            })
-            .label("Mốc hành trình"),
-            TextEntry::loaded(
-                "photos",
-                |trip: &Trip| trip.id,
-                |trip_ids: Vec<u64>| async move {
-                    let mut values = HashMap::new();
-                    for trip_id in trip_ids {
-                        let photos = trips::trip_photos(trip_id).await?;
-                        let text = photos
-                            .iter()
-                            .map(|photo| photo.photo_path.clone())
-                            .collect::<Vec<_>>()
-                            .join("\n");
-                        values.insert(trip_id, text);
-                    }
-                    Ok(values)
-                },
-            )
-            .label("Ảnh chuyến đi"),
+            TextEntry::computed("kind", |trip: &Trip| trip_kind_label(trip.kind)).label("Loại chuyến"),
+            TextEntry::computed("vehicle", |trip: &Trip| trip.vehicle.plate_number.clone()).label("BSX"),
+            TextEntry::computed("driver", |trip: &Trip| trip_driver_name(trip)).label("Lái xe"),
+            TextEntry::computed("order", |trip: &Trip| trip_order_text(trip)).label("Đơn hàng"),
+            TextEntry::new(Trip::planned_at).label("Giờ dự kiến"),
+            TextEntry::new(Trip::started_at).label("Bắt đầu"),
+            TextEntry::new(Trip::completed_at).label("Kết thúc"),
+            TextEntry::computed("legs", |trip: &Trip| trip_legs_text(trip)).label("Chặng lái"),
+            TextEntry::computed("checkpoints", |trip: &Trip| trip_checkpoints_text(trip)).label("Mốc hành trình"),
+            TextEntry::computed("photos", |trip: &Trip| trip_photos_text(trip)).label("Ảnh chuyến đi"),
         ))
     }
 
     fn record_actions(actions: Actions<Self>) -> Actions<Self> {
         actions
             .add::<EditAction>()
+            .add::<EditTripAction>()
+            .add::<DriverSwapAction>()
+            .add::<ReassignDriverAction>()
+            .add::<ReassignTransportAction>()
+            .add::<CancelRunningTrip>()
+            .add::<ResolveTripKmReport>()
+            .add::<RejectTripKmReport>()
+            .add::<ViewTripPhotos>()
+            .add::<DownloadTripPhotos>()
+            .add::<CreateTrackingLink>()
+            .add::<CopyTransportInfoAction>()
+            .add::<ViewTripTimelineAction>()
             .add::<HandoverTrip>()
             .add::<AssignReceiver>()
             .add::<EditTripCheckpoint>()
             .add::<DeleteTripCheckpoint>()
-            .add::<CancelRunningTrip>()
-            .add::<ResolveTripKmReport>()
-            .add::<RejectTripKmReport>()
-            .add::<CreateTrackingLink>()
-            .add::<ViewTripPhotos>()
-            .add::<DownloadTripPhotos>()
     }
 
+    fn index_header_actions(actions: Actions<Self>, _configuration: &()) -> Actions<Self> {
+        actions
+            .add_resource_action::<CreateEmptyRunAction>()
+            .add_resource_action::<CreateBdscTripAction>()
+            .add_resource_action::<ExportTripsExcelAction>()
+    }
+
+    fn header_widgets(widgets: Widgets<Self::User>) -> Widgets<Self::User> {
+        widgets.add::<TripStatsOverviewWidget>()
+    }
+
+    async fn navigation_badge(_user: &User, _parent: &()) -> laravel::Result<Option<Badge>> {
+        let count = TripKmReport::query()
+            .filter(TripKmReport::status.eq(KmReportStatus::Pending))
+            .count()
+            .await?;
+        if count == 0 {
+            return Ok(None);
+        }
+        Ok(Some(
+            Badge::new(count).color(Color::Danger).tooltip("Báo sai km chờ xử lý"),
+        ))
+    }
     fn created_notification(_record: &Trip) -> Option<Notification> {
         Some(Notification::new("Đã tạo chuyến đi").status(Status::Success))
     }

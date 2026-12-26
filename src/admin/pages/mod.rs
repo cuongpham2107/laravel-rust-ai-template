@@ -6,6 +6,7 @@ pub mod driver_timesheet;
 pub mod google_map_tracking;
 pub mod reports;
 pub mod trip_statistics;
+pub mod trip_timeline;
 pub mod vehicle_km;
 pub mod vehicle_km_cycle;
 

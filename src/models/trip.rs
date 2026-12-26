@@ -11,24 +11,34 @@ use crate::models::{
 };
 
 /// Chuyến chở hàng của một đơn, chuyến chạy rỗng, hoặc chuyến đưa xe đi bảo dưỡng.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Enum)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Enum, halogen::HasLabel, halogen::HasOptions)]
 #[serde(rename_all = "snake_case")]
 pub enum TripKind {
+    #[label("Chở hàng")]
     Cargo,
+    #[label("Chạy rỗng")]
     Empty,
+    #[label("BDSC")]
     Maintenance,
 }
 
 /// Trạng thái dùng chung cho cả chuyến và đơn của nó. `Handover` là đang chờ lái xe khác nhận bàn giao.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum, halogen::HasLabel, halogen::HasOptions)]
 #[serde(rename_all = "snake_case")]
 pub enum TripStatus {
+    #[label("Chờ chạy")]
     Pending,
+    #[label("Đã bắt đầu")]
     Started,
+    #[label("Đang giao")]
     Delivering,
+    #[label("Đã giao")]
     Delivered,
+    #[label("Chờ đổi lái")]
     Handover,
+    #[label("Hoàn thành")]
     Completed,
+    #[label("Đã hủy")]
     Cancelled,
 }
 
