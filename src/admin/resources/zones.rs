@@ -10,9 +10,10 @@ use crate::models::{Area, User, Zone, ZonePolicy};
     model = Zone,
     policy = ZonePolicy,
     slug = "zones",
-    navigation_group = AdminNavGroup::Management,
-    navigation_icon = Icon::MapPin,
-    navigation_label = "Vùng",
+    navigation_group = AdminNavGroup::FreightAndBilling,
+    navigation_icon = Icon::LayoutGrid,
+    navigation_label = "Khu vực tính cước",
+    navigation_sort = 1,
     record_title_attribute = Zone::name
 )]
 impl halogen::ResourceHooks for ZoneResource {

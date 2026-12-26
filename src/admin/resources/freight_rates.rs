@@ -71,8 +71,9 @@ impl ResourceAction<FreightRateResource> for ImportFreightRatesAction {
     input = FreightRateInput,
     slug = "freight-rates",
     navigation_group = AdminNavGroup::FreightAndBilling,
-    navigation_icon = Icon::BadgeDollarSign,
-    navigation_label = "Bảng giá cước",
+    navigation_icon = Icon::CircleDollarSign,
+    navigation_label = "Đơn giá vận chuyển",
+    navigation_sort = 2,
     database_transactions = false
 )]
 impl halogen::ResourceHooks for FreightRateResource {

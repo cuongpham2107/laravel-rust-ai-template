@@ -7,7 +7,8 @@ use laravel::time::Timestamp;
 use laravel::time::civil::{self, Date};
 
 use crate::config::tms::TmsConfig;
-use crate::models::{Vehicle, VehicleKmCycle};
+use crate::models::{User, Vehicle, VehicleKmCycle};
+use crate::services::activity_log::{self, ActivityEntry};
 
 const VIETNAM_TZ: &str = "Asia/Ho_Chi_Minh";
 
@@ -108,6 +109,80 @@ pub async fn close_due_cycles() -> laravel::Result<()> {
     }
 
     Ok(())
+}
+
+/// Cập nhật định mức km và đơn giá vượt cho một kỳ km, tính lại km vượt và tiền vượt trong giao dịch
+/// khóa dòng kỳ; kỳ đang chạy cũng cập nhật định mức của xe cho các kỳ sau.
+pub async fn update_cycle_limit(
+    cycle_id: u64,
+    km_limit: Decimal,
+    over_fee_per_km: Decimal,
+    actor: &User,
+) -> laravel::Result<VehicleKmCycle> {
+    let km_limit_i32 = if km_limit.is_integer() {
+        km_limit
+            .to_i64()
+            .and_then(|value| i32::try_from(value).ok())
+            .filter(|value| (1_000..=100_000).contains(value))
+            .ok_or_else(|| laravel::Error::msg("km limit must be between 1000 and 100000"))?
+    } else {
+        return Err(laravel::Error::msg("km limit must be an integer"));
+    };
+
+    let updated = db::transaction_with_attempts(3, async |_| {
+        let mut cycle = VehicleKmCycle::query().lock_for_update().find_or_fail(cycle_id).await?;
+
+        let km_run = match (&cycle.km_run, &cycle.end_km) {
+            (Some(km_run), _) => km_run.clone(),
+            (None, Some(end_km)) => {
+                let run = end_km - &cycle.start_km;
+                if run > Decimal::from(0) { run } else { Decimal::from(0) }
+            }
+            (None, None) => Decimal::from(0),
+        };
+        let (over_km, over_fee) = if cycle.tracks_km_over {
+            let over_km = km_over_limit(&km_run, km_limit_i32);
+            let over_fee = &over_km * &over_fee_per_km;
+            (over_km, over_fee)
+        } else {
+            (Decimal::from(0), Decimal::from(0))
+        };
+
+        update!(cycle {
+            km_limit: km_limit_i32,
+            over_fee_per_km: over_fee_per_km.clone(),
+            over_km: over_km,
+            over_fee: over_fee,
+        })
+        .await?;
+
+        if cycle.cycle_start == cycle_bounds_for(laravel::now().timestamp()).0 {
+            let mut vehicle = Vehicle::query()
+                .lock_for_update()
+                .find_or_fail(cycle.vehicle_id)
+                .await?;
+            update!(vehicle { km_limit: km_limit_i32 }).await?;
+        }
+
+        Ok(cycle)
+    })
+    .await?;
+
+    Box::pin(activity_log::record(ActivityEntry {
+        actor_id: Some(actor.id),
+        subject_type: "vehicle_km_cycle".to_owned(),
+        subject_id: updated.id,
+        event: "limit_updated".to_owned(),
+        description: format!("Cập nhật km định mức kỳ #{} thành {} km", updated.id, km_limit_i32),
+        properties: serde_json::json!({
+            "vehicle_id": updated.vehicle_id,
+            "km_limit": km_limit_i32,
+            "over_fee_per_km": over_fee_per_km.to_string(),
+        }),
+    }))
+    .await?;
+
+    Ok(updated)
 }
 
 fn km_over_limit(km_run: &Decimal, km_limit: i32) -> Decimal {

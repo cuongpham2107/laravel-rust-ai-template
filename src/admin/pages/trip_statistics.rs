@@ -31,14 +31,15 @@ pub struct TripStatisticsReport;
 impl PanelPage for TripStatisticsReport {
     type User = User;
     const SLUG: &'static str = "trip-statistics";
-    const NAVIGATION_ICON: Option<Icon> = Some(Icon::FileSpreadsheet);
+    const NAVIGATION_ICON: Option<Icon> = Some(Icon::Table);
+    const NAVIGATION_SORT: Option<i32> = Some(0);
 
     fn title() -> Label {
         "Tổng hợp cước & Chốt cước".into()
     }
 
     fn navigation_label() -> Label {
-        "Tổng hợp cước".into()
+        "Bảng kê".into()
     }
 
     fn navigation_group() -> Option<Label> {

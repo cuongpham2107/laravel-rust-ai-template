@@ -124,10 +124,22 @@ pub fn status_options() -> Vec<(&'static str, &'static str)> {
     model = Order,
     policy = OrderPolicy,
     navigation_group = AdminNavGroup::Operations,
+    navigation_icon = Icon::FileText,
     navigation_label = "Đơn hàng",
+    navigation_sort = 2,
     record_title_attribute = Order::order_code
 )]
 impl halogen::ResourceHooks for OrderResource {
+    async fn navigation_badge(user: &User, _parent: &()) -> laravel::Result<Option<halogen::Badge>> {
+        if !user.has_permission("ViewAny:Order").await? {
+            return Ok(None);
+        }
+        let count = Order::apply_status_filter(Order::query(), OrderStatus::Draft)
+            .count()
+            .await?;
+        Ok((count > 0).then(|| halogen::Badge::new(count)))
+    }
+
     fn query(query: Builder<Order>, _user: Option<&User>, _configuration: &()) -> Builder<Order> {
         query.with(Order::trip)
     }

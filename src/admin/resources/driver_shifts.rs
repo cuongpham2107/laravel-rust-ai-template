@@ -172,8 +172,10 @@ impl halogen::Action<DriverShiftResource> for EndShiftOnBehalf {
 #[halogen::resource(
     model = DriverShift,
     policy = DriverShiftPolicy,
-    navigation_group = AdminNavGroup::Operations,
-    navigation_label = "Ca trực"
+    navigation_group = AdminNavGroup::Activities,
+    navigation_icon = Icon::Clock,
+    navigation_label = "Ca trực",
+    navigation_sort = 1
 )]
 impl halogen::ResourceHooks for DriverShiftResource {
     fn query(query: Builder<DriverShift>, _user: Option<&User>, _configuration: &()) -> Builder<DriverShift> {

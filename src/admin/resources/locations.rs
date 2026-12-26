@@ -34,8 +34,9 @@ fn validate_zone_requirement(data: &FormData<Location>, existing: Option<&Locati
     policy = LocationPolicy,
     slug = "locations",
     navigation_group = AdminNavGroup::Management,
-    navigation_icon = Icon::Navigation,
+    navigation_icon = Icon::MapPin,
     navigation_label = "Địa điểm",
+    navigation_sort = 1,
     record_title_attribute = Location::name
 )]
 impl halogen::ResourceHooks for LocationResource {

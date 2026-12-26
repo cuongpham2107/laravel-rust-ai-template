@@ -563,10 +563,23 @@ impl halogen::Action<TripResource> for DownloadTripPhotos {
     model = Trip,
     policy = TripPolicy,
     navigation_group = AdminNavGroup::Operations,
+    navigation_icon = Icon::Map,
     navigation_label = "Chuyến đi",
+    navigation_sort = 2,
     record_title_attribute = Trip::trip_code
 )]
 impl halogen::ResourceHooks for TripResource {
+    async fn navigation_badge(user: &User, _parent: &()) -> laravel::Result<Option<halogen::Badge>> {
+        if !user.has_permission("ViewAny:Trip").await? {
+            return Ok(None);
+        }
+        let count = TripKmReport::query()
+            .filter(TripKmReport::status.eq(KmReportStatus::Pending))
+            .count()
+            .await?;
+        Ok((count > 0).then(|| halogen::Badge::new(count)))
+    }
+
     fn query(query: Builder<Trip>, _user: Option<&User>, _configuration: &()) -> Builder<Trip> {
         query.with((Trip::legs, Trip::checkpoints))
     }

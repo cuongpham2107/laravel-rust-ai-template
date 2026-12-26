@@ -1,16 +1,23 @@
+use std::collections::{BTreeMap, BTreeSet};
+
 use halogen::widgets::{ChartWidget, Context, Dataset, Stat, StatsOverviewWidget, Widget};
 use laravel::db;
 use laravel::numeric::Decimal;
 use laravel::prelude::*;
 use laravel::time::civil::{Date, date};
 use laravel::time::{Timestamp, ToSpan};
+use serde::Serialize;
 
-use crate::models::{Document, Order, Trip, TripKmReport, TripLeg, TripSettlement, User, VehicleKmCycle};
+use crate::admin::pages::dashboard::DashboardPeriodFilter;
+use crate::models::{
+    Document, Order, Trip, TripKmReport, TripLeg, TripSettlement, TripStatus, User, Vehicle, VehicleAvailability,
+    VehicleKmCycle,
+};
 
 const VIETNAM_TZ: &str = "Asia/Ho_Chi_Minh";
 const EXPIRING_DAYS: i64 = 30;
 
-/// Thống kê tổng quan vận hành của Dashboard, tính theo ngày và tháng giờ Việt Nam.
+/// Thống kê tổng quan vận hành của Dashboard, tính theo ngày và kỳ lọc giờ Việt Nam.
 #[derive(Clone, Debug)]
 pub struct DashboardStats {
     pub today_trips: usize,
@@ -19,6 +26,16 @@ pub struct DashboardStats {
     pub pending_handovers: usize,
     pub pending_km_reports: usize,
     pub expiring_documents: usize,
+}
+
+/// Hàng thẻ tóm tắt ca trực lái xe hiển thị trên báo cáo trực ca.
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct DriverDutySummaryWidget {
+    pub total_shifts: usize,
+    pub total_credit_x: f64,
+    pub total_work_hours: f64,
+    pub total_wait_hours: f64,
+    pub total_km_reports: usize,
 }
 
 #[derive(db::FromRow)]
@@ -58,6 +75,18 @@ struct OverCycleRow {
     over_fee: f64,
 }
 
+#[derive(db::FromRow)]
+struct LabelCountRow {
+    label: String,
+    total: i64,
+}
+
+#[derive(db::FromRow)]
+struct PeriodMoneyRow {
+    period: String,
+    total: f64,
+}
+
 fn vn_now() -> (Date, Date) {
     let local = laravel::now()
         .in_tz(VIETNAM_TZ)
@@ -81,31 +110,34 @@ pub fn month_bounds(year: i32, month: u8) -> (Timestamp, Timestamp) {
     (vn_midnight(first), vn_midnight(next))
 }
 
-/// Thống kê vận hành cho Dashboard.
+/// Thống kê vận hành cho Dashboard theo kỳ mặc định (tháng này).
 pub async fn dashboard_stats() -> laravel::Result<DashboardStats> {
-    let (today, month_start) = vn_now();
+    dashboard_stats_for(&DashboardPeriodFilter::default()).await
+}
+
+/// Thống kê vận hành cho Dashboard theo kỳ lọc đã chọn.
+pub async fn dashboard_stats_for(filters: &DashboardPeriodFilter) -> laravel::Result<DashboardStats> {
+    let (today, _) = vn_now();
     let today_start = vn_midnight(today);
     let tomorrow_start = vn_midnight(today.plus(1.day()));
-    let month_start_ts = vn_midnight(month_start);
-    let month_end = month_start.plus(1.month());
-    let month_end_ts = vn_midnight(month_end);
+    let (period_start, period_end) = filters.bounds();
 
     let today_trips = Trip::query()
         .filter(Trip::completed_at.ge(today_start) & Trip::completed_at.lt(tomorrow_start))
         .count()
         .await?;
 
-    let month_trips_rows = Trip::query()
-        .filter(Trip::completed_at.ge(month_start_ts) & Trip::completed_at.lt(month_end_ts))
+    let period_trips = Trip::query()
+        .filter(Trip::completed_at.ge(period_start) & Trip::completed_at.lt(period_end))
         .get()
         .await?;
-    let month_trip_ids: Vec<u64> = month_trips_rows.iter().map(|trip| trip.id).collect();
+    let period_trip_ids: Vec<u64> = period_trips.iter().map(|trip| trip.id).collect();
 
-    let month_km = if month_trip_ids.is_empty() {
+    let period_km = if period_trip_ids.is_empty() {
         Decimal::from(0)
     } else {
         let legs = TripLeg::query()
-            .filter(TripLeg::trip_id.is_in(&month_trip_ids))
+            .filter(TripLeg::trip_id.is_in(&period_trip_ids))
             .get()
             .await?;
         legs.iter()
@@ -113,7 +145,7 @@ pub async fn dashboard_stats() -> laravel::Result<DashboardStats> {
     };
 
     let pending_handovers = Trip::query()
-        .filter(Trip::status.eq(crate::models::TripStatus::Handover))
+        .filter(Trip::status.eq(TripStatus::Handover))
         .count()
         .await?;
 
@@ -132,8 +164,8 @@ pub async fn dashboard_stats() -> laravel::Result<DashboardStats> {
 
     Ok(DashboardStats {
         today_trips: usize::try_from(today_trips)?,
-        month_trips: month_trip_ids.len(),
-        month_km,
+        month_trips: period_trip_ids.len(),
+        month_km: period_km,
         pending_handovers: usize::try_from(pending_handovers)?,
         pending_km_reports: usize::try_from(pending_km_reports)?,
         expiring_documents: usize::try_from(expiring_documents)?,
@@ -145,18 +177,26 @@ pub async fn can_view_financial_widgets(user: &User) -> laravel::Result<bool> {
     crate::models::AdminPolicy::view_financial_widgets(user).await
 }
 
+pub type OperationsStatsWidget = OperationalStatsWidget;
+pub type FleetComplianceAlertWidget = DocumentExpiryAlertWidget;
+pub type DispatchActionRequiredWidget = DispatchAlertWidget;
+pub type TripKmTrendChartWidget = KmTrendChartWidget;
+pub type TripOperatingTimeChartWidget = WorkHoursTrendChartWidget;
+pub type RentedVehicleTrendChartWidget = ExternalVehicleChartWidget;
+pub type HhhkVolumeTrendChartWidget = CargoVolumeChartWidget;
+
 #[derive(Widget)]
 pub struct OperationalStatsWidget;
 
 impl Widget for OperationalStatsWidget {
     type User = User;
-    type Filters = ();
+    type Filters = DashboardPeriodFilter;
     type Content = StatsOverviewWidget;
 
     const HEADING: Option<&'static str> = Some("Thống kê vận hành");
 
-    async fn content(_context: &Context<'_, Self>) -> laravel::Result<StatsOverviewWidget> {
-        let stats = dashboard_stats().await?;
+    async fn content(context: &Context<'_, Self>) -> laravel::Result<StatsOverviewWidget> {
+        let stats = dashboard_stats_for(context.filters()).await?;
         let km = stats.month_km.to_f64().unwrap_or(0.0);
 
         Ok(StatsOverviewWidget::new([
@@ -184,7 +224,7 @@ pub struct DocumentExpiryAlertWidget;
 
 impl Widget for DocumentExpiryAlertWidget {
     type User = User;
-    type Filters = ();
+    type Filters = DashboardPeriodFilter;
     type Content = StatsOverviewWidget;
 
     const HEADING: Option<&'static str> = Some("Cảnh báo giấy tờ");
@@ -220,13 +260,13 @@ pub struct DispatchAlertWidget;
 
 impl Widget for DispatchAlertWidget {
     type User = User;
-    type Filters = ();
+    type Filters = DashboardPeriodFilter;
     type Content = StatsOverviewWidget;
 
     const HEADING: Option<&'static str> = Some("Việc điều phối cần xử lý");
 
-    async fn content(_context: &Context<'_, Self>) -> laravel::Result<StatsOverviewWidget> {
-        let stats = dashboard_stats().await?;
+    async fn content(context: &Context<'_, Self>) -> laravel::Result<StatsOverviewWidget> {
+        let stats = dashboard_stats_for(context.filters()).await?;
         let pending_orders = Order::query().filter(Order::cancelled_at.is_null()).count().await?;
         let open_cycles = VehicleKmCycle::query()
             .filter(VehicleKmCycle::cycle_end.is_null())
@@ -253,15 +293,13 @@ pub struct TripTrendChartWidget;
 
 impl Widget for TripTrendChartWidget {
     type User = User;
-    type Filters = ();
+    type Filters = DashboardPeriodFilter;
     type Content = ChartWidget;
 
     const HEADING: Option<&'static str> = Some("Xu hướng chuyến theo ngày");
 
-    async fn content(_context: &Context<'_, Self>) -> laravel::Result<ChartWidget> {
-        let (_, month_start) = vn_now();
-        let from = vn_midnight(month_start);
-        let to = vn_midnight(month_start.plus(1.month()));
+    async fn content(context: &Context<'_, Self>) -> laravel::Result<ChartWidget> {
+        let (from, to) = context.filters().bounds();
         let rows: Vec<DailyTripRow> = db::query!(
             "SELECT to_char(completed_at AT TIME ZONE 'Asia/Ho_Chi_Minh', 'YYYY-MM-DD') AS day,
                     COUNT(*)::bigint AS total
@@ -283,19 +321,138 @@ impl Widget for TripTrendChartWidget {
 }
 
 #[derive(Widget)]
+pub struct VehicleStatusChartWidget;
+
+impl Widget for VehicleStatusChartWidget {
+    type User = User;
+    type Filters = DashboardPeriodFilter;
+    type Content = ChartWidget;
+
+    const HEADING: Option<&'static str> = Some("Cơ cấu trạng thái phương tiện");
+
+    async fn content(_context: &Context<'_, Self>) -> laravel::Result<ChartWidget> {
+        let vehicles = Vehicle::query()
+            .filter(Vehicle::is_not_deleted() & Vehicle::is_active.eq(true))
+            .get()
+            .await?;
+        let running_vehicle_ids: BTreeSet<u64> = Trip::query()
+            .filter(Trip::status.is_in([TripStatus::Started, TripStatus::Delivering, TripStatus::Delivered]))
+            .get()
+            .await?
+            .into_iter()
+            .map(|trip| trip.vehicle_id)
+            .collect();
+
+        let active = vehicles
+            .iter()
+            .filter(|vehicle| running_vehicle_ids.contains(&vehicle.id))
+            .count();
+        let available = vehicles
+            .iter()
+            .filter(|vehicle| {
+                vehicle.availability == VehicleAvailability::Available && !running_vehicle_ids.contains(&vehicle.id)
+            })
+            .count();
+        let off = vehicles
+            .iter()
+            .filter(|vehicle| vehicle.availability == VehicleAvailability::Off)
+            .count();
+        let maintenance = vehicles
+            .iter()
+            .filter(|vehicle| vehicle.availability == VehicleAvailability::Maintenance)
+            .count();
+
+        Ok(ChartWidget::bar()
+            .labels(["Đang chạy", "Sẵn sàng", "Nghỉ", "Bảo dưỡng"])
+            .dataset(Dataset::new(
+                "Số xe",
+                [active as f64, available as f64, off as f64, maintenance as f64],
+            )))
+    }
+}
+
+#[derive(Widget)]
+pub struct OrderAreaChartWidget;
+
+impl Widget for OrderAreaChartWidget {
+    type User = User;
+    type Filters = DashboardPeriodFilter;
+    type Content = ChartWidget;
+
+    const HEADING: Option<&'static str> = Some("Đơn hàng theo khu vực");
+
+    async fn content(context: &Context<'_, Self>) -> laravel::Result<ChartWidget> {
+        let (from, to) = context.filters().bounds();
+        let rows: Vec<LabelCountRow> = db::query!(
+            "SELECT COALESCE(a.name, 'Chưa xác định') AS label,
+                    COUNT(*)::bigint AS total
+             FROM orders o
+             LEFT JOIN areas a ON a.id = o.area_id
+             WHERE o.cancelled_at IS NULL
+               AND ((o.planned_loading_at >= {from} AND o.planned_loading_at < {to})
+                    OR (o.planned_loading_at IS NULL AND o.created_at >= {from} AND o.created_at < {to}))
+             GROUP BY 1
+             ORDER BY total DESC, label ASC"
+        )
+        .select_as()
+        .await?;
+
+        let labels: Vec<String> = rows.iter().map(|row| row.label.clone()).collect();
+        let values: Vec<f64> = rows.iter().map(|row| row.total as f64).collect();
+
+        Ok(ChartWidget::bar()
+            .horizontal()
+            .labels(labels)
+            .dataset(Dataset::new("Số đơn", values)))
+    }
+}
+
+#[derive(Widget)]
+pub struct OrderTypeChartWidget;
+
+impl Widget for OrderTypeChartWidget {
+    type User = User;
+    type Filters = DashboardPeriodFilter;
+    type Content = ChartWidget;
+
+    const HEADING: Option<&'static str> = Some("Cơ cấu loại hàng hoá");
+
+    async fn content(context: &Context<'_, Self>) -> laravel::Result<ChartWidget> {
+        let (from, to) = context.filters().bounds();
+        let rows: Vec<LabelCountRow> = db::query!(
+            "SELECT CASE WHEN o.order_type = 'HHHK' THEN 'HHHK' ELSE 'Hàng ngoài' END AS label,
+                    COUNT(*)::bigint AS total
+             FROM orders o
+             WHERE o.cancelled_at IS NULL
+               AND ((o.planned_loading_at >= {from} AND o.planned_loading_at < {to})
+                    OR (o.planned_loading_at IS NULL AND o.created_at >= {from} AND o.created_at < {to}))
+             GROUP BY 1
+             ORDER BY 1"
+        )
+        .select_as()
+        .await?;
+
+        let labels: Vec<String> = rows.iter().map(|row| row.label.clone()).collect();
+        let values: Vec<f64> = rows.iter().map(|row| row.total as f64).collect();
+
+        Ok(ChartWidget::bar()
+            .labels(labels)
+            .dataset(Dataset::new("Số đơn", values)))
+    }
+}
+
+#[derive(Widget)]
 pub struct KmTrendChartWidget;
 
 impl Widget for KmTrendChartWidget {
     type User = User;
-    type Filters = ();
+    type Filters = DashboardPeriodFilter;
     type Content = ChartWidget;
 
     const HEADING: Option<&'static str> = Some("Xu hướng km theo ngày");
 
-    async fn content(_context: &Context<'_, Self>) -> laravel::Result<ChartWidget> {
-        let (_, month_start) = vn_now();
-        let from = vn_midnight(month_start);
-        let to = vn_midnight(month_start.plus(1.month()));
+    async fn content(context: &Context<'_, Self>) -> laravel::Result<ChartWidget> {
+        let (from, to) = context.filters().bounds();
         let rows: Vec<DailyKmRow> = db::query!(
             "SELECT to_char(t.completed_at AT TIME ZONE 'Asia/Ho_Chi_Minh', 'YYYY-MM-DD') AS day,
                     COALESCE(SUM(l.loaded_km + l.empty_km), 0)::double precision AS total
@@ -320,15 +477,13 @@ pub struct WorkHoursTrendChartWidget;
 
 impl Widget for WorkHoursTrendChartWidget {
     type User = User;
-    type Filters = ();
+    type Filters = DashboardPeriodFilter;
     type Content = ChartWidget;
 
     const HEADING: Option<&'static str> = Some("Xu hướng giờ chạy theo ngày");
 
-    async fn content(_context: &Context<'_, Self>) -> laravel::Result<ChartWidget> {
-        let (_, month_start) = vn_now();
-        let from = vn_midnight(month_start);
-        let to = vn_midnight(month_start.plus(1.month()));
+    async fn content(context: &Context<'_, Self>) -> laravel::Result<ChartWidget> {
+        let (from, to) = context.filters().bounds();
         let now = laravel::now();
         let rows: Vec<DailyHoursRow> = db::query!(
             "SELECT to_char(started_at AT TIME ZONE 'Asia/Ho_Chi_Minh', 'YYYY-MM-DD') AS day,
@@ -355,15 +510,13 @@ pub struct ExternalVehicleChartWidget;
 
 impl Widget for ExternalVehicleChartWidget {
     type User = User;
-    type Filters = ();
+    type Filters = DashboardPeriodFilter;
     type Content = ChartWidget;
 
     const HEADING: Option<&'static str> = Some("Xe thuê ngoài theo ngày");
 
-    async fn content(_context: &Context<'_, Self>) -> laravel::Result<ChartWidget> {
-        let (_, month_start) = vn_now();
-        let from = vn_midnight(month_start);
-        let to = vn_midnight(month_start.plus(1.month()));
+    async fn content(context: &Context<'_, Self>) -> laravel::Result<ChartWidget> {
+        let (from, to) = context.filters().bounds();
         let rows: Vec<DailyTripRow> = db::query!(
             "SELECT to_char(t.completed_at AT TIME ZONE 'Asia/Ho_Chi_Minh', 'YYYY-MM-DD') AS day,
                     COUNT(*)::bigint AS total
@@ -391,15 +544,13 @@ pub struct CargoVolumeChartWidget;
 
 impl Widget for CargoVolumeChartWidget {
     type User = User;
-    type Filters = ();
+    type Filters = DashboardPeriodFilter;
     type Content = ChartWidget;
 
     const HEADING: Option<&'static str> = Some("Sản lượng hàng hóa theo ngày");
 
-    async fn content(_context: &Context<'_, Self>) -> laravel::Result<ChartWidget> {
-        let (_, month_start) = vn_now();
-        let from = vn_midnight(month_start);
-        let to = vn_midnight(month_start.plus(1.month()));
+    async fn content(context: &Context<'_, Self>) -> laravel::Result<ChartWidget> {
+        let (from, to) = context.filters().bounds();
         let rows: Vec<DailyKmRow> = db::query!(
             "SELECT to_char(t.completed_at AT TIME ZONE 'Asia/Ho_Chi_Minh', 'YYYY-MM-DD') AS day,
                     COALESCE(SUM(COALESCE(o.chargeable_weight, o.total_weight, 0)), 0)::double precision AS total
@@ -427,7 +578,7 @@ pub struct VehicleKmOverChartWidget;
 
 impl Widget for VehicleKmOverChartWidget {
     type User = User;
-    type Filters = ();
+    type Filters = DashboardPeriodFilter;
     type Content = ChartWidget;
 
     const HEADING: Option<&'static str> = Some("Km vượt định mức theo xe");
@@ -472,19 +623,132 @@ impl Widget for VehicleKmOverChartWidget {
 }
 
 #[derive(Widget)]
+pub struct OperationsKpiTrendChartWidget;
+
+impl Widget for OperationsKpiTrendChartWidget {
+    type User = User;
+    type Filters = DashboardPeriodFilter;
+    type Content = ChartWidget;
+
+    const HEADING: Option<&'static str> = Some("So sánh 6 chỉ số vận hành");
+
+    async fn content(context: &Context<'_, Self>) -> laravel::Result<ChartWidget> {
+        let (from, to) = context.filters().bounds();
+        let mut series: BTreeMap<String, [f64; 6]> = BTreeMap::new();
+
+        let trips: Vec<DailyTripRow> = db::query!(
+            "SELECT to_char(completed_at AT TIME ZONE 'Asia/Ho_Chi_Minh', 'YYYY-MM-DD') AS day,
+                    COUNT(*)::bigint AS total
+             FROM trips
+             WHERE completed_at >= {from} AND completed_at < {to}
+             GROUP BY 1
+             ORDER BY 1"
+        )
+        .select_as()
+        .await?;
+        for row in trips {
+            series.entry(row.day).or_default()[0] = row.total as f64;
+        }
+
+        let km_rows: Vec<DailyKmRow> = db::query!(
+            "SELECT to_char(t.completed_at AT TIME ZONE 'Asia/Ho_Chi_Minh', 'YYYY-MM-DD') AS day,
+                    COALESCE(SUM(l.loaded_km + l.empty_km), 0)::double precision AS total
+             FROM trips t
+             INNER JOIN trip_legs l ON l.trip_id = t.id
+             WHERE t.completed_at >= {from} AND t.completed_at < {to}
+             GROUP BY 1
+             ORDER BY 1"
+        )
+        .select_as()
+        .await?;
+        for row in km_rows {
+            series.entry(row.day).or_default()[1] = row.total;
+        }
+
+        let shifts: Vec<DailyTripRow> = db::query!(
+            "SELECT to_char(started_at AT TIME ZONE 'Asia/Ho_Chi_Minh', 'YYYY-MM-DD') AS day,
+                    COUNT(*)::bigint AS total
+             FROM driver_shifts
+             WHERE started_at >= {from} AND started_at < {to}
+             GROUP BY 1
+             ORDER BY 1"
+        )
+        .select_as()
+        .await?;
+        for row in shifts {
+            series.entry(row.day).or_default()[2] = row.total as f64;
+        }
+
+        let orders: Vec<DailyTripRow> = db::query!(
+            "SELECT to_char(COALESCE(planned_loading_at, created_at) AT TIME ZONE 'Asia/Ho_Chi_Minh', 'YYYY-MM-DD') AS day,
+                    COUNT(*)::bigint AS total
+             FROM orders
+             WHERE cancelled_at IS NULL
+               AND ((planned_loading_at >= {from} AND planned_loading_at < {to})
+                    OR (planned_loading_at IS NULL AND created_at >= {from} AND created_at < {to}))
+             GROUP BY 1
+             ORDER BY 1"
+        )
+        .select_as()
+        .await?;
+        for row in orders {
+            series.entry(row.day).or_default()[3] = row.total as f64;
+        }
+
+        let km_reports: Vec<DailyTripRow> = db::query!(
+            "SELECT to_char(created_at AT TIME ZONE 'Asia/Ho_Chi_Minh', 'YYYY-MM-DD') AS day,
+                    COUNT(*)::bigint AS total
+             FROM trip_km_reports
+             WHERE created_at >= {from} AND created_at < {to}
+             GROUP BY 1
+             ORDER BY 1"
+        )
+        .select_as()
+        .await?;
+        for row in km_reports {
+            series.entry(row.day).or_default()[4] = row.total as f64;
+        }
+
+        let overtime: Vec<DailyTripRow> = db::query!(
+            "SELECT to_char(created_at AT TIME ZONE 'Asia/Ho_Chi_Minh', 'YYYY-MM-DD') AS day,
+                    COUNT(*)::bigint AS total
+             FROM overtime_registrations
+             WHERE created_at >= {from} AND created_at < {to}
+             GROUP BY 1
+             ORDER BY 1"
+        )
+        .select_as()
+        .await?;
+        for row in overtime {
+            series.entry(row.day).or_default()[5] = row.total as f64;
+        }
+
+        let labels: Vec<String> = series.keys().cloned().collect();
+        let values_at = |index: usize| -> Vec<f64> { series.values().map(|values| values[index]).collect() };
+
+        Ok(ChartWidget::line()
+            .labels(labels)
+            .dataset(Dataset::new("Chuyến", values_at(0)))
+            .dataset(Dataset::new("Km", values_at(1)))
+            .dataset(Dataset::new("Ca trực", values_at(2)))
+            .dataset(Dataset::new("Đơn hàng", values_at(3)))
+            .dataset(Dataset::new("Báo sai km", values_at(4)))
+            .dataset(Dataset::new("Tăng ca", values_at(5))))
+    }
+}
+
+#[derive(Widget)]
 pub struct BillingOverviewStatsWidget;
 
 impl Widget for BillingOverviewStatsWidget {
     type User = User;
-    type Filters = ();
+    type Filters = DashboardPeriodFilter;
     type Content = StatsOverviewWidget;
 
     const HEADING: Option<&'static str> = Some("Doanh thu vận chuyển");
 
-    async fn content(_context: &Context<'_, Self>) -> laravel::Result<StatsOverviewWidget> {
-        let (_, month_start) = vn_now();
-        let from = vn_midnight(month_start);
-        let to = vn_midnight(month_start.plus(1.month()));
+    async fn content(context: &Context<'_, Self>) -> laravel::Result<StatsOverviewWidget> {
+        let (from, to) = context.filters().bounds();
 
         let settlements = TripSettlement::query()
             .filter(
@@ -515,15 +779,13 @@ pub struct ExternalRevenueChartWidget;
 
 impl Widget for ExternalRevenueChartWidget {
     type User = User;
-    type Filters = ();
+    type Filters = DashboardPeriodFilter;
     type Content = ChartWidget;
 
     const HEADING: Option<&'static str> = Some("Doanh thu theo ngày");
 
-    async fn content(_context: &Context<'_, Self>) -> laravel::Result<ChartWidget> {
-        let (_, month_start) = vn_now();
-        let from = vn_midnight(month_start);
-        let to = vn_midnight(month_start.plus(1.month()));
+    async fn content(context: &Context<'_, Self>) -> laravel::Result<ChartWidget> {
+        let (from, to) = context.filters().bounds();
         let rows: Vec<DailyMoneyRow> = db::query!(
             "SELECT to_char(s.settled_at AT TIME ZONE 'Asia/Ho_Chi_Minh', 'YYYY-MM-DD') AS day,
                     COALESCE(SUM(s.total), 0)::double precision AS total
@@ -545,19 +807,49 @@ impl Widget for ExternalRevenueChartWidget {
 }
 
 #[derive(Widget)]
+pub struct VehicleKmOverCostTrendChartWidget;
+
+impl Widget for VehicleKmOverCostTrendChartWidget {
+    type User = User;
+    type Filters = DashboardPeriodFilter;
+    type Content = ChartWidget;
+
+    const HEADING: Option<&'static str> = Some("Tiền vượt KM theo tháng");
+
+    async fn content(context: &Context<'_, Self>) -> laravel::Result<ChartWidget> {
+        let (from, to) = context.filters().bounds();
+        let rows: Vec<PeriodMoneyRow> = db::query!(
+            "SELECT to_char(cycle_start AT TIME ZONE 'Asia/Ho_Chi_Minh', 'YYYY-MM') AS period,
+                    COALESCE(SUM(over_fee), 0)::double precision AS total
+             FROM vehicle_km_cycles
+             WHERE tracks_km_over = true AND cycle_start >= {from} AND cycle_start < {to}
+             GROUP BY 1
+             ORDER BY 1"
+        )
+        .select_as()
+        .await?;
+
+        let labels: Vec<String> = rows.iter().map(|row| row.period.clone()).collect();
+        let values: Vec<f64> = rows.iter().map(|row| row.total).collect();
+
+        Ok(ChartWidget::bar()
+            .labels(labels)
+            .dataset(Dataset::new("Tiền vượt", values)))
+    }
+}
+
+#[derive(Widget)]
 pub struct TopCustomerBillingWidget;
 
 impl Widget for TopCustomerBillingWidget {
     type User = User;
-    type Filters = ();
+    type Filters = DashboardPeriodFilter;
     type Content = ChartWidget;
 
     const HEADING: Option<&'static str> = Some("Khách hàng doanh thu cao nhất");
 
-    async fn content(_context: &Context<'_, Self>) -> laravel::Result<ChartWidget> {
-        let (_, month_start) = vn_now();
-        let from = vn_midnight(month_start);
-        let to = vn_midnight(month_start.plus(1.month()));
+    async fn content(context: &Context<'_, Self>) -> laravel::Result<ChartWidget> {
+        let (from, to) = context.filters().bounds();
         let rows: Vec<CustomerMoneyRow> = db::query!(
             "SELECT s.customer_name AS customer_name,
                     COALESCE(SUM(s.total), 0)::double precision AS total

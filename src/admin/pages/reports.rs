@@ -79,46 +79,64 @@ pub fn register_dashboard_reports_and_maps(panel: Panel<User, halogen::Admin>) -
             route.get("/driver-duty-reports", driver_duty::show);
             route.get("/driver-monthly-km-reports", driver_monthly_km::show);
             route.get("/driver-monthly-km-reports/export", driver_monthly_km::export);
+            route.get(
+                "/driver-monthly-km-reports/trips/{trip}/timeline",
+                driver_monthly_km::timeline,
+            );
+            route.get(
+                "/driver-monthly-km-reports/{trip}/timeline",
+                driver_monthly_km::timeline,
+            );
             route.get("/driver-timesheet-reports", driver_timesheet::show);
             route.get("/driver-timesheet-reports/export", driver_timesheet::export);
             route.get("/vehicle-km-reports", vehicle_km::show);
             route.get("/vehicle-km-cycle-reports", vehicle_km_cycle::show);
+            route.post(
+                "/vehicle-km-cycle-reports/{cycle}/limit",
+                vehicle_km_cycle::update_limit,
+            );
             route.post("/vehicle-km-cycle-reports/import", vehicle_km_cycle::import);
+            route.post("/vehicle-km-cycle-reports/import-start-km", vehicle_km_cycle::import);
             google_map_tracking::routes(route);
         })
         .navigation_item(
-            NavigationItem::new("Báo cáo trực ca")
+            NavigationItem::new("Ca trực lái xe")
                 .url("/admin/driver-duty-reports")
-                .icon(Icon::Clock)
-                .group(AdminNavGroup::Activities)
+                .icon(Icon::ClipboardList)
+                .group(AdminNavGroup::Operations)
+                .sort(4)
                 .visible_for(AdminPolicy::view_driver_duty_report),
         )
         .navigation_item(
-            NavigationItem::new("Km tháng lái xe")
+            NavigationItem::new("Báo cáo tài xế")
                 .url("/admin/driver-monthly-km-reports")
-                .icon(Icon::Calendar)
-                .group(AdminNavGroup::Activities)
+                .icon(Icon::Truck)
+                .group(AdminNavGroup::Operations)
+                .sort(5)
                 .visible_for(AdminPolicy::view_driver_monthly_km_report),
         )
         .navigation_item(
             NavigationItem::new("Bảng công lái xe")
                 .url("/admin/driver-timesheet-reports")
-                .icon(Icon::Calendar)
-                .group(AdminNavGroup::Activities)
+                .icon(Icon::CalendarDays)
+                .group(AdminNavGroup::Operations)
+                .sort(6)
                 .visible_for(AdminPolicy::view_driver_timesheet_report),
         )
         .navigation_item(
             NavigationItem::new("Báo cáo km xe")
                 .url("/admin/vehicle-km-reports")
-                .icon(Icon::Gauge)
-                .group(AdminNavGroup::Activities)
+                .icon(Icon::ChartColumn)
+                .group(AdminNavGroup::Maintenance)
+                .sort(0)
                 .visible_for(AdminPolicy::view_vehicle_km_report),
         )
         .navigation_item(
-            NavigationItem::new("Kỳ km xe")
+            NavigationItem::new("Chốt KM over")
                 .url("/admin/vehicle-km-cycle-reports")
-                .icon(Icon::Gauge)
-                .group(AdminNavGroup::Activities)
+                .icon(Icon::Calculator)
+                .group(AdminNavGroup::Operations)
+                .sort(6)
                 .visible_for(AdminPolicy::view_vehicle_km_cycle),
         )
 }

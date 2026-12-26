@@ -59,8 +59,9 @@ impl ResourceAction<RouteTravelTimeResource> for ImportRouteTravelTimesAction {
     policy = RouteTravelTimePolicy,
     slug = "route-travel-times",
     navigation_group = AdminNavGroup::FreightAndBilling,
-    navigation_icon = Icon::Timer,
-    navigation_label = "Định mức tuyến",
+    navigation_icon = Icon::Clock,
+    navigation_label = "Định mức TG di chuyển",
+    navigation_sort = 5,
     database_transactions = false
 )]
 impl halogen::ResourceHooks for RouteTravelTimeResource {

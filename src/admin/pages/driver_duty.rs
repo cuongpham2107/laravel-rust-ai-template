@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use laravel::auth::Authenticated;
 use laravel::inertia::{self, Page, props};
@@ -10,7 +10,8 @@ use serde::Serialize;
 use crate::admin::pages::reports::{
     ReportQuery, credit_symbol, month_range, next_month_first, period, require_permission,
 };
-use crate::models::{DriverShift, ShiftType, TripLeg, User};
+use crate::admin::widgets::DriverDutySummaryWidget;
+use crate::models::{DriverShift, ShiftType, TripCharge, TripKmReport, TripLeg, User};
 use crate::support::km::{ShiftWindow, ShiftWork};
 
 #[derive(Serialize)]
@@ -58,6 +59,7 @@ pub async fn show(Authenticated(user): Authenticated<User>, Query(query): Query<
 
     let shift_ids: Vec<u64> = shifts.iter().map(|shift| shift.id).collect();
     let mut legs_by_shift: BTreeMap<u64, (f64, f64, usize, BTreeMap<u64, ()>)> = BTreeMap::new();
+    let mut trip_ids: BTreeSet<u64> = BTreeSet::new();
     if !shift_ids.is_empty() {
         let legs = TripLeg::query()
             .filter(TripLeg::shift_id.is_in(&shift_ids))
@@ -65,6 +67,7 @@ pub async fn show(Authenticated(user): Authenticated<User>, Query(query): Query<
             .await?;
         for leg in legs {
             let Some(shift_id) = leg.shift_id else { continue };
+            trip_ids.insert(leg.trip_id);
             let entry = legs_by_shift
                 .entry(shift_id)
                 .or_insert_with(|| (0.0, 0.0, 0, BTreeMap::new()));
@@ -113,6 +116,37 @@ pub async fn show(Authenticated(user): Authenticated<User>, Query(query): Query<
         })
         .collect();
 
+    let trip_id_list: Vec<u64> = trip_ids.into_iter().collect();
+    let total_wait_minutes = if trip_id_list.is_empty() {
+        0
+    } else {
+        TripCharge::query()
+            .filter(TripCharge::trip_id.is_in(&trip_id_list))
+            .get()
+            .await?
+            .iter()
+            .map(|charge| i64::from(charge.waiting_minutes))
+            .sum::<i64>()
+    };
+    let total_km_reports = if trip_id_list.is_empty() {
+        0
+    } else {
+        TripKmReport::query()
+            .filter(TripKmReport::trip_id.is_in(&trip_id_list))
+            .count()
+            .await?
+    };
+    let summary = DriverDutySummaryWidget {
+        total_shifts: rows.len(),
+        total_credit_x: rows.iter().map(|row| row.credit_value).sum(),
+        total_work_hours: rows
+            .iter()
+            .map(|row| f64::from(row.day_minutes + row.night_minutes) / 60.0)
+            .sum(),
+        total_wait_hours: total_wait_minutes as f64 / 60.0,
+        total_km_reports: usize::try_from(total_km_reports)?,
+    };
+
     Ok(inertia::render(
         "Admin/DriverDutyReport",
         props! {
@@ -121,6 +155,7 @@ pub async fn show(Authenticated(user): Authenticated<User>, Query(query): Query<
             from => from.to_string(),
             to => to.to_string(),
             rows => rows,
+            summary => summary,
         },
     ))
 }

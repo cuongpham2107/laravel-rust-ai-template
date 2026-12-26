@@ -61,6 +61,7 @@ const EXTRA_PERMISSIONS: &[(&str, &str, &str, Level)] = &[
     ("View:ActivityLog", "Hoạt động", "Xem nhật ký hoạt động", Level::X),
     ("View:GoogleMapTracking", "Hoạt động", "Xem bản đồ trực tiếp", Level::X),
     ("View:VehicleKmCycle", "Hoạt động", "Xem kỳ km xe", Level::X),
+    ("Update:VehicleKmCycle", "Hoạt động", "Sửa kỳ km xe", Level::X),
     ("View:DriverDutyReport", "Hoạt động", "Xem báo cáo trực ca", Level::X),
     (
         "View:DriverMonthlyKmReport",

@@ -21,15 +21,64 @@ interface DutyRow {
     trip_count: number;
 }
 
+interface DriverDutySummaryWidgetProps {
+    total_shifts: number;
+    total_credit_x: number;
+    total_work_hours: number;
+    total_wait_hours: number;
+    total_km_reports: number;
+}
+
 interface Props {
     year: number;
     month: number;
     from: string;
     to: string;
     rows: DutyRow[];
+    summary: DriverDutySummaryWidgetProps;
 }
 
-export default function DriverDutyReport({ year, month, rows }: Props) {
+function formatHours(value: number): string {
+    return `${value.toFixed(1)} giờ`;
+}
+
+function DriverDutySummaryWidget({
+    total_shifts,
+    total_credit_x,
+    total_work_hours,
+    total_wait_hours,
+    total_km_reports,
+}: DriverDutySummaryWidgetProps) {
+    return (
+        <section data-testid="driver-duty-summary-widget" className="rounded-lg border border-slate-200 bg-white p-4">
+            <h2 className="mb-3 text-base font-semibold text-slate-900">Tổng hợp ca trực lái xe</h2>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+                <div className="rounded border border-slate-100 p-3">
+                    <p className="text-sm text-slate-500">Tổng ca</p>
+                    <p className="text-xl font-semibold text-slate-900">{total_shifts}</p>
+                </div>
+                <div className="rounded border border-slate-100 p-3">
+                    <p className="text-sm text-slate-500">Tổng công X</p>
+                    <p className="text-xl font-semibold text-slate-900">{total_credit_x}</p>
+                </div>
+                <div className="rounded border border-slate-100 p-3">
+                    <p className="text-sm text-slate-500">Tổng giờ làm</p>
+                    <p className="text-xl font-semibold text-slate-900">{formatHours(total_work_hours)}</p>
+                </div>
+                <div className="rounded border border-slate-100 p-3">
+                    <p className="text-sm text-slate-500">Tổng giờ chờ kho</p>
+                    <p className="text-xl font-semibold text-slate-900">{formatHours(total_wait_hours)}</p>
+                </div>
+                <div className="rounded border border-slate-100 p-3">
+                    <p className="text-sm text-slate-500">Tổng báo sai km</p>
+                    <p className="text-xl font-semibold text-slate-900">{total_km_reports}</p>
+                </div>
+            </div>
+        </section>
+    );
+}
+
+export default function DriverDutyReport({ year, month, rows, summary }: Props) {
     return (
         <>
             <Head title="Báo cáo trực ca" />
@@ -46,6 +95,7 @@ export default function DriverDutyReport({ year, month, rows }: Props) {
                     </Link>
                 </div>
                 <ReportFilters action="/admin/driver-duty-reports" year={year} month={month} />
+                <DriverDutySummaryWidget {...summary} />
                 <div className="overflow-x-auto rounded-lg border border-slate-200">
                     <table className="min-w-full text-sm">
                         <thead className="bg-slate-50 text-left text-slate-600">

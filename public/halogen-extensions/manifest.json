@@ -26,7 +26,7 @@
     "isDynamicEntry": true
   },
   "resources/js/pages/Admin/DriverDutyReport.tsx": {
-    "file": "DriverDutyReport-DyzkiXPv.js",
+    "file": "DriverDutyReport-CRnI5auF.js",
     "name": "DriverDutyReport",
     "src": "resources/js/pages/Admin/DriverDutyReport.tsx",
     "isDynamicEntry": true,
@@ -35,7 +35,7 @@
     ]
   },
   "resources/js/pages/Admin/DriverMonthlyKmReport.tsx": {
-    "file": "DriverMonthlyKmReport-URy4AOZy.js",
+    "file": "DriverMonthlyKmReport-BE_5B20w.js",
     "name": "DriverMonthlyKmReport",
     "src": "resources/js/pages/Admin/DriverMonthlyKmReport.tsx",
     "isDynamicEntry": true,
@@ -53,7 +53,7 @@
     ]
   },
   "resources/js/pages/Admin/GoogleMapTracking.tsx": {
-    "file": "GoogleMapTracking-BrILbk6T.js",
+    "file": "GoogleMapTracking-DDCTsOkL.js",
     "name": "GoogleMapTracking",
     "src": "resources/js/pages/Admin/GoogleMapTracking.tsx",
     "isDynamicEntry": true
@@ -65,7 +65,7 @@
     "isDynamicEntry": true
   },
   "resources/js/pages/Admin/VehicleKmCycleReport.tsx": {
-    "file": "VehicleKmCycleReport-BC0H2JdK.js",
+    "file": "VehicleKmCycleReport-Ct2UNXo5.js",
     "name": "VehicleKmCycleReport",
     "src": "resources/js/pages/Admin/VehicleKmCycleReport.tsx",
     "isDynamicEntry": true,

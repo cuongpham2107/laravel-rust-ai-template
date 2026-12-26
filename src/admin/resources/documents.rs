@@ -157,9 +157,10 @@ impl ResourceAction<DocumentResource> for ImportDocumentsAction {
     model = Document,
     policy = DocumentPolicy,
     slug = "documents",
-    navigation_group = AdminNavGroup::Management,
+    navigation_group = AdminNavGroup::Maintenance,
     navigation_icon = Icon::FileText,
-    navigation_label = "Giấy tờ"
+    navigation_label = "Giấy tờ xe",
+    navigation_sort = 3
 )]
 impl halogen::ResourceHooks for DocumentResource {
     fn query(query: Builder<Document>, _user: Option<&User>, _config: &()) -> Builder<Document> {

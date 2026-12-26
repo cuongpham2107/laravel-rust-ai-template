@@ -367,7 +367,9 @@ async fn maintenance_trip_for(job: &VehicleMaintenanceJob) -> laravel::Result<Tr
     model = VehicleMaintenanceJob,
     policy = VehicleMaintenanceJobPolicy,
     navigation_group = AdminNavGroup::Maintenance,
-    navigation_label = "Phiếu bảo dưỡng",
+    navigation_icon = Icon::Wrench,
+    navigation_label = "Công việc bảo dưỡng",
+    navigation_sort = 1,
     record_title_attribute = VehicleMaintenanceJob::title
 )]
 impl halogen::ResourceHooks for VehicleMaintenanceJobResource {

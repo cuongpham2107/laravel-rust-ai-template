@@ -156,6 +156,7 @@ impl RelatedValue<Role> for RolePermissions {
     policy = RolePolicy,
     navigation_group = AdminNavGroup::Configuration,
     navigation_label = "Vai trò",
+    navigation_sort = 2,
     record_title_attribute = Role::name
 )]
 impl halogen::ResourceHooks for RoleResource {

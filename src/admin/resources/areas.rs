@@ -13,6 +13,7 @@ use crate::models::{Area, AreaPolicy, OrderType, User};
     navigation_group = AdminNavGroup::Management,
     navigation_icon = Icon::Map,
     navigation_label = "Khu vực",
+    navigation_sort = 2,
     record_title_attribute = Area::name
 )]
 impl halogen::ResourceHooks for AreaResource {

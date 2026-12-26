@@ -3,7 +3,7 @@ import * as r from "react";
 import i, { Children as a, createContext as o, forwardRef as s, useCallback as c, useContext as l, useEffect as u, useImperativeHandle as d, useLayoutEffect as f, useMemo as p, useReducer as m, useRef as h, useState as g } from "react";
 import { Fragment as _, jsx as v, jsxs as y } from "react/jsx-runtime";
 import { createPortal as b } from "react-dom";
-// node_modules/@vis.gl/react-google-maps/dist/chunks/use-map-3d-Bc_q95nK.mjs
+// ../../../../../../Deverlop/Laravel/laravel-rust-demo/node_modules/@vis.gl/react-google-maps/dist/chunks/use-map-3d-Bc_q95nK.mjs
 function x(e, t, n) {
 	let r = h(null);
 	u(() => {
@@ -26,9 +26,9 @@ function E(e) {
 		t.current = e;
 	}, [e]), ((...e) => t.current(...e));
 }
-var D = E, ee = () => {};
-function O(e, t, n) {
-	let r = D(n ?? ee), i = !!n;
+var D = E, O = () => {};
+function k(e, t, n) {
+	let r = D(n ?? O), i = !!n;
 	u(() => {
 		if (!e || !t || !i) return;
 		let n = r;
@@ -39,13 +39,13 @@ function O(e, t, n) {
 		i
 	]);
 }
-function k(e, t) {
+function A(e, t) {
 	var n = {};
 	for (var r in e) Object.prototype.hasOwnProperty.call(e, r) && t.indexOf(r) < 0 && (n[r] = e[r]);
 	if (e != null && typeof Object.getOwnPropertySymbols == "function") for (var i = 0, r = Object.getOwnPropertySymbols(e); i < r.length; i++) t.indexOf(r[i]) < 0 && Object.prototype.propertyIsEnumerable.call(e, r[i]) && (n[r[i]] = e[r[i]]);
 	return n;
 }
-function A(e, t, n, r) {
+function j(e, t, n, r) {
 	function i(e) {
 		return e instanceof n ? e : new n(function(t) {
 			t(e);
@@ -72,54 +72,54 @@ function A(e, t, n, r) {
 		c((r = r.apply(e, t || [])).next());
 	});
 }
-var te = (e) => `The setOptions() function should only be called once. The options passed to the additional call (${JSON.stringify(e)}) will be ignored.`, ne = (e) => `The google.maps.importLibrary() function is already defined, and @googlemaps/js-api-loader will use the existing function instead of overwriting it. The options passed to setOptions (${JSON.stringify(e)}) will be ignored.`, re = "No options were set before calling importLibrary. Make sure to configure the loader using setOptions().", j = "There already is a script loading the Google Maps JavaScript API, and no google.maps.importLibrary function is defined. @googlemaps/js-api-loader will proceed to bootstrap the API with the specified options, but the existing script might cause problems using the API. Make sure to remove the script loading the API.", ie = "The 'apiKey' parameter was used in setOptions(), but 'key' is the correct parameter name. Please update your configuration.", ae = (e, t) => `Failed to create Trusted Types policy "${e}": ${t instanceof Error ? t.message : String(t)}.\n\nIf your Content Security Policy uses "require-trusted-types-for 'script'", allow this policy with "trusted-types ${e} google-maps-api-loader google-maps-api#html lit-html". The "google-maps-api-loader", "lit-html", and "google-maps-api#html" policies are required for full Maps JavaScript API execution. Falling back to a string script URL.`, oe = process.env.NODE_ENV !== "production", M = oe ? (e) => {
+var ee = (e) => `The setOptions() function should only be called once. The options passed to the additional call (${JSON.stringify(e)}) will be ignored.`, te = (e) => `The google.maps.importLibrary() function is already defined, and @googlemaps/js-api-loader will use the existing function instead of overwriting it. The options passed to setOptions (${JSON.stringify(e)}) will be ignored.`, ne = "No options were set before calling importLibrary. Make sure to configure the loader using setOptions().", M = "There already is a script loading the Google Maps JavaScript API, and no google.maps.importLibrary function is defined. @googlemaps/js-api-loader will proceed to bootstrap the API with the specified options, but the existing script might cause problems using the API. Make sure to remove the script loading the API.", re = "The 'apiKey' parameter was used in setOptions(), but 'key' is the correct parameter name. Please update your configuration.", ie = (e, t) => `Failed to create Trusted Types policy "${e}": ${t instanceof Error ? t.message : String(t)}.\n\nIf your Content Security Policy uses "require-trusted-types-for 'script'", allow this policy with "trusted-types ${e} google-maps-api-loader google-maps-api#html lit-html". The "google-maps-api-loader", "lit-html", and "google-maps-api#html" policies are required for full Maps JavaScript API execution. Falling back to a string script URL.`, ae = process.env.NODE_ENV !== "production", N = ae ? (e) => {
 	console.warn(`[@googlemaps/js-api-loader] ${e}`);
-} : () => {}, se = oe ? (e) => {
+} : () => {}, oe = ae ? (e) => {
 	console.info(`[@googlemaps/js-api-loader] ${e}`);
-} : () => {}, ce = "@googlemaps/js-api-loader", le = { createScriptURL: (e) => e }, N;
-function ue() {
-	if (N) return N;
+} : () => {}, se = "@googlemaps/js-api-loader", ce = { createScriptURL: (e) => e }, P;
+function le() {
+	if (P) return P;
 	let e = globalThis.trustedTypes;
-	if (!e) return N = le, N;
+	if (!e) return P = ce, P;
 	try {
-		N = e.createPolicy(ce, { createScriptURL: (e) => e });
+		P = e.createPolicy(se, { createScriptURL: (e) => e });
 	} catch (e) {
-		M(ae(ce, e)), N = le;
+		N(ie(se, e)), P = ce;
 	}
-	return N;
+	return P;
 }
-function de(e, t) {
-	e.src = ue().createScriptURL(t);
+function ue(e, t) {
+	e.src = le().createScriptURL(t);
 }
-var fe = (e) => {
+var de = (e) => {
 	var t, n, r, i = "The Google Maps JavaScript API", a = "google", o = "importLibrary", s = document, c = window, l = c[a] || (c[a] = {}), u = l.maps ||= {}, d = /* @__PURE__ */ new Set(), f = new URLSearchParams(), p = () => t ||= new Promise(async (o, c) => {
 		for (r in await (n = s.createElement("script")), f.set("libraries", [...d] + ""), e) f.set(r.replace(/[A-Z]/g, (e) => "_" + e[0].toLowerCase()), e[r]);
-		f.set("callback", a + ".maps.__ib__"), de(n, "https://maps.googleapis.com/maps/api/js?" + f), u.__ib__ = o, n.onerror = () => t = c(Error(i + " could not load.")), n.nonce = s.querySelector("script[nonce]")?.nonce || "", s.head.append(n);
+		f.set("callback", a + ".maps.__ib__"), ue(n, "https://maps.googleapis.com/maps/api/js?" + f), u.__ib__ = o, n.onerror = () => t = c(Error(i + " could not load.")), n.nonce = s.querySelector("script[nonce]")?.nonce || "", s.head.append(n);
 	});
 	u[o] ? console.warn(i + " only loads once. Ignoring:", e) : u[o] = (e, ...t) => d.add(e) && p().then(() => u[o](e, ...t));
-}, pe = process.env.NODE_ENV !== "production", me = !1;
-function he(e) {
-	me ? M(te(e)) : (e.apiKey && (M(ie), e.key ||= e.apiKey), _e(e), me = !0);
+}, fe = process.env.NODE_ENV !== "production", pe = !1;
+function me(e) {
+	pe ? N(ee(e)) : (e.apiKey && (N(re), e.key ||= e.apiKey), ge(e), pe = !0);
 }
-async function ge(e) {
-	if (me || M(re), !window?.google?.maps?.importLibrary) throw Error("google.maps.importLibrary is not installed.");
+async function he(e) {
+	if (pe || N(ne), !window?.google?.maps?.importLibrary) throw Error("google.maps.importLibrary is not installed.");
 	return await google.maps.importLibrary(e);
 }
-function _e(e) {
+function ge(e) {
 	let t = !!window.google?.maps?.importLibrary;
-	t ? se(ne(e)) : pe && document.querySelector("script[src*=\"maps.googleapis.com/maps/api/js\"]") && M(j), t || fe(e);
+	t ? oe(te(e)) : fe && document.querySelector("script[src*=\"maps.googleapis.com/maps/api/js\"]") && N(M), t || de(e);
 }
-var P = {
+var F = {
 	NOT_LOADED: "NOT_LOADED",
 	LOADING: "LOADING",
 	LOADED: "LOADED",
 	FAILED: "FAILED",
 	AUTH_FAILURE: "AUTH_FAILURE"
-}, ve = "1.10.2", ye = "GMP_visgl_rgmlibrary_v1_default", be = [`gmp_visgl_reactgooglemaps_v${ve}`], F = i.createContext(null), I = P.NOT_LOADED, L, xe = /* @__PURE__ */ new Set();
-function R(e) {
-	e !== I && (I = e, xe.forEach((e) => e(I)));
+}, _e = "1.10.2", ve = "GMP_visgl_rgmlibrary_v1_default", ye = [`gmp_visgl_reactgooglemaps_v${_e}`], I = i.createContext(null), L = F.NOT_LOADED, R, be = /* @__PURE__ */ new Set();
+function z(e) {
+	e !== L && (L = e, be.forEach((e) => e(L)));
 }
-function Se() {
+function xe() {
 	let [e, t] = g({});
 	return {
 		mapInstances: e,
@@ -129,7 +129,7 @@ function Se() {
 		removeMapInstance: (e = "default") => {
 			t((t) => {
 				var n = e;
-				return t[n], k(t, [typeof n == "symbol" ? n : n + ""]);
+				return t[n], A(t, [typeof n == "symbol" ? n : n + ""]);
 			});
 		},
 		clearMapInstances: () => {
@@ -137,7 +137,7 @@ function Se() {
 		}
 	};
 }
-function Ce() {
+function Se() {
 	let [e, t] = g({});
 	return {
 		map3dInstances: e,
@@ -147,7 +147,7 @@ function Ce() {
 		removeMap3DInstance: (e = "default") => {
 			t((t) => {
 				var n = e;
-				return t[n], k(t, [typeof n == "symbol" ? n : n + ""]);
+				return t[n], A(t, [typeof n == "symbol" ? n : n + ""]);
 			});
 		},
 		clearMap3DInstances: () => {
@@ -155,8 +155,8 @@ function Ce() {
 		}
 	};
 }
-function we(e) {
-	let { onLoad: t, onError: n, apiKey: r, version: i, libraries: a = [], region: o, language: s, authReferrerPolicy: l, channel: d, solutionChannel: f, fetchAppCheckToken: h } = e, [_, v] = g(I), [y, b] = m((e, t) => e[t.name] ? e : Object.assign(Object.assign({}, e), { [t.name]: t.value }), {}), x = p(() => {
+function Ce(e) {
+	let { onLoad: t, onError: n, apiKey: r, version: i, libraries: a = [], region: o, language: s, authReferrerPolicy: l, channel: d, solutionChannel: f, fetchAppCheckToken: h } = e, [_, v] = g(L), [y, b] = m((e, t) => e[t.name] ? e : Object.assign(Object.assign({}, e), { [t.name]: t.value }), {}), x = p(() => {
 		let e = {
 			apiKey: r,
 			version: i,
@@ -177,20 +177,20 @@ function we(e) {
 		l,
 		d,
 		f
-	]), S = c((e) => A(this, void 0, void 0, function* () {
+	]), S = c((e) => j(this, void 0, void 0, function* () {
 		if (y[e]) return y[e];
-		let t = yield ge(e);
+		let t = yield he(e);
 		return b({
 			name: e,
 			value: t
 		}), t;
 	}), [y]);
-	return u(() => (xe.add(v), v(I), () => {
-		xe.delete(v);
+	return u(() => (be.add(v), v(L), () => {
+		be.delete(v);
 	}), []), u(() => {
-		A(this, void 0, void 0, function* () {
+		j(this, void 0, void 0, function* () {
 			try {
-				L && L !== x && console.warn("The Google Maps JavaScript API has already been loaded with different parameters. The new parameters will be ignored. If you need to use different parameters, please refresh the page.");
+				R && R !== x && console.warn("The Google Maps JavaScript API has already been loaded with different parameters. The new parameters will be ignored. If you need to use different parameters, please refresh the page.");
 				let e = [
 					"core",
 					"maps",
@@ -203,18 +203,18 @@ function we(e) {
 					language: s,
 					authReferrerPolicy: l
 				}).filter(([, e]) => e !== void 0));
-				if (d !== void 0 && d >= 0 && d <= 999 && (n.channel = String(d)), f === void 0 ? n.solutionChannel = ye : f !== "" && (n.solutionChannel = f), window.google?.maps?.importLibrary) {
-					let r = !L;
-					r && (L = x, he(n)), yield Promise.all(e.map((e) => S(e))), r && R(P.LOADED), t && t();
+				if (d !== void 0 && d >= 0 && d <= 999 && (n.channel = String(d)), f === void 0 ? n.solutionChannel = ve : f !== "" && (n.solutionChannel = f), window.google?.maps?.importLibrary) {
+					let r = !R;
+					r && (R = x, me(n)), yield Promise.all(e.map((e) => S(e))), r && z(F.LOADED), t && t();
 					return;
 				}
-				if (I === P.LOADING || I === P.LOADED) {
-					I === P.LOADED && t && t();
+				if (L === F.LOADING || L === F.LOADED) {
+					L === F.LOADED && t && t();
 					return;
 				}
-				L = x, R(P.LOADING), he(n), yield Promise.all(e.map((e) => S(e))), R(P.LOADED), t && t();
+				R = x, z(F.LOADING), me(n), yield Promise.all(e.map((e) => S(e))), z(F.LOADED), t && t();
 			} catch (e) {
-				R(P.FAILED), n ? n(e) : console.error("The Google Maps JavaScript API failed to load.", e);
+				z(F.FAILED), n ? n(e) : console.error("The Google Maps JavaScript API failed to load.", e);
 			}
 		});
 	}, [
@@ -224,7 +224,7 @@ function we(e) {
 		S,
 		a
 	]), u(() => {
-		if (_ !== P.LOADED) return;
+		if (_ !== F.LOADED) return;
 		let e = google.maps.Settings.getInstance();
 		h && (e.fetchAppCheckToken = h);
 	}, [_, h]), {
@@ -233,11 +233,11 @@ function we(e) {
 		importLibrary: S
 	};
 }
-function Te(e) {
-	return p(() => e.disableUsageAttribution ? null : be, [e.disableUsageAttribution]);
+function we(e) {
+	return p(() => e.disableUsageAttribution ? null : ye, [e.disableUsageAttribution]);
 }
-var Ee = (e) => {
-	let { children: t } = e, n = k(e, ["children"]), { mapInstances: r, addMapInstance: a, removeMapInstance: o, clearMapInstances: s } = Se(), { map3dInstances: c, addMap3DInstance: l, removeMap3DInstance: u, clearMap3DInstances: d } = Ce(), { status: f, loadedLibraries: m, importLibrary: h } = we(n), g = Te(n), _ = p(() => ({
+var Te = (e) => {
+	let { children: t } = e, n = A(e, ["children"]), { mapInstances: r, addMapInstance: a, removeMapInstance: o, clearMapInstances: s } = xe(), { map3dInstances: c, addMap3DInstance: l, removeMap3DInstance: u, clearMap3DInstances: d } = Se(), { status: f, loadedLibraries: m, importLibrary: h } = Ce(n), g = we(n), _ = p(() => ({
 		mapInstances: r,
 		addMapInstance: a,
 		removeMapInstance: o,
@@ -264,20 +264,20 @@ var Ee = (e) => {
 		h,
 		g
 	]);
-	return i.createElement(F.Provider, { value: _ }, t);
+	return i.createElement(I.Provider, { value: _ }, t);
 };
-function De() {
+function Ee() {
 	let [e, t] = g(null);
 	return [e, c((e) => t(e), [t])];
 }
+function De() {
+	return l(I)?.status || F.NOT_LOADED;
+}
 function Oe() {
-	return l(F)?.status || P.NOT_LOADED;
+	return De() === F.LOADED;
 }
-function ke() {
-	return Oe() === P.LOADED;
-}
-function z(e) {
-	let t = ke(), n = l(F);
+function B(e) {
+	let t = Oe(), n = l(I);
 	return u(() => {
 		t && n && n.importLibrary(e);
 	}, [
@@ -286,11 +286,11 @@ function z(e) {
 		e
 	]), n?.loadedLibraries[e] ?? null;
 }
-function Ae() {
+function ke() {
 	let [, e] = m((e) => e + 1, 0);
 	return e;
 }
-var je = {
+var Ae = {
 	center: {
 		lat: 0,
 		lng: 0,
@@ -300,14 +300,14 @@ var je = {
 	heading: 0,
 	tilt: 0,
 	roll: 0
-}, Me = [
+}, je = [
 	"center",
 	"range",
 	"heading",
 	"tilt",
 	"roll"
 ];
-function Ne(e, t, n) {
+function Me(e, t, n) {
 	let r = e[n];
 	if (r != null) {
 		if (n === "center") {
@@ -316,14 +316,14 @@ function Ne(e, t, n) {
 		} else t.current[n] = r;
 	}
 }
-function Pe(e) {
-	let t = Ae(), n = h(Object.assign({}, je));
+function Ne(e) {
+	let t = ke(), n = h(Object.assign({}, Ae));
 	return u(() => {
 		if (!e) return;
 		let r = [];
-		for (let i of Me) {
+		for (let i of je) {
 			let a = `gmp-${i}change`, o = () => {
-				Ne(e, n, i), t();
+				Me(e, n, i), t();
 			};
 			e.addEventListener(a, o), r.push(() => e.removeEventListener(a, o));
 		}
@@ -332,16 +332,16 @@ function Pe(e) {
 		};
 	}, [e, t]), n;
 }
-function Fe(e) {
-	let t = z("maps3d"), [n, r] = g(!1), [, i] = De(), [a, o] = De(), s = Pe(a);
+function Pe(e) {
+	let t = B("maps3d"), [n, r] = g(!1), [, i] = Ee(), [a, o] = Ee(), s = Ne(a);
 	return u(() => {
 		customElements.whenDefined("gmp-map-3d").then(() => {
 			r(!0);
 		});
 	}, []), u(() => {
 		if (!a) return;
-		let { center: t, heading: n, tilt: r, range: i, roll: o, defaultCenter: s, defaultHeading: c, defaultTilt: l, defaultRange: u, defaultRoll: d, id: f, style: p, className: m, children: h, onCenterChanged: g, onHeadingChanged: _, onTiltChanged: v, onRangeChanged: y, onRollChanged: b, onCameraChanged: x, onClick: S, onSteadyChange: C, onAnimationEnd: w, onError: T, mode: E, gestureHandling: D } = e, ee = k(e, /* @__PURE__ */ "center.heading.tilt.range.roll.defaultCenter.defaultHeading.defaultTilt.defaultRange.defaultRoll.id.style.className.children.onCenterChanged.onHeadingChanged.onTiltChanged.onRangeChanged.onRollChanged.onCameraChanged.onClick.onSteadyChange.onAnimationEnd.onError.mode.gestureHandling".split(".")), O = t ?? s, A = n ?? c, te = r ?? l, ne = i ?? u, re = o ?? d, j = Object.assign({}, ee);
-		O && (j.center = O), A !== void 0 && (j.heading = A), te !== void 0 && (j.tilt = te), ne !== void 0 && (j.range = ne), re !== void 0 && (j.roll = re), Object.assign(a, j);
+		let { center: t, heading: n, tilt: r, range: i, roll: o, defaultCenter: s, defaultHeading: c, defaultTilt: l, defaultRange: u, defaultRoll: d, id: f, style: p, className: m, children: h, onCenterChanged: g, onHeadingChanged: _, onTiltChanged: v, onRangeChanged: y, onRollChanged: b, onCameraChanged: x, onClick: S, onSteadyChange: C, onAnimationEnd: w, onError: T, mode: E, gestureHandling: D } = e, O = A(e, /* @__PURE__ */ "center.heading.tilt.range.roll.defaultCenter.defaultHeading.defaultTilt.defaultRange.defaultRoll.id.style.className.children.onCenterChanged.onHeadingChanged.onTiltChanged.onRangeChanged.onRollChanged.onCameraChanged.onClick.onSteadyChange.onAnimationEnd.onError.mode.gestureHandling".split(".")), k = t ?? s, j = n ?? c, ee = r ?? l, te = i ?? u, ne = o ?? d, M = Object.assign({}, O);
+		k && (M.center = k), j !== void 0 && (M.heading = j), ee !== void 0 && (M.tilt = ee), te !== void 0 && (M.range = te), ne !== void 0 && (M.roll = ne), Object.assign(a, M);
 	}, [a]), [
 		a,
 		i,
@@ -350,11 +350,11 @@ function Fe(e) {
 		!!t && n
 	];
 }
-function Ie(e) {
+function Fe(e) {
 	return e ? "toJSON" in e && typeof e.toJSON == "function" ? e.toJSON() : e : null;
 }
-function Le(e, t, n) {
-	let r = Ie(n.center), i = r?.lat ?? null, a = r?.lng ?? null, o = r?.altitude ?? null, s = n.range ?? null, c = n.heading ?? null, l = n.tilt ?? null, u = n.roll ?? null;
+function Ie(e, t, n) {
+	let r = Fe(n.center), i = r?.lat ?? null, a = r?.lng ?? null, o = r?.altitude ?? null, s = n.range ?? null, c = n.heading ?? null, l = n.tilt ?? null, u = n.roll ?? null;
 	f(() => {
 		if (!e) return;
 		let n = t.current;
@@ -365,14 +365,14 @@ function Le(e, t, n) {
 		}), s !== null && n.range !== s && (e.range = s), c !== null && n.heading !== c && (e.heading = c), l !== null && n.tilt !== l && (e.tilt = l), u !== null && n.roll !== u && (e.roll = u);
 	});
 }
-var Re = [
+var Le = [
 	"gmp-centerchange",
 	"gmp-headingchange",
 	"gmp-tiltchange",
 	"gmp-rangechange",
 	"gmp-rollchange"
 ];
-function B(e, t) {
+function V(e, t) {
 	let n = e.center, r;
 	return r = n && "toJSON" in n && typeof n.toJSON == "function" ? n.toJSON() : n || {
 		lat: 0,
@@ -390,7 +390,7 @@ function B(e, t) {
 		}
 	};
 }
-function ze(e, t) {
+function Re(e, t) {
 	let n = t;
 	return {
 		type: "gmp-click",
@@ -401,45 +401,45 @@ function ze(e, t) {
 		}
 	};
 }
-function Be(e, t) {
+function ze(e, t) {
 	return {
 		type: "gmp-steadychange",
 		map3d: e,
 		detail: { isSteady: t.isSteady }
 	};
 }
-function Ve(e, t) {
+function Be(e, t) {
 	let { onCenterChanged: n, onHeadingChanged: r, onTiltChanged: i, onRangeChanged: a, onRollChanged: o, onCameraChanged: s, onClick: c, onSteadyChange: l, onAnimationEnd: d, onError: f } = t;
-	V(e, "gmp-centerchange", n, B), V(e, "gmp-headingchange", r, B), V(e, "gmp-tiltchange", i, B), V(e, "gmp-rangechange", a, B), V(e, "gmp-rollchange", o, B), u(() => {
+	H(e, "gmp-centerchange", n, V), H(e, "gmp-headingchange", r, V), H(e, "gmp-tiltchange", i, V), H(e, "gmp-rangechange", a, V), H(e, "gmp-rollchange", o, V), u(() => {
 		if (!e || !s) return;
 		let t = () => {
-			s(B(e, "camerachange"));
+			s(V(e, "camerachange"));
 		};
-		for (let n of Re) e.addEventListener(n, t);
+		for (let n of Le) e.addEventListener(n, t);
 		return () => {
-			for (let n of Re) e.removeEventListener(n, t);
+			for (let n of Le) e.removeEventListener(n, t);
 		};
 	}, [e, s]), u(() => {
 		if (!e || !c) return;
 		let t = (t) => {
-			c(ze(e, t));
+			c(Re(e, t));
 		};
 		return e.addEventListener("gmp-click", t), () => e.removeEventListener("gmp-click", t);
 	}, [e, c]), u(() => {
 		if (!e || !l) return;
 		let t = (t) => {
-			l(Be(e, t));
+			l(ze(e, t));
 		};
 		return e.addEventListener("gmp-steadychange", t), () => e.removeEventListener("gmp-steadychange", t);
-	}, [e, l]), V(e, "gmp-animationend", d, (e, t) => ({
+	}, [e, l]), H(e, "gmp-animationend", d, (e, t) => ({
 		type: t,
 		map3d: e
-	})), V(e, "gmp-error", f, (e, t) => ({
+	})), H(e, "gmp-error", f, (e, t) => ({
 		type: t,
 		map3d: e
 	}));
 }
-function V(e, t, n, r) {
+function H(e, t, n, r) {
 	u(() => {
 		if (!e || !n) return;
 		let i = () => {
@@ -453,25 +453,25 @@ function V(e, t, n, r) {
 		r
 	]);
 }
-function H(e, t) {
+function U(e, t) {
 	let n = h(e);
 	return t(e, n.current) || (n.current = e), n.current;
 }
-function He(e, t, n) {
-	u(e, [H(t, n)]);
+function Ve(e, t, n) {
+	u(e, [U(t, n)]);
 }
-var { getOwnPropertyDescriptor: Ue, getOwnPropertyNames: We, getOwnPropertySymbols: Ge } = Object, { hasOwnProperty: Ke, toString: qe } = Object.prototype, Je = "[object Object]";
-function Ye(e, t, n, r, i) {
+var { getOwnPropertyDescriptor: He, getOwnPropertyNames: Ue, getOwnPropertySymbols: We } = Object, { hasOwnProperty: Ge, toString: Ke } = Object.prototype, qe = "[object Object]";
+function Je(e, t, n, r, i) {
 	let a = r.length, o, s, c;
-	for (; a-- > i;) if (o = r[a], !et(e, t, o) && (!Qe(t, o) || !n.equals(e[o], t[o], o, o, e, t, n)) || (s = Ue(e, o), c = Ue(t, o), (s || c) && (!s || !c || s.configurable !== c.configurable || s.enumerable !== c.enumerable || s.writable !== c.writable))) return !1;
+	for (; a-- > i;) if (o = r[a], !$e(e, t, o) && (!Ze(t, o) || !n.equals(e[o], t[o], o, o, e, t, n)) || (s = He(e, o), c = He(t, o), (s || c) && (!s || !c || s.configurable !== c.configurable || s.enumerable !== c.enumerable || s.writable !== c.writable))) return !1;
 	return !0;
 }
-function Xe(e, t) {
+function Ye(e, t) {
 	return function(n, r, i) {
 		return e(n, r, i) && t(n, r, i);
 	};
 }
-function U(e) {
+function W(e) {
 	return function(t, n, r) {
 		if (!t || !n || typeof t != "object" || typeof n != "object") return e(t, n, r);
 		let { cache: i } = r, a = i.get(t), o = i.get(n);
@@ -481,22 +481,22 @@ function U(e) {
 		return i.delete(t), i.delete(n), s;
 	};
 }
-function W(e) {
-	let t = Ge(e);
-	return t.length ? We(e).concat(t) : We(e);
+function G(e) {
+	let t = We(e);
+	return t.length ? Ue(e).concat(t) : Ue(e);
 }
-var Ze = Ue(Object.getPrototypeOf(Int8Array.prototype), Symbol.toStringTag).get, Qe = Object.hasOwn || ((e, t) => Ke.call(e, t));
-function $e(e, t) {
+var Xe = He(Object.getPrototypeOf(Int8Array.prototype), Symbol.toStringTag).get, Ze = Object.hasOwn || ((e, t) => Ge.call(e, t));
+function Qe(e, t) {
 	let n = e.constructor, r = t.constructor;
-	return n == null ? r === Object || qe.call(t) === Je : r == null ? n === Object || qe.call(e) === Je : !1;
+	return n == null ? r === Object || Ke.call(t) === qe : r == null ? n === Object || Ke.call(e) === qe : !1;
 }
-function et(e, t, n) {
+function $e(e, t, n) {
 	return (n === "_owner" || n === "__o" || n === "__v") && !!(e.$$typeof || t.$$typeof);
 }
-function tt(e) {
+function et(e) {
 	return e.split("&").sort().join("&");
 }
-var nt = 64, { keys: G } = Object, { propertyIsEnumerable: K } = Object.prototype, q = Object.is || function(e, t) {
+var tt = 64, { keys: K } = Object, { propertyIsEnumerable: nt } = Object.prototype, q = Object.is || function(e, t) {
 	return e === t ? e !== 0 || 1 / e == 1 / t : e !== e && t !== t;
 };
 function rt(e, t) {
@@ -523,15 +523,15 @@ function ct(e, t, n) {
 	if (r !== i && !n.equals(r, i, "cause", "cause", e, t, n)) return !1;
 	let a = e.errors, o = t.errors;
 	if (a !== o && !n.equals(a, o, "errors", "errors", e, t, n)) return !1;
-	let s = G(e), c = G(t), l = s.length;
+	let s = K(e), c = K(t), l = s.length;
 	if (!l && !c.length) return !0;
 	let u = 0, d;
 	for (; l-- > 0;) if (d = s[l], d !== "cause" && d !== "errors") {
-		if (d !== c[l] && !K.call(t, d) || !n.equals(e[d], t[d], d, d, e, t, n)) return !1;
+		if (d !== c[l] && !nt.call(t, d) || !n.equals(e[d], t[d], d, d, e, t, n)) return !1;
 		++u;
 	}
 	let f = c.length - u;
-	return !f || f === +!!K.call(t, "cause") + +!!K.call(t, "errors");
+	return !f || f === +!!nt.call(t, "cause") + +!!nt.call(t, "errors");
 }
 function lt(e, t, n) {
 	return e.name === t.name && e.message === t.message && e.stack === t.stack && J(e, t, n);
@@ -561,15 +561,15 @@ function ut(e, t, n) {
 	return !0;
 }
 function dt(e, t, n) {
-	let r = G(e), i = G(t), a = r.length;
+	let r = K(e), i = K(t), a = r.length;
 	if (i.length !== a) return !1;
-	let o = a <= nt, s;
-	for (; a-- > 0;) if (s = r[a], !et(e, t, s) && (s !== i[a] && !(o ? i.includes(s) : K.call(t, s)) || !n.equals(e[s], t[s], s, s, e, t, n))) return !1;
+	let o = a <= tt, s;
+	for (; a-- > 0;) if (s = r[a], !$e(e, t, s) && (s !== i[a] && !(o ? i.includes(s) : nt.call(t, s)) || !n.equals(e[s], t[s], s, s, e, t, n))) return !1;
 	return !0;
 }
 function J(e, t, n) {
-	let r = W(e);
-	return W(t).length === r.length && Ye(e, t, n, r, 0);
+	let r = G(e);
+	return G(t).length === r.length && Je(e, t, n, r, 0);
 }
 function ft(e, t) {
 	return q(e.valueOf(), t.valueOf());
@@ -579,7 +579,7 @@ function pt(e, t) {
 }
 function mt(e, t) {
 	let n = e.toString(), r = t.toString();
-	return n === r || tt(n) === tt(r);
+	return n === r || et(n) === et(r);
 }
 function ht(e, t, n) {
 	let r = e.size;
@@ -602,7 +602,7 @@ function ht(e, t, n) {
 function gt(e, t) {
 	let n = e.length;
 	if (t.length !== n || e.byteOffset !== t.byteOffset) return !1;
-	let r = Ze.call(e);
+	let r = Xe.call(e);
 	if (r === "Float64Array" || r === "Float32Array" || r === "Float16Array") {
 		for (; n-- > 0;) if (e[n] !== t[n] && (e[n] === e[n] || t[n] === t[n])) return !1;
 		return !0;
@@ -612,8 +612,8 @@ function gt(e, t) {
 }
 function _t(e, t, n) {
 	if (!gt(e, t)) return !1;
-	let r = W(e);
-	return W(t).length === r.length && Ye(e, t, n, r, e.length);
+	let r = G(e);
+	return G(t).length === r.length && Je(e, t, n, r, e.length);
 }
 function vt(e, t) {
 	return e.href === t.href || e.protocol === t.protocol && e.username === t.username && e.password === t.password && e.host === t.host && e.pathname === t.pathname && e.hash === t.hash && mt(e.searchParams, t.searchParams);
@@ -636,7 +636,7 @@ function bt(e) {
 		if (p !== typeof t) return !1;
 		if (p !== "object") return p === "number" || p === "bigint" ? o(e, t, u) : p === "function" && i(e, t, u);
 		let m = e.constructor;
-		return m === t.constructor ? m === Object ? s(e, t, u) : m === Array ? n(e, t, u) : m === Date ? r(e, t, u) : m === RegExp ? c(e, t, u) : m === Map ? a(e, t, u) : m === Set ? l(e, t, u) : m == null ? s(e, t, u) : m === Promise ? !1 : Array.isArray(e) ? n(e, t, u) : f(e, t, u) : !d && $e(e, t) && s(e, t, u);
+		return m === t.constructor ? m === Object ? s(e, t, u) : m === Array ? n(e, t, u) : m === Date ? r(e, t, u) : m === RegExp ? c(e, t, u) : m === Map ? a(e, t, u) : m === Set ? l(e, t, u) : m == null ? s(e, t, u) : m === Promise ? !1 : Array.isArray(e) ? n(e, t, u) : f(e, t, u) : !d && Qe(e, t) && s(e, t, u);
 	};
 }
 function xt({ circular: e, createCustomConfig: t, strict: n, strictNullPrototypeComparison: r = !0 }) {
@@ -644,22 +644,22 @@ function xt({ circular: e, createCustomConfig: t, strict: n, strictNullPrototype
 		areArrayBuffersEqual: it,
 		areArraysEqual: n ? J : at,
 		areDataViewsEqual: ot,
-		areDatesEqual: n ? Xe(st, J) : st,
+		areDatesEqual: n ? Ye(st, J) : st,
 		areErrorsEqual: n ? lt : ct,
 		areFunctionsEqual: rt,
-		areMapsEqual: n ? Xe(ut, J) : ut,
+		areMapsEqual: n ? Ye(ut, J) : ut,
 		areNumbersEqual: q,
 		areObjectsEqual: n ? J : dt,
 		arePrimitiveWrappersEqual: ft,
 		areRegExpsEqual: pt,
-		areSetsEqual: n ? Xe(ht, J) : ht,
+		areSetsEqual: n ? Ye(ht, J) : ht,
 		areTypedArraysEqual: n ? _t : gt,
 		areUrlsEqual: vt,
 		getUnsupportedCustomComparator: void 0,
 		strictNullPrototypeComparison: r
 	};
 	if (t && (i = Object.assign({}, i, t(i))), e) {
-		let e = U(i.areArraysEqual), t = n ? U(i.areDatesEqual) : i.areDatesEqual, r = U(i.areErrorsEqual), a = U(i.areMapsEqual), o = U(i.areObjectsEqual), s = U(i.areSetsEqual);
+		let e = W(i.areArraysEqual), t = n ? W(i.areDatesEqual) : i.areDatesEqual, r = W(i.areErrorsEqual), a = W(i.areMapsEqual), o = W(i.areObjectsEqual), s = W(i.areSetsEqual);
 		i = Object.assign({}, i, {
 			areArraysEqual: e,
 			areDatesEqual: t,
@@ -764,7 +764,7 @@ function X(e = {}) {
 	});
 }
 function Tt(e, t) {
-	He(e, t, Y);
+	Ve(e, t, Y);
 }
 var Et = /* @__PURE__ */ new Set([
 	"bounds",
@@ -798,10 +798,10 @@ var Ot = i.createContext(null), kt = {
 	height: "100%",
 	position: "relative"
 }, At = s((e, t) => {
-	let { children: n, id: r, className: a, style: o } = e, s = l(F);
+	let { children: n, id: r, className: a, style: o } = e, s = l(I);
 	if (!s) throw Error("<Map3D> can only be used inside an <APIProvider> component.");
-	let { addMap3DInstance: c, removeMap3DInstance: f } = s, [m, h, g, _, v] = Fe(e);
-	Le(m, _, e), Ve(m, e), Dt(m, e), u(() => {
+	let { addMap3DInstance: c, removeMap3DInstance: f } = s, [m, h, g, _, v] = Pe(e);
+	Ie(m, _, e), Be(m, e), Dt(m, e), u(() => {
 		if (!m) return;
 		let e = r ?? "default";
 		return c(m, e), () => {
@@ -848,7 +848,7 @@ var jt = o(null), Mt = s(function(e, t) {
 	let D = c((e) => {
 		C(e), typeof t == "function" ? t(e) : t && (t.current = e);
 	}, [t]);
-	O(S, "gmp-click", r), f(() => {
+	k(S, "gmp-click", r), f(() => {
 		if (w || !S || !E) return;
 		for (; S.firstChild;) S.removeChild(S.firstChild);
 		let e = Array.from(E.childNodes);
@@ -866,11 +866,11 @@ var jt = o(null), Mt = s(function(e, t) {
 		n,
 		w
 	]);
-	let ee = p(() => ({
+	let O = p(() => ({
 		marker: S,
 		setContentHandledExternally: T
 	}), [S]);
-	return x(S, "position", a), x(S, "altitudeMode", o), x(S, "collisionBehavior", s), x(S, "drawsWhenOccluded", l), x(S, "extruded", d), x(S, "label", m), x(S, "sizePreserved", h), x(S, "zIndex", _), x(S, "title", v ?? ""), i.createElement(jt.Provider, { value: ee }, y ? i.createElement("gmp-marker-3d-interactive", { ref: D }) : i.createElement("gmp-marker-3d", { ref: D }), b(n, E));
+	return x(S, "position", a), x(S, "altitudeMode", o), x(S, "collisionBehavior", s), x(S, "drawsWhenOccluded", l), x(S, "extruded", d), x(S, "label", m), x(S, "sizePreserved", h), x(S, "zIndex", _), x(S, "title", v ?? ""), i.createElement(jt.Provider, { value: O }, y ? i.createElement("gmp-marker-3d-interactive", { ref: D }) : i.createElement("gmp-marker-3d", { ref: D }), b(n, E));
 });
 Mt.displayName = "Marker3D";
 function Nt(e, t, n) {
@@ -930,7 +930,7 @@ function Bt(...e) {
 	let t = JSON.stringify(e);
 	zt.has(t) || (zt.add(t), console.error(...e));
 }
-// node_modules/@vis.gl/react-google-maps/dist/index.modern.mjs
+// ../../../../../../Deverlop/Laravel/laravel-rust-demo/node_modules/@vis.gl/react-google-maps/dist/index.modern.mjs
 function Vt(e, t) {
 	for (let n of Kt) {
 		let r = t[n], i = Ut[n];
@@ -1115,7 +1115,7 @@ function on(e, t) {
 	});
 }
 function sn(e) {
-	let t = Ae(), n = h({
+	let t = ke(), n = h({
 		center: {
 			lat: 0,
 			lng: 0
@@ -1145,7 +1145,7 @@ var cn = class {
 };
 cn.entries = {};
 function ln(e, t) {
-	let n = ke(), [r, i] = g(null), [a, o] = De(), s = sn(r), { id: c, defaultBounds: l, defaultCenter: d, defaultZoom: f, defaultHeading: p, defaultTilt: m, reuseMaps: _, renderingType: v, colorScheme: y } = e, b = k(e, [
+	let n = Oe(), [r, i] = g(null), [a, o] = Ee(), s = sn(r), { id: c, defaultBounds: l, defaultCenter: d, defaultZoom: f, defaultHeading: p, defaultTilt: m, reuseMaps: _, renderingType: v, colorScheme: y } = e, b = A(e, [
 		"id",
 		"defaultBounds",
 		"defaultCenter",
@@ -1167,7 +1167,7 @@ function ln(e, t) {
 		if (!a || !n) return;
 		let { addMapInstance: r, removeMapInstance: o } = t, { mapId: u } = e, d = `${u || "default"}:${v || "default"}:${y || "LIGHT"}`, f, p, m = T.current && cn.has(d) ? cn.pop(d) : null, h = m?.getDiv(), g = m && h instanceof Node ? m : null;
 		if (g ? (p = g, f = h, a.appendChild(f), p.setOptions(b), setTimeout(() => p.moveCamera({}), 0)) : (m && google.maps.event.clearInstanceListeners(m), f = document.createElement("div"), f.style.height = "100%", a.appendChild(f), p = new google.maps.Map(f, Object.assign(Object.assign(Object.assign({}, b), v ? { renderingType: v } : {}), y ? { colorScheme: y } : {}))), i(p), r(p, c), l) {
-			let { padding: e } = l, t = k(l, ["padding"]);
+			let { padding: e } = l, t = A(l, ["padding"]);
 			p.fitBounds(t, e);
 		} else x && S || p.fitBounds({
 			east: 180,
@@ -1199,7 +1199,7 @@ function ln(e, t) {
 	];
 }
 var un = i.createContext(null), dn = (e) => {
-	let { children: t, id: n, className: r, style: a } = e, o = l(F), s = Oe();
+	let { children: t, id: n, className: r, style: a } = e, o = l(I), s = De();
 	if (!o) throw Error("<Map> can only be used inside an <ApiProvider> component.");
 	let [c, d, m] = ln(e, o);
 	rn(c, m, e), Vt(c, e), Jt(c, e);
@@ -1256,7 +1256,7 @@ var un = i.createContext(null), dn = (e) => {
 		position: "relative",
 		zIndex: h ? -1 : 0
 	}, a), [a, h]), S = p(() => ({ map: c }), [c]);
-	return s === P.AUTH_FAILURE ? i.createElement("div", {
+	return s === F.AUTH_FAILURE ? i.createElement("div", {
 		style: Object.assign({ position: "relative" }, r ? {} : x),
 		className: r
 	}, i.createElement(an, null)) : i.createElement("div", Object.assign({
@@ -1268,7 +1268,7 @@ var un = i.createContext(null), dn = (e) => {
 };
 dn.deckGLViewProps = !0;
 var Z = (e = null) => {
-	let t = l(F), { map: n } = l(un) || {};
+	let t = l(I), { map: n } = l(un) || {};
 	if (t === null) return Bt("useMap(): failed to retrieve APIProviderContext. Make sure that the <APIProvider> component exists and that the component you are calling `useMap()` from is a sibling of the <APIProvider>."), null;
 	let { mapInstances: r } = t;
 	return e === null ? n || r.default || null : r[e] || null;
@@ -1341,26 +1341,26 @@ var yn = ({ children: e, styles: t, className: n }) => i.createElement("div", {
 	style: t
 }, e);
 function bn(e) {
-	let [t, n] = g(null), [r, i] = g(null), o = Z(), s = z("marker"), { children: c, onClick: l, onKeyDown: d, onKeyUp: f, className: p, onMouseEnter: m, onMouseLeave: h, onDrag: _, onDragStart: v, onDragEnd: y, collisionBehavior: b, clickable: S, draggable: C, position: w, title: T, zIndex: E, anchorPoint: D, anchorLeft: ee, anchorTop: k } = e, A = a.count(c);
+	let [t, n] = g(null), [r, i] = g(null), o = Z(), s = B("marker"), { children: c, onClick: l, onKeyDown: d, onKeyUp: f, className: p, onMouseEnter: m, onMouseLeave: h, onDrag: _, onDragStart: v, onDragEnd: y, collisionBehavior: b, clickable: S, draggable: C, position: w, title: T, zIndex: E, anchorPoint: D, anchorLeft: O, anchorTop: A } = e, j = a.count(c);
 	return u(() => {
 		if (!o || !s) return;
 		let e = new s.AdvancedMarkerElement();
 		e.map = o, n(e);
 		let t = null;
-		return A > 0 && (t = document.createElement("div"), e.content = t, i(t)), () => {
+		return j > 0 && (t = document.createElement("div"), e.content = t, i(t)), () => {
 			e.map = null, t?.remove(), n(null), i(null);
 		};
 	}, [
 		o,
 		s,
-		A
+		j
 	]), u(() => {
-		!t?.content || !vn(t.content) || A > 0 || (t.content.className = p ?? "");
+		!t?.content || !vn(t.content) || j > 0 || (t.content.className = p ?? "");
 	}, [
 		t,
 		p,
-		A
-	]), xn(t, D, ee, k, A > 0), x(t, "position", w), x(t, "title", T ?? ""), x(t, "zIndex", E), x(t, "collisionBehavior", b), u(() => {
+		j
+	]), xn(t, D, O, A, j > 0), x(t, "position", w), x(t, "title", T ?? ""), x(t, "zIndex", E), x(t, "collisionBehavior", b), u(() => {
 		t && (C === void 0 ? _ || v || y ? t.gmpDraggable = !0 : t.gmpDraggable = !1 : t.gmpDraggable = C);
 	}, [
 		t,
@@ -1380,7 +1380,7 @@ function bn(e) {
 		f,
 		m,
 		h
-	]), Q(t, "drag", _), Q(t, "dragstart", v), Q(t, "dragend", y), O(t, "gmp-click", l), O(t, "keydown", d), O(t, "keyup", f), O(t, "mouseenter", m), O(t, "mouseleave", h), [t, r];
+	]), Q(t, "drag", _), Q(t, "dragstart", v), Q(t, "dragend", y), k(t, "gmp-click", l), k(t, "keydown", d), k(t, "keyup", f), k(t, "mouseenter", m), k(t, "mouseleave", h), [t, r];
 }
 function xn(e, t, n, r, i) {
 	u(() => {
@@ -1424,7 +1424,7 @@ function $(e, t, { alreadyApplied: n = !1 } = {}) {
 	r && (e.setOptions(r), En.set(e, Tn(t)));
 }
 function Dn(e) {
-	let { onClick: t, onDrag: n, onDragStart: r, onDragEnd: i, onMouseOver: a, onMouseOut: o, onRadiusChanged: s, onCenterChanged: c, center: l, defaultCenter: d, radius: f, defaultRadius: p } = e, m = k(e, [
+	let { onClick: t, onDrag: n, onDragStart: r, onDragEnd: i, onMouseOver: a, onMouseOut: o, onRadiusChanged: s, onCenterChanged: c, center: l, defaultCenter: d, radius: f, defaultRadius: p } = e, m = A(e, [
 		"onClick",
 		"onDrag",
 		"onDragStart",
@@ -1437,7 +1437,7 @@ function Dn(e) {
 		"defaultCenter",
 		"radius",
 		"defaultRadius"
-	]), [h, _] = g(null), v = Z(), y = H(Object.assign(Object.assign({}, m), {
+	]), [h, _] = g(null), v = Z(), y = U(Object.assign(Object.assign({}, m), {
 		clickable: m.clickable ?? !!t,
 		draggable: m.draggable ?? !!(n || r || i || c),
 		editable: m.editable ?? !!s
@@ -1478,7 +1478,7 @@ function kn(e) {
 	return n;
 }
 function An(e) {
-	let { onClick: t, onDrag: n, onDragStart: r, onDragEnd: i, onMouseOver: a, onMouseOut: o, onPathsChanged: s, polygon: c, encodedPaths: l, paths: d, defaultPaths: f } = e, p = k(e, [
+	let { onClick: t, onDrag: n, onDragStart: r, onDragEnd: i, onMouseOver: a, onMouseOut: o, onPathsChanged: s, polygon: c, encodedPaths: l, paths: d, defaultPaths: f } = e, p = A(e, [
 		"onClick",
 		"onDrag",
 		"onDragStart",
@@ -1490,7 +1490,7 @@ function An(e) {
 		"encodedPaths",
 		"paths",
 		"defaultPaths"
-	]), [m, _] = g(null), v = Z(), y = z("geometry"), b = h(!1), x = H(Object.assign(Object.assign({}, p), {
+	]), [m, _] = g(null), v = Z(), y = B("geometry"), b = h(!1), x = U(Object.assign(Object.assign({}, p), {
 		clickable: p.clickable ?? !!t,
 		draggable: p.draggable ?? !!(n || r || i || s),
 		editable: p.editable ?? !!s
@@ -1561,7 +1561,7 @@ var jn = s((e, t) => {
 });
 jn.displayName = "Polygon";
 function Mn(e) {
-	let { onClick: t, onDrag: n, onDragStart: r, onDragEnd: i, onMouseOver: a, onMouseOut: o, onPathChanged: s, polyline: c, encodedPath: l, path: d, defaultPath: f } = e, p = k(e, [
+	let { onClick: t, onDrag: n, onDragStart: r, onDragEnd: i, onMouseOver: a, onMouseOut: o, onPathChanged: s, polyline: c, encodedPath: l, path: d, defaultPath: f } = e, p = A(e, [
 		"onClick",
 		"onDrag",
 		"onDragStart",
@@ -1573,7 +1573,7 @@ function Mn(e) {
 		"encodedPath",
 		"path",
 		"defaultPath"
-	]), [m, _] = g(null), v = Z(), y = z("geometry"), b = h(!1), x = H(Object.assign(Object.assign({}, p), {
+	]), [m, _] = g(null), v = Z(), y = B("geometry"), b = h(!1), x = U(Object.assign(Object.assign({}, p), {
 		clickable: p.clickable ?? !!t,
 		draggable: p.draggable ?? !!(n || r || i || s),
 		editable: p.editable ?? !!s
@@ -1641,7 +1641,7 @@ var Nn = s((e, t) => {
 });
 Nn.displayName = "Polyline";
 function Pn(e) {
-	let [t, n] = g(null), r = Z(), { onClick: i, onDrag: a, onDragStart: o, onDragEnd: s, onMouseOver: c, onMouseOut: l } = e, d = k(e, [
+	let [t, n] = g(null), r = Z(), { onClick: i, onDrag: a, onDragStart: o, onDragEnd: s, onMouseOver: c, onMouseOut: l } = e, d = A(e, [
 		"onClick",
 		"onDrag",
 		"onDragStart",
@@ -1689,7 +1689,7 @@ var Fn = s((e, t) => {
 });
 Fn.displayName = "Marker";
 function In(e) {
-	let { onClick: t, onDrag: n, onDragStart: r, onDragEnd: i, onMouseOver: a, onMouseOut: o, onBoundsChanged: s, bounds: c, defaultBounds: l } = e, d = k(e, [
+	let { onClick: t, onDrag: n, onDragStart: r, onDragEnd: i, onMouseOver: a, onMouseOut: o, onBoundsChanged: s, bounds: c, defaultBounds: l } = e, d = A(e, [
 		"onClick",
 		"onDrag",
 		"onDragStart",
@@ -1699,7 +1699,7 @@ function In(e) {
 		"onBoundsChanged",
 		"bounds",
 		"defaultBounds"
-	]), [f, p] = g(null), m = Z(), h = H(Object.assign(Object.assign({}, d), {
+	]), [f, p] = g(null), m = Z(), h = U(Object.assign(Object.assign({}, d), {
 		clickable: d.clickable ?? !!t,
 		draggable: d.draggable ?? !!(n || r || i || s),
 		editable: d.editable ?? !!s
@@ -1731,7 +1731,7 @@ function Rn({ apiKey: e, center: t, markers: n, polyline: r = [], height: i = 42
 	return e ? /* @__PURE__ */ v("div", {
 		className: "overflow-hidden rounded-lg border border-slate-200",
 		style: { height: i },
-		children: /* @__PURE__ */ v(Ee, {
+		children: /* @__PURE__ */ v(Te, {
 			apiKey: e,
 			children: /* @__PURE__ */ y(dn, {
 				defaultCenter: {
@@ -1813,28 +1813,96 @@ function zn(e) {
 		default: return "Chưa có chuyến";
 	}
 }
-function Bn({ vehicles: r, positionsUrl: i, routeUrlBase: a }) {
-	let { googleMapsKey: o } = n().props, [s, c] = g(r), [l, d] = g(null), [f, m] = g([]);
+function Bn({ stats: e }) {
+	return /* @__PURE__ */ y("section", {
+		"data-testid": "google-map-stats-overview",
+		className: "space-y-3",
+		children: [/* @__PURE__ */ v("h2", {
+			className: "text-base font-semibold text-slate-900",
+			children: "Thống kê giám sát phương tiện"
+		}), /* @__PURE__ */ y("div", {
+			className: "grid gap-3 sm:grid-cols-2 lg:grid-cols-4",
+			children: [
+				/* @__PURE__ */ y("div", {
+					className: "rounded-lg border border-slate-200 p-4",
+					children: [/* @__PURE__ */ v("p", {
+						className: "text-sm text-slate-500",
+						children: "Xe đang chạy"
+					}), /* @__PURE__ */ v("p", {
+						"data-testid": "stat-moving-vehicles",
+						className: "text-2xl font-semibold text-blue-600",
+						children: e.moving_vehicles
+					})]
+				}),
+				/* @__PURE__ */ y("div", {
+					className: "rounded-lg border border-slate-200 p-4",
+					children: [/* @__PURE__ */ v("p", {
+						className: "text-sm text-slate-500",
+						children: "Xe dừng"
+					}), /* @__PURE__ */ v("p", {
+						"data-testid": "stat-stopped-vehicles",
+						className: "text-2xl font-semibold text-slate-700",
+						children: e.stopped_vehicles
+					})]
+				}),
+				/* @__PURE__ */ y("div", {
+					className: "rounded-lg border border-slate-200 p-4",
+					children: [/* @__PURE__ */ v("p", {
+						className: "text-sm text-slate-500",
+						children: "Mất tín hiệu GPS (>15 phút)"
+					}), /* @__PURE__ */ v("p", {
+						"data-testid": "stat-stale-gps",
+						className: "text-2xl font-semibold text-amber-600",
+						children: e.stale_gps_vehicles
+					})]
+				}),
+				/* @__PURE__ */ y("div", {
+					className: "rounded-lg border border-slate-200 p-4",
+					children: [/* @__PURE__ */ v("p", {
+						className: "text-sm text-slate-500",
+						children: "Chuyến đang chạy"
+					}), /* @__PURE__ */ v("p", {
+						"data-testid": "stat-active-trips",
+						className: "text-2xl font-semibold text-emerald-600",
+						children: e.active_trips
+					})]
+				})
+			]
+		})]
+	});
+}
+function Vn({ vehicles: r, stats: i, positionsUrl: a, routeUrlBase: o }) {
+	let { googleMapsKey: s } = n().props, [c, l] = g(r), [d, f] = g(i), [m, h] = g(null), [b, x] = g([]), [S, C] = g(""), [w, T] = g("all");
 	u(() => {
 		let e = window.setInterval(() => {
-			fetch(i, { headers: { Accept: "application/json" } }).then((e) => e.ok ? e.json() : null).then((e) => {
-				e?.vehicles && c(e.vehicles);
+			fetch(a, { headers: { Accept: "application/json" } }).then((e) => e.ok ? e.json() : null).then((e) => {
+				e?.vehicles && l(e.vehicles), e?.stats && f(e.stats);
 			});
 		}, 15e3);
 		return () => window.clearInterval(e);
-	}, [i]);
-	let h = p(() => s.flatMap((e) => e.position ? [{
+	}, [a]);
+	let E = p(() => c.flatMap((e) => e.position ? [{
 		lat: e.position.lat,
 		lng: e.position.lng,
 		label: `${e.plate_number} · ${zn(e.current_trip_status)} · ${e.driver_name ?? "Chưa có lái xe"}`,
 		stale: e.is_stale
-	}] : []), [s]), b = s.filter((e) => e.current_trip_status), x = s.filter((e) => e.is_stale).length, S = s.filter((e) => e.position && !e.is_stale).length, C = h[0] ? [h[0].lat, h[0].lng] : [21.0285, 105.8542];
-	async function w(e) {
-		d(e), m([]);
-		let t = await fetch(`${a}/${e}`, { headers: { Accept: "application/json" } });
+	}] : []), [c]), D = p(() => {
+		let e = S.trim().toLowerCase();
+		return c.filter((t) => {
+			let n = e.length === 0 || t.plate_number.toLowerCase().includes(e) || (t.driver_name ?? "").toLowerCase().includes(e), r = w === "all" || w === "running" && t.current_trip_status != null || w === "stale" && t.is_stale || w === "online" && t.position != null && !t.is_stale || w === "no_gps" && t.position == null;
+			return n && r;
+		});
+	}, [
+		c,
+		S,
+		w
+	]), O = c.find((e) => e.vehicle_id === m) ?? null, k = E[0] ? [E[0].lat, E[0].lng] : [21.0285, 105.8542];
+	async function A(e) {
+		h(e), x([]);
+		let t = await fetch(`${o}/${e}`, { headers: { Accept: "application/json" } });
 		if (!t.ok) return;
 		let n = await t.json();
-		m(n.coordinates ?? []);
+		x(n.coordinates ?? []);
 	}
 	return /* @__PURE__ */ y(_, { children: [/* @__PURE__ */ v(e, { title: "Bản đồ theo dõi đội xe" }), /* @__PURE__ */ y("main", {
 		className: "mx-auto max-w-7xl space-y-4 p-6",
@@ -1853,136 +1921,125 @@ function Bn({ vehicles: r, positionsUrl: i, routeUrlBase: a }) {
 					children: "Về bảng điều khiển"
 				})]
 			}),
-			/* @__PURE__ */ y("section", {
-				"data-testid": "google-map-stats-overview",
-				className: "grid gap-3 sm:grid-cols-4",
-				children: [
-					/* @__PURE__ */ y("div", {
+			/* @__PURE__ */ v(Bn, { stats: d }),
+			/* @__PURE__ */ y("div", {
+				className: "grid gap-4 lg:grid-cols-[320px_minmax(0,1fr)]",
+				children: [/* @__PURE__ */ y("aside", {
+					"data-testid": "vehicle-sidebar",
+					className: "space-y-3 rounded-lg border border-slate-200 p-4",
+					children: [
+						/* @__PURE__ */ y("label", {
+							className: "flex flex-col text-sm text-slate-700",
+							children: ["Tìm xe", /* @__PURE__ */ v("input", {
+								type: "search",
+								value: S,
+								onChange: (e) => C(e.target.value),
+								placeholder: "Biển số hoặc lái xe",
+								className: "mt-1 rounded border border-slate-300 px-2 py-1 text-slate-900"
+							})]
+						}),
+						/* @__PURE__ */ y("label", {
+							className: "flex flex-col text-sm text-slate-700",
+							children: ["Lọc trạng thái", /* @__PURE__ */ y("select", {
+								value: w,
+								onChange: (e) => T(e.target.value),
+								className: "mt-1 rounded border border-slate-300 px-2 py-1 text-slate-900",
+								children: [
+									/* @__PURE__ */ v("option", {
+										value: "all",
+										children: "Tất cả"
+									}),
+									/* @__PURE__ */ v("option", {
+										value: "running",
+										children: "Đang chạy"
+									}),
+									/* @__PURE__ */ v("option", {
+										value: "stale",
+										children: "Mất tín hiệu GPS"
+									}),
+									/* @__PURE__ */ v("option", {
+										value: "online",
+										children: "GPS trực tuyến"
+									}),
+									/* @__PURE__ */ v("option", {
+										value: "no_gps",
+										children: "Chưa có GPS"
+									})
+								]
+							})]
+						}),
+						/* @__PURE__ */ y("ul", {
+							className: "max-h-96 space-y-1 overflow-y-auto",
+							children: [D.map((e) => /* @__PURE__ */ v("li", { children: /* @__PURE__ */ y("button", {
+								type: "button",
+								onClick: () => void A(e.vehicle_id),
+								className: `w-full rounded border px-2 py-1.5 text-left text-sm ${m === e.vehicle_id ? "border-blue-400 bg-blue-50" : "border-slate-200 hover:bg-slate-50"}`,
+								children: [/* @__PURE__ */ v("span", {
+									className: "block font-medium text-slate-900",
+									children: e.plate_number
+								}), /* @__PURE__ */ y("span", {
+									className: "block text-xs text-slate-500",
+									children: [
+										e.driver_name ?? "Chưa có lái xe",
+										" ·",
+										" ",
+										zn(e.current_trip_status),
+										e.is_stale ? " · GPS cũ" : ""
+									]
+								})]
+							}) }, e.vehicle_id)), D.length === 0 && /* @__PURE__ */ v("li", {
+								className: "py-3 text-center text-sm text-slate-500",
+								children: "Không có xe phù hợp."
+							})]
+						})
+					]
+				}), /* @__PURE__ */ y("div", {
+					className: "space-y-3",
+					children: [/* @__PURE__ */ v(Rn, {
+						apiKey: s,
+						center: k,
+						markers: E,
+						polyline: b
+					}), O && /* @__PURE__ */ y("section", {
+						role: "dialog",
+						"aria-label": "Chi tiết xe",
 						className: "rounded-lg border border-slate-200 p-4",
-						children: [/* @__PURE__ */ v("p", {
-							className: "text-sm text-slate-500",
-							children: "Tổng xe"
-						}), /* @__PURE__ */ v("p", {
-							className: "text-2xl font-semibold",
-							children: s.length
+						children: [/* @__PURE__ */ y("div", {
+							className: "flex items-start justify-between gap-3",
+							children: [/* @__PURE__ */ y("h2", {
+								className: "text-base font-semibold text-slate-900",
+								children: ["Chi tiết xe ", O.plate_number]
+							}), /* @__PURE__ */ v("button", {
+								type: "button",
+								onClick: () => h(null),
+								className: "rounded border border-slate-300 px-2 py-1 text-xs text-slate-700 hover:bg-slate-50",
+								children: "Đóng chi tiết"
+							})]
+						}), /* @__PURE__ */ y("dl", {
+							className: "mt-2 grid gap-2 text-sm sm:grid-cols-2",
+							children: [
+								/* @__PURE__ */ y("div", { children: [/* @__PURE__ */ v("dt", {
+									className: "text-slate-500",
+									children: "Lái xe"
+								}), /* @__PURE__ */ v("dd", { children: O.driver_name ?? "Chưa có lái xe" })] }),
+								/* @__PURE__ */ y("div", { children: [/* @__PURE__ */ v("dt", {
+									className: "text-slate-500",
+									children: "Trạng thái chuyến"
+								}), /* @__PURE__ */ v("dd", { children: zn(O.current_trip_status) })] }),
+								/* @__PURE__ */ y("div", { children: [/* @__PURE__ */ v("dt", {
+									className: "text-slate-500",
+									children: "Trạng thái xe"
+								}), /* @__PURE__ */ v("dd", { children: O.availability })] }),
+								/* @__PURE__ */ y("div", { children: [/* @__PURE__ */ v("dt", {
+									className: "text-slate-500",
+									children: "GPS"
+								}), /* @__PURE__ */ v("dd", { children: O.position ? `${O.position.lat.toFixed(5)}, ${O.position.lng.toFixed(5)} · ${O.is_stale ? "Cũ" : "Trực tuyến"} · ${O.position.recorded_at}` : "Chưa có GPS" })] })
+							]
 						})]
-					}),
-					/* @__PURE__ */ y("div", {
-						className: "rounded-lg border border-slate-200 p-4",
-						children: [/* @__PURE__ */ v("p", {
-							className: "text-sm text-slate-500",
-							children: "GPS trực tuyến"
-						}), /* @__PURE__ */ v("p", {
-							className: "text-2xl font-semibold text-emerald-600",
-							children: S
-						})]
-					}),
-					/* @__PURE__ */ y("div", {
-						className: "rounded-lg border border-slate-200 p-4",
-						children: [/* @__PURE__ */ v("p", {
-							className: "text-sm text-slate-500",
-							children: "GPS cũ (>15 phút)"
-						}), /* @__PURE__ */ v("p", {
-							className: "text-2xl font-semibold text-amber-600",
-							children: x
-						})]
-					}),
-					/* @__PURE__ */ y("div", {
-						className: "rounded-lg border border-slate-200 p-4",
-						children: [/* @__PURE__ */ v("p", {
-							className: "text-sm text-slate-500",
-							children: "Xe đang chạy"
-						}), /* @__PURE__ */ v("p", {
-							className: "text-2xl font-semibold text-blue-600",
-							children: b.length
-						})]
-					})
-				]
-			}),
-			/* @__PURE__ */ y("label", {
-				className: "flex flex-wrap items-center gap-2 text-sm text-slate-600",
-				children: ["Chọn chuyến đang chạy để vẽ tuyến OSRM:", /* @__PURE__ */ y("select", {
-					className: "rounded border border-slate-300 px-2 py-1 text-slate-900",
-					value: l ?? "",
-					onChange: (e) => {
-						let t = e.target.value;
-						t && w(Number(t));
-					},
-					children: [/* @__PURE__ */ v("option", {
-						value: "",
-						children: "— Chọn xe —"
-					}), b.map((e) => /* @__PURE__ */ y("option", {
-						value: e.vehicle_id,
-						children: [
-							e.plate_number,
-							" · ",
-							zn(e.current_trip_status)
-						]
-					}, e.vehicle_id))]
+					})]
 				})]
-			}),
-			/* @__PURE__ */ v(Rn, {
-				apiKey: o,
-				center: C,
-				markers: h,
-				polyline: f
-			}),
-			/* @__PURE__ */ v("div", {
-				className: "overflow-x-auto rounded-lg border border-slate-200",
-				children: /* @__PURE__ */ y("table", {
-					className: "min-w-full text-sm",
-					children: [/* @__PURE__ */ v("thead", {
-						className: "bg-slate-50 text-left text-slate-600",
-						children: /* @__PURE__ */ y("tr", { children: [
-							/* @__PURE__ */ v("th", {
-								className: "px-3 py-2",
-								children: "Biển số"
-							}),
-							/* @__PURE__ */ v("th", {
-								className: "px-3 py-2",
-								children: "Lái xe"
-							}),
-							/* @__PURE__ */ v("th", {
-								className: "px-3 py-2",
-								children: "Trạng thái chuyến"
-							}),
-							/* @__PURE__ */ v("th", {
-								className: "px-3 py-2",
-								children: "GPS"
-							}),
-							/* @__PURE__ */ v("th", {
-								className: "px-3 py-2",
-								children: "Cập nhật"
-							})
-						] })
-					}), /* @__PURE__ */ v("tbody", { children: s.map((e) => /* @__PURE__ */ y("tr", {
-						className: "border-t border-slate-100",
-						children: [
-							/* @__PURE__ */ v("td", {
-								className: "px-3 py-2 font-medium",
-								children: e.plate_number
-							}),
-							/* @__PURE__ */ v("td", {
-								className: "px-3 py-2",
-								children: e.driver_name ?? ""
-							}),
-							/* @__PURE__ */ v("td", {
-								className: "px-3 py-2",
-								children: zn(e.current_trip_status)
-							}),
-							/* @__PURE__ */ v("td", {
-								className: "px-3 py-2",
-								children: e.position ? e.is_stale ? `Cũ · ${e.position.recorded_at}` : `Trực tuyến · ${e.position.recorded_at}` : "Chưa có GPS"
-							}),
-							/* @__PURE__ */ v("td", {
-								className: "px-3 py-2",
-								children: e.position ? `${e.position.lat.toFixed(5)}, ${e.position.lng.toFixed(5)}` : ""
-							})
-						]
-					}, e.vehicle_id)) })]
-				})
 			})
 		]
 	})] });
 }
-export { Bn as default };
+export { Vn as default };

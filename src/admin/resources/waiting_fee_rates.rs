@@ -23,8 +23,9 @@ pub struct WaitingFeeRateInput {
     input = WaitingFeeRateInput,
     slug = "waiting-fee-rates",
     navigation_group = AdminNavGroup::FreightAndBilling,
-    navigation_icon = Icon::Hourglass,
-    navigation_label = "Bảng phí chờ",
+    navigation_icon = Icon::Clock,
+    navigation_label = "Phí giờ chờ",
+    navigation_sort = 3,
     database_transactions = false
 )]
 impl halogen::ResourceHooks for WaitingFeeRateResource {

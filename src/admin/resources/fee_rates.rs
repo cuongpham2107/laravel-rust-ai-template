@@ -73,6 +73,7 @@ async fn label_zone(id: u64) -> laravel::Result<Option<String>> {
     navigation_group = AdminNavGroup::FreightAndBilling,
     navigation_icon = Icon::Coins,
     navigation_label = "Đơn giá phí khác",
+    navigation_sort = 6,
     database_transactions = false
 )]
 impl halogen::ResourceHooks for FeeRateResource {

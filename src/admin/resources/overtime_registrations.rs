@@ -82,10 +82,23 @@ impl halogen::Action<OvertimeRegistrationResource> for RejectOvertime {
 #[halogen::resource(
     model = OvertimeRegistration,
     policy = OvertimeRegistrationPolicy,
-    navigation_group = AdminNavGroup::Operations,
-    navigation_label = "Đăng ký tăng ca"
+    navigation_group = AdminNavGroup::Activities,
+    navigation_icon = Icon::CalendarDays,
+    navigation_label = "Đăng ký tăng cường",
+    navigation_sort = 2
 )]
 impl halogen::ResourceHooks for OvertimeRegistrationResource {
+    async fn navigation_badge(user: &User, _parent: &()) -> laravel::Result<Option<halogen::Badge>> {
+        if !user.has_permission("ViewAny:OvertimeRegistration").await? {
+            return Ok(None);
+        }
+        let count = OvertimeRegistration::query()
+            .filter(OvertimeRegistration::status.eq(OvertimeStatus::Pending))
+            .count()
+            .await?;
+        Ok((count > 0).then(|| halogen::Badge::new(count)))
+    }
+
     fn form(form: Form<OvertimeRegistration>) -> Form<OvertimeRegistration> {
         form.components((
             TextInput::new(OvertimeRegistration::driver_id)

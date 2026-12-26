@@ -99,8 +99,9 @@ fn format_shift_drivers(vehicle: &Vehicle) -> String {
     policy = VehiclePolicy,
     slug = "vehicles",
     navigation_group = AdminNavGroup::Management,
-    navigation_icon = Icon::CarFront,
-    navigation_label = "Xe",
+    navigation_icon = Icon::Truck,
+    navigation_label = "Phương tiện",
+    navigation_sort = 0,
     record_title_attribute = Vehicle::plate_number
 )]
 impl halogen::ResourceHooks for VehicleResource {

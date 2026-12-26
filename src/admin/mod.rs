@@ -19,9 +19,10 @@ use laravel::validation::InvalidInput;
 use serde_json::{Map, Value};
 
 use crate::actions::auth;
-use crate::models::{AdminPolicy, TripChargePolicy, TripKmReportPolicy, TripSettlementPolicy, User};
+use crate::models::{AdminPolicy, User};
 
 use self::pages::VehicleDispatchBoard;
+pub use self::pages::{DashboardPeriodFilter, DashboardPeriodPreset};
 use self::resources::{
     DriverShiftResource, OrderResource, OvertimeRegistrationResource, RoleResource, StaffAccountResource, TripResource,
     VehicleMaintenanceJobResource, register_master_and_pricing,
@@ -37,10 +38,10 @@ pub enum AdminNavGroup {
     FreightAndBilling,
     #[label("Quản lý")]
     Management,
-    #[label("Hoạt động")]
-    Activities,
     #[label("Bảo dưỡng")]
     Maintenance,
+    #[label("Hoạt động")]
+    Activities,
     #[label("Cấu hình")]
     Configuration,
 }
@@ -54,11 +55,11 @@ impl PanelPage for AdminDashboard {
     const SHOULD_REGISTER_NAVIGATION: bool = false;
 
     fn title() -> Label {
-        "Tổng quan".into()
+        "Bảng điều hành Vận tải".into()
     }
 
     fn navigation_label() -> Label {
-        "Bảng điều khiển".into()
+        "Bảng điều hành Vận tải".into()
     }
 
     fn navigation_group() -> Option<Label> {
@@ -67,9 +68,13 @@ impl PanelPage for AdminDashboard {
 }
 
 impl Dashboard for AdminDashboard {
-    type Filters = ();
+    type Filters = pages::dashboard::DashboardPeriodFilter;
 
-    fn widgets(widgets: Widgets<User, ()>) -> Widgets<User, ()> {
+    fn filters(form: halogen::form::Form<Self::Filters>) -> halogen::form::Form<Self::Filters> {
+        pages::dashboard::filters(form)
+    }
+
+    fn widgets(widgets: Widgets<User, Self::Filters>) -> Widgets<User, Self::Filters> {
         pages::dashboard::widgets(widgets)
     }
 }
@@ -231,8 +236,8 @@ pub fn panel() -> Panel<User, Admin> {
             NavigationGroup::new(AdminNavGroup::Operations),
             NavigationGroup::new(AdminNavGroup::FreightAndBilling),
             NavigationGroup::new(AdminNavGroup::Management),
-            NavigationGroup::new(AdminNavGroup::Activities),
             NavigationGroup::new(AdminNavGroup::Maintenance),
+            NavigationGroup::new(AdminNavGroup::Activities),
             NavigationGroup::new(AdminNavGroup::Configuration),
         ])
         .resource::<RoleResource>()
@@ -258,38 +263,19 @@ pub fn panel() -> Panel<User, Admin> {
     let panel = register_master_and_pricing(panel);
     let panel = panel
         .navigation_item(
-            NavigationItem::new("Bảng điều hành")
+            NavigationItem::new("Bảng điều hành Vận tải")
                 .url("/admin")
                 .icon(Icon::LayoutDashboard)
                 .group(AdminNavGroup::Overview)
+                .sort(0)
                 .visible_for(AdminPolicy::view_dashboard),
         )
         .navigation_item(
-            NavigationItem::new("Báo sai km")
-                .url("/admin/trip-km-reports")
-                .icon(Icon::Gauge)
-                .group(AdminNavGroup::Operations)
-                .visible_for(TripKmReportPolicy::view_any),
-        )
-        .navigation_item(
-            NavigationItem::new("Cước tạm tính")
-                .url("/admin/trip-charges")
-                .icon(Icon::Receipt)
-                .group(AdminNavGroup::FreightAndBilling)
-                .visible_for(TripChargePolicy::view_any),
-        )
-        .navigation_item(
-            NavigationItem::new("Chốt cước")
-                .url("/admin/trip-settlements")
-                .icon(Icon::Wallet)
-                .group(AdminNavGroup::FreightAndBilling)
-                .visible_for(TripSettlementPolicy::view_any),
-        )
-        .navigation_item(
-            NavigationItem::new("Bản đồ trực tiếp")
+            NavigationItem::new("Theo dõi thực tế")
                 .url("/admin/google-map-tracking")
-                .icon(Icon::MapPin)
-                .group(AdminNavGroup::Activities)
+                .icon(Icon::Globe)
+                .group(AdminNavGroup::Overview)
+                .sort(3)
                 .visible_for(AdminPolicy::view_google_map),
         )
         .routes(|route| {

@@ -11,8 +11,9 @@ use crate::models::{FeeType, FeeTypePolicy, User};
     policy = FeeTypePolicy,
     slug = "fee-types",
     navigation_group = AdminNavGroup::FreightAndBilling,
-    navigation_icon = Icon::Tags,
-    navigation_label = "Loại phí",
+    navigation_icon = Icon::List,
+    navigation_label = "Danh mục phí",
+    navigation_sort = 4,
     record_title_attribute = FeeType::name
 )]
 impl halogen::ResourceHooks for FeeTypeResource {

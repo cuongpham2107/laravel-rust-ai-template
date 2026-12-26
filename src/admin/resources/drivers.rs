@@ -47,8 +47,9 @@ fn normalize_phone_opt(raw: Option<String>) -> Option<String> {
     input = DriverInput,
     slug = "drivers",
     navigation_group = AdminNavGroup::Management,
-    navigation_icon = Icon::Users,
-    navigation_label = "Lái xe"
+    navigation_icon = Icon::User,
+    navigation_label = "Tài xế",
+    navigation_sort = 2
 )]
 impl halogen::ResourceHooks for DriverResource {
     fn query(query: Builder<Driver>, _user: Option<&User>, _config: &()) -> Builder<Driver> {

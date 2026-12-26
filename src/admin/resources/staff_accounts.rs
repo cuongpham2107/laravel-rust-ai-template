@@ -5,7 +5,7 @@ use halogen::form::{
     Save, TextInput, Toggle,
 };
 use halogen::table::{Table, TextColumn, ToggleColumn};
-use halogen::{Notification, Status};
+use halogen::{Icon, Notification, Status};
 use laravel::db::{self, Builder, col};
 use laravel::validation::InvalidInput;
 use serde_json::Value;
@@ -210,7 +210,9 @@ impl RelatedValue<User> for StaffRoles {
     policy = UserPolicy,
     slug = "nhan-vien",
     navigation_group = AdminNavGroup::Configuration,
+    navigation_icon = Icon::Users,
     navigation_label = "Tài khoản nhân viên",
+    navigation_sort = 1,
     record_title_attribute = User::name
 )]
 impl halogen::ResourceHooks for StaffAccountResource {

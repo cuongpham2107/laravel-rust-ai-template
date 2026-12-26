@@ -1,13 +1,18 @@
 use laravel::auth::Authenticated;
 use laravel::http::UploadedFile;
 use laravel::inertia::{self, Page, props};
+use laravel::numeric::Decimal;
 use laravel::prelude::*;
 use laravel::time::Timestamp;
+use laravel::validation::InvalidInput;
 use serde::Serialize;
 
+use crate::actions::km_cycles::update_cycle_limit;
 use crate::admin::pages::reports::{ReportQuery, period, require_permission};
 use crate::models::{User, VehicleKmCycle};
 use crate::services::imports::cycle_start_km::import_cycle_start_km;
+
+const VIETNAM_TZ: &str = "Asia/Ho_Chi_Minh";
 
 #[derive(Serialize)]
 struct CycleRow {
@@ -35,6 +40,15 @@ pub struct ImportCycleStartKmInput {
     pub month: Option<u8>,
     #[validate(required)]
     pub file: UploadedFile,
+}
+
+#[derive(serde::Deserialize, laravel::validation::Validate)]
+#[validate(anyone)]
+pub struct EditKmLimitInput {
+    #[validate(required)]
+    pub km_limit: i32,
+    #[serde(default)]
+    pub over_fee_per_km: Option<Decimal>,
 }
 
 pub async fn show(Authenticated(user): Authenticated<User>, Query(query): Query<ReportQuery>) -> laravel::Result<Page> {
@@ -81,11 +95,41 @@ pub async fn show(Authenticated(user): Authenticated<User>, Query(query): Query<
     ))
 }
 
+pub async fn update_limit(
+    Authenticated(user): Authenticated<User>,
+    Params(cycle): Params<u64>,
+    Valid(input): Valid<EditKmLimitInput>,
+) -> laravel::Result<Redirect> {
+    require_permission(&user, "Update:VehicleKmCycle").await?;
+    let cycle = VehicleKmCycle::query().find_or_fail(cycle).await?;
+    if !(1_000..=100_000).contains(&input.km_limit) {
+        return Err(InvalidInput::new()
+            .with("km_limit", "Km định mức phải từ 1.000 đến 100.000.")
+            .into());
+    }
+
+    let fee_per_km = input.over_fee_per_km.unwrap_or_else(|| cycle.over_fee_per_km.clone());
+    update_cycle_limit(cycle.id, Decimal::from(input.km_limit), fee_per_km, &user).await?;
+
+    let local = cycle
+        .cycle_start
+        .in_tz(VIETNAM_TZ)
+        .expect("Asia/Ho_Chi_Minh is a valid timezone");
+    let day = local.date();
+    inertia::flash("message", "Đã lưu km định mức.")?;
+
+    Ok(Redirect::to(format!(
+        "/admin/vehicle-km-cycle-reports?year={}&month={}",
+        day.year(),
+        day.month()
+    )))
+}
+
 pub async fn import(
     Authenticated(user): Authenticated<User>,
     Valid(input): Valid<ImportCycleStartKmInput>,
 ) -> laravel::Result<Redirect> {
-    require_permission(&user, "View:VehicleKmCycle").await?;
+    require_permission(&user, "Update:VehicleKmCycle").await?;
     let (year, month) = period(input.year, input.month);
     let bytes = input
         .file

@@ -9,5 +9,6 @@ pub mod trip_statistics;
 pub mod vehicle_km;
 pub mod vehicle_km_cycle;
 
+pub use dashboard::{DashboardPeriodFilter, DashboardPeriodPreset};
 pub use dispatch_board::VehicleDispatchBoard;
 pub use trip_statistics::{TripStatisticsReport, register_billing_page};

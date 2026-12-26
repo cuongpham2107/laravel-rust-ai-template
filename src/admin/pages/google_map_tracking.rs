@@ -9,6 +9,37 @@ use crate::config::tms::TmsConfig;
 use crate::models::{Trip, TripStatus, User, Vehicle};
 use crate::services::public_tracking::{build_trip_map, fleet_vehicles};
 
+/// Thống kê nhanh hiển thị trên hàng thẻ `GoogleMapStatsOverview`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct GoogleMapStats {
+    pub moving_vehicles: usize,
+    pub stopped_vehicles: usize,
+    pub stale_gps_vehicles: usize,
+    pub active_trips: usize,
+}
+
+pub type GoogleMapStatsOverview = GoogleMapStats;
+
+fn fleet_stats(vehicles: &[crate::services::public_tracking::PublicVehicleCard]) -> GoogleMapStats {
+    let active_trips = vehicles
+        .iter()
+        .filter(|vehicle| vehicle.current_trip_status.is_some())
+        .count();
+    let moving_vehicles = vehicles
+        .iter()
+        .filter(|vehicle| vehicle.current_trip_status.is_some() || (vehicle.position.is_some() && !vehicle.is_stale))
+        .count();
+    let stale_gps_vehicles = vehicles.iter().filter(|vehicle| vehicle.is_stale).count();
+    let stopped_vehicles = vehicles.len().saturating_sub(moving_vehicles);
+
+    GoogleMapStats {
+        moving_vehicles,
+        stopped_vehicles,
+        stale_gps_vehicles,
+        active_trips,
+    }
+}
+
 pub fn routes(route: &mut Router) {
     route.get("/google-map-tracking", show);
     route.get("/google-map-tracking/positions", positions);
@@ -18,11 +49,13 @@ pub fn routes(route: &mut Router) {
 pub async fn show(Authenticated(user): Authenticated<User>) -> laravel::Result<Page> {
     require_permission(&user, "View:GoogleMapTracking").await?;
     let vehicles = fleet_vehicles().await?;
+    let stats = fleet_stats(&vehicles);
 
     Ok(inertia::render(
         "Admin/GoogleMapTracking",
         props! {
             vehicles => vehicles,
+            stats => stats,
             positionsUrl => "/admin/google-map-tracking/positions",
             routeUrlBase => "/admin/google-map-tracking/route",
         },
@@ -32,8 +65,9 @@ pub async fn show(Authenticated(user): Authenticated<User>) -> laravel::Result<P
 pub async fn positions(Authenticated(user): Authenticated<User>) -> laravel::Result<Json<serde_json::Value>> {
     require_permission(&user, "View:GoogleMapTracking").await?;
     let vehicles = fleet_vehicles().await?;
+    let stats = fleet_stats(&vehicles);
 
-    Ok(Json(json!({ "vehicles": vehicles })))
+    Ok(Json(json!({ "vehicles": vehicles, "stats": stats })))
 }
 
 #[derive(Deserialize)]

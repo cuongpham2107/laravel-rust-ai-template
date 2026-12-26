@@ -83,8 +83,9 @@ async fn sync_default_location(customer_id: u64, default_location_id: Option<u64
     input = CustomerInput,
     slug = "customers",
     navigation_group = AdminNavGroup::Management,
-    navigation_icon = Icon::Building,
+    navigation_icon = Icon::Users,
     navigation_label = "Khách hàng",
+    navigation_sort = 3,
     record_title_attribute = Customer::name
 )]
 impl halogen::ResourceHooks for CustomerResource {

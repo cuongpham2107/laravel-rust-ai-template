@@ -31,14 +31,15 @@ pub struct VehicleDispatchBoard;
 impl PanelPage for VehicleDispatchBoard {
     type User = User;
     const SLUG: &'static str = "vehicle-dispatch-board";
-    const NAVIGATION_ICON: Option<Icon> = Some(Icon::Truck);
+    const NAVIGATION_ICON: Option<Icon> = Some(Icon::Table);
+    const NAVIGATION_SORT: Option<i32> = Some(1);
 
     fn title() -> Label {
         "Bảng điều phối vận hành".into()
     }
 
     fn navigation_label() -> Label {
-        "Điều phối xe".into()
+        "Kiểm soát".into()
     }
 
     fn navigation_group() -> Option<Label> {
