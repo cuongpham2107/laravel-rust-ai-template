@@ -1,5 +1,7 @@
+pub mod pages;
 pub mod resources;
 
+use halogen::custom::CustomPage;
 use halogen::i18n::Label;
 use halogen::schema::{Autocomplete, Checkbox, Component, FieldBase, Form, TextInput, TextInputType};
 use halogen::widgets::Widgets;
@@ -16,13 +18,16 @@ use serde_json::{Map, Value};
 
 use crate::actions::auth;
 use crate::models::{
-    AdminPolicy, AreaPolicy, CustomerPolicy, DocumentPolicy, DriverPolicy, DriverShiftPolicy, FeeRatePolicy,
-    FeeTypePolicy, FreightRatePolicy, LocationPolicy, OrderPolicy, OvertimeRegistrationPolicy, RouteTravelTimePolicy,
-    TripChargePolicy, TripKmReportPolicy, TripPolicy, TripSettlementPolicy, User, VehicleMaintenanceJobPolicy,
-    VehiclePolicy, WaitingFeeRatePolicy, ZonePolicy,
+    AdminPolicy, AreaPolicy, CustomerPolicy, DocumentPolicy, DriverPolicy, FeeRatePolicy, FeeTypePolicy,
+    FreightRatePolicy, LocationPolicy, RouteTravelTimePolicy, TripChargePolicy, TripKmReportPolicy,
+    TripSettlementPolicy, User, VehiclePolicy, WaitingFeeRatePolicy, ZonePolicy,
 };
 
-use self::resources::{RoleResource, StaffAccountResource};
+use self::pages::VehicleDispatchBoard;
+use self::resources::{
+    DriverShiftResource, OrderResource, OvertimeRegistrationResource, RoleResource, StaffAccountResource,
+    TripResource, VehicleMaintenanceJobResource,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, halogen::HasLabel)]
 pub enum AdminNavGroup {
@@ -234,40 +239,22 @@ pub fn panel() -> Panel<User, Admin> {
         ])
         .resource::<RoleResource>()
         .resource::<StaffAccountResource>()
+        .resource::<OrderResource>()
+        .resource::<TripResource>()
+        .resource::<DriverShiftResource>()
+        .resource::<OvertimeRegistrationResource>()
+        .resource::<VehicleMaintenanceJobResource>()
+        .custom_page::<VehicleDispatchBoard>()
+        .asset_module(
+            halogen::AssetModule::new(React, "/halogen-extensions/extensions.js")
+                .pages([pages::dispatch_board::VehicleDispatchBoard::COMPONENT]),
+        )
         .navigation_item(
             NavigationItem::new("Bảng điều hành")
                 .url("/admin")
                 .icon(Icon::LayoutDashboard)
                 .group(AdminNavGroup::Overview)
                 .visible_for(AdminPolicy::view_dashboard),
-        )
-        .navigation_item(
-            NavigationItem::new("Đơn hàng")
-                .url("/admin/orders")
-                .icon(Icon::Package)
-                .group(AdminNavGroup::Operations)
-                .visible_for(OrderPolicy::view_any),
-        )
-        .navigation_item(
-            NavigationItem::new("Chuyến đi")
-                .url("/admin/trips")
-                .icon(Icon::Truck)
-                .group(AdminNavGroup::Operations)
-                .visible_for(TripPolicy::view_any),
-        )
-        .navigation_item(
-            NavigationItem::new("Ca trực")
-                .url("/admin/driver-shifts")
-                .icon(Icon::Clock)
-                .group(AdminNavGroup::Operations)
-                .visible_for(DriverShiftPolicy::view_any),
-        )
-        .navigation_item(
-            NavigationItem::new("Đăng ký tăng ca")
-                .url("/admin/overtime-registrations")
-                .icon(Icon::CalendarPlus)
-                .group(AdminNavGroup::Operations)
-                .visible_for(OvertimeRegistrationPolicy::view_any),
         )
         .navigation_item(
             NavigationItem::new("Báo sai km")
@@ -387,13 +374,6 @@ pub fn panel() -> Panel<User, Admin> {
                 .icon(Icon::MapPin)
                 .group(AdminNavGroup::Activities)
                 .visible_for(AdminPolicy::view_google_map),
-        )
-        .navigation_item(
-            NavigationItem::new("Phiếu bảo dưỡng")
-                .url("/admin/vehicle-maintenance-jobs")
-                .icon(Icon::Wrench)
-                .group(AdminNavGroup::Maintenance)
-                .visible_for(VehicleMaintenanceJobPolicy::view_any),
         )
         .routes(|route| {
             route.get("/login", show_login);

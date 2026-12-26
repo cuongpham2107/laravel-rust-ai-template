@@ -183,6 +183,14 @@ impl AdminPolicy {
         user.has_permission("View:Dashboard").await
     }
 
+    pub async fn view_dispatch_board(user: &User) -> laravel::Result<bool> {
+        if user.has_permission("View:VehicleDispatchBoard").await? {
+            return Ok(true);
+        }
+
+        Ok(user.has_permission("ViewAny:Order").await? && user.has_permission("ViewAny:Trip").await?)
+    }
+
     pub async fn view_activity_log(user: &User) -> laravel::Result<bool> {
         user.has_permission("View:ActivityLog").await
     }

@@ -1,15 +1,16 @@
 use std::collections::HashSet;
+use std::io::{Cursor, Write};
 
 use laravel::db::{self, DatabaseError};
 use laravel::errors::Status;
 use laravel::model::{ModelNotFound, update};
-use laravel::time::Timestamp;
+use laravel::time::{Timestamp, ToSpan};
 
 use crate::actions::maintenance;
 use crate::jobs::charges::CalculateTripCharge;
 use crate::models::{
-    CheckpointType, Driver, Order, RouteStop, StopKind, Trip, TripCheckpoint, TripKind, TripLeg, TripStatus, Vehicle,
-    VehicleOwnership,
+    CheckpointType, Driver, Order, RouteStop, StopKind, Trip, TripCheckpoint, TripKind, TripLeg, TripPhoto,
+    TripStatus, Vehicle, VehicleOwnership,
 };
 use crate::services::notifications::{self, NewNotification};
 use crate::support::km::{self, Crew, Handover, Mark, ShiftDriver, TripRun};
@@ -273,6 +274,67 @@ pub async fn sync_legs(trip_id: u64) -> laravel::Result<Vec<TripLeg>> {
     }
 
     Ok(legs)
+}
+
+/// Signed public tracking URL valid for three days.
+pub fn public_tracking_url(trip_id: u64) -> laravel::Result<String> {
+    laravel::url::temporary_signed_route(crate::http::handlers::tracking::show, 72.hours(), trip_id)
+}
+
+/// Photos of a trip, ordered by checkpoint and photo id.
+pub async fn trip_photos(trip_id: u64) -> laravel::Result<Vec<TripPhoto>> {
+    let checkpoint_ids = TripCheckpoint::query()
+        .filter(TripCheckpoint::trip_id.eq(trip_id))
+        .pluck(TripCheckpoint::id)
+        .await?;
+    if checkpoint_ids.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    TripPhoto::query()
+        .filter(TripPhoto::trip_checkpoint_id.is_in(checkpoint_ids))
+        .order_by(TripPhoto::id.asc())
+        .get()
+        .await
+}
+
+/// Builds a zip archive containing every photo file of a trip.
+pub async fn trip_photos_zip(trip_id: u64) -> laravel::Result<Vec<u8>> {
+    let photos = trip_photos(trip_id).await?;
+    if photos.is_empty() {
+        return Err(laravel::abort(404));
+    }
+
+    let disk = laravel::storage::default_disk();
+    let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    let options = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    for (index, photo) in photos.iter().enumerate() {
+        let data = match &disk {
+            Ok(disk) => disk
+                .get(&photo.photo_path)
+                .await
+                .map(|bytes| bytes.to_vec())
+                .unwrap_or_default(),
+            Err(_) => Vec::new(),
+        };
+        let name = photo
+            .photo_path
+            .rsplit('/')
+            .next()
+            .filter(|name| !name.is_empty())
+            .unwrap_or("photo");
+        writer
+            .start_file(format!("{}-{name}", index + 1), options)
+            .map_err(|error| laravel::Error::msg(format!("cannot start zip entry: {error}")))?;
+        writer
+            .write_all(&data)
+            .map_err(|error| laravel::Error::msg(format!("cannot write zip entry: {error}")))?;
+    }
+    let cursor = writer
+        .finish()
+        .map_err(|error| laravel::Error::msg(format!("cannot finish zip archive: {error}")))?;
+
+    Ok(cursor.into_inner())
 }
 
 fn shift_driver(leg: &TripLeg) -> Option<ShiftDriver> {

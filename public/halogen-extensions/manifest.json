@@ -1,0 +1,17 @@
+{
+  "resources/js/halogen-extensions.ts": {
+    "file": "extensions.js",
+    "name": "halogen-extensions",
+    "src": "resources/js/halogen-extensions.ts",
+    "isEntry": true,
+    "dynamicImports": [
+      "resources/js/pages/Admin/DispatchBoard.tsx"
+    ]
+  },
+  "resources/js/pages/Admin/DispatchBoard.tsx": {
+    "file": "DispatchBoard-BR6-h-Et.js",
+    "name": "DispatchBoard",
+    "src": "resources/js/pages/Admin/DispatchBoard.tsx",
+    "isDynamicEntry": true
+  }
+}
