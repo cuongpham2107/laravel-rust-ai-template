@@ -1,7 +1,11 @@
 pub mod auth;
 pub mod charges;
+pub mod checkpoints;
+pub mod handovers;
+pub mod km_reports;
 pub mod maintenance;
 pub mod orders;
 pub mod roles;
 pub mod settlements;
+pub mod shifts;
 pub mod trips;
