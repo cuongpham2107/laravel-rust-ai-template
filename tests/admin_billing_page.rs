@@ -501,7 +501,7 @@ async fn view_only_dispatch_manager_can_view_page_but_gets_403_on_mutations(app:
 }
 
 #[laravel::test]
-async fn accountant_can_edit_notes_override_amounts_attach_invoice_void_and_see_excel_placeholders(
+async fn accountant_can_edit_notes_override_amounts_attach_invoice_void_and_export_or_import_excel(
     app: Application,
 ) -> laravel::Result<()> {
     let accountant = user_with_role("Nhân viên thanh toán").await?;
@@ -599,16 +599,55 @@ async fn accountant_can_edit_notes_override_amounts_attach_invoice_void_and_see_
     let export_trips_resp = app
         .post("/admin/trip-statistics/export-trips")
         .acting_as(&accountant)
-        .json(json!({}))
+        .json(json!({ "trip_ids": [trip.id] }))
         .await;
-    assert_eq!(export_trips_resp.status(), 501);
+    export_trips_resp.assert_ok();
+    let trips_content_type = export_trips_resp
+        .headers()
+        .get("content-type")
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or("");
+    assert!(
+        trips_content_type.contains("spreadsheetml.sheet"),
+        "content-type: {trips_content_type}"
+    );
+    let trips_shared_strings = read_xlsx_shared_strings(export_trips_resp.bytes());
+    assert!(trips_shared_strings.contains("Biển số"));
+    assert!(trips_shared_strings.contains("Tổng chờ (phút)"));
 
+    let import_xlsx = app::testing::xlsx(
+        "ChuyenBoSung",
+        &[&[
+            "Loại hình phục vụ",
+            "BSX",
+            "Hành trình",
+            "Thời gian đóng hàng",
+            "Thời gian xe chạy",
+            "Thời gian vào kho",
+            "Thời gian hạ hàng",
+            "Khách hàng",
+            "Khu vực",
+        ]],
+    );
     let import_trips_resp = app
         .post("/admin/trip-statistics/import-completed-trips")
         .acting_as(&accountant)
-        .json(json!({}))
+        .attach(
+            "file",
+            laravel::http::client::Attachment::from_data(import_xlsx, "completed-trips.xlsx"),
+        )
         .await;
-    assert_eq!(import_trips_resp.status(), 501);
+    import_trips_resp.assert_ok();
+    let import_json: Value = import_trips_resp.json();
+    assert_eq!(import_json["succeeded"], 0);
+    assert_eq!(import_json["errors"], json!([]));
+
+    let missing_file_resp = app
+        .post("/admin/trip-statistics/import-completed-trips")
+        .acting_as(&accountant)
+        .header("accept", "application/json")
+        .await;
+    assert_eq!(missing_file_resp.status(), 422);
 
     Ok(())
 }

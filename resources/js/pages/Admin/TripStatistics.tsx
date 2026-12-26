@@ -24,7 +24,7 @@ import {
     toast,
 } from '@halogenhq/react';
 import { router } from '@inertiajs/react';
-import { type FormEvent, useEffect, useState } from 'react';
+import { type ChangeEvent, type FormEvent, useEffect, useRef, useState } from 'react';
 
 type WaitingMode = 'normal' | 'engine_on' | 'engine_off';
 
@@ -233,6 +233,11 @@ interface BatchSettleResult {
     failures: Array<[number, string]>;
 }
 
+interface ImportCompletedTripsReport {
+    succeeded: number;
+    errors: Array<{ row_number: number; message: string }>;
+}
+
 interface EditableNoteRow {
     number: string;
     actual_kg: string;
@@ -245,6 +250,24 @@ const SELECT_CLASS =
 function getXsrfToken(): string | undefined {
     const match = /(?:^|;\s*)XSRF-TOKEN=([^;]*)/.exec(document.cookie);
     return match?.[1] ? decodeURIComponent(match[1]) : undefined;
+}
+
+async function readErrorMessage(response: Response, fallback: string): Promise<string> {
+    const text = await response.text();
+    let message = `${fallback} (${response.status})`;
+    try {
+        const parsed = JSON.parse(text) as { message?: string; error?: string };
+        if (parsed.message) {
+            message = parsed.message;
+        } else if (parsed.error) {
+            message = parsed.error;
+        }
+    } catch {
+        if (text.trim()) {
+            message = text;
+        }
+    }
+    return message;
 }
 
 async function postJson<T>(url: string, body: unknown): Promise<T> {
@@ -261,24 +284,38 @@ async function postJson<T>(url: string, body: unknown): Promise<T> {
     });
 
     if (!response.ok) {
-        const text = await response.text();
-        let message = `Yêu cầu thất bại (${response.status})`;
-        try {
-            const parsed = JSON.parse(text) as { message?: string; error?: string };
-            if (parsed.message) {
-                message = parsed.message;
-            } else if (parsed.error) {
-                message = parsed.error;
-            }
-        } catch {
-            if (text.trim()) {
-                message = text;
-            }
-        }
-        throw new Error(message);
+        throw new Error(await readErrorMessage(response, 'Yêu cầu thất bại'));
     }
 
     return (await response.json()) as T;
+}
+
+async function downloadXlsxFromPost(url: string, body: unknown, filename: string, fallback: string): Promise<void> {
+    const token = getXsrfToken();
+    const response = await fetch(url, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {
+            Accept: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, application/json',
+            'Content-Type': 'application/json',
+            ...(token ? { 'X-XSRF-TOKEN': token } : {}),
+        },
+        body: JSON.stringify(body),
+    });
+
+    if (!response.ok) {
+        throw new Error(await readErrorMessage(response, fallback));
+    }
+
+    const blob = await response.blob();
+    const blobUrl = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = blobUrl;
+    anchor.download = filename;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    URL.revokeObjectURL(blobUrl);
 }
 
 function formatVnd(raw: string | number | null | undefined): string {
@@ -331,6 +368,7 @@ export default function TripStatistics({ props }: CustomPageProps<TripStatistics
 
     const [bannerError, setBannerError] = useState<string | null>(null);
     const [busy, setBusy] = useState(false);
+    const importInputRef = useRef<HTMLInputElement | null>(null);
 
     const [detailOpen, setDetailOpen] = useState(false);
     const [detail, setDetail] = useState<TripBillingDetail | null>(null);
@@ -693,48 +731,93 @@ export default function TripStatistics({ props }: CustomPageProps<TripStatistics
         setBusy(true);
         setBannerError(null);
         try {
-            const token = getXsrfToken();
-            const response = await fetch(props.urls.export_statement, {
-                method: 'POST',
-                credentials: 'same-origin',
-                headers: {
-                    Accept: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, application/json',
-                    'Content-Type': 'application/json',
-                    ...(token ? { 'X-XSRF-TOKEN': token } : {}),
-                },
-                body: JSON.stringify({
+            await downloadXlsxFromPost(
+                props.urls.export_statement,
+                {
                     customer_id: targetCustomerId,
                     template: exportTemplate,
                     trip_ids: selectedTripIds,
-                }),
-            });
-
-            if (!response.ok) {
-                const text = await response.text();
-                let message = `Xuất bảng kê thất bại (${response.status})`;
-                try {
-                    const parsed = JSON.parse(text) as { message?: string };
-                    if (parsed.message) message = parsed.message;
-                } catch {
-                    if (text.trim()) message = text;
-                }
-                setBannerError(message);
-                void toast({ title: message, status: 'danger' });
-                return;
-            }
-
-            const blob = await response.blob();
-            const blobUrl = URL.createObjectURL(blob);
-            const anchor = document.createElement('a');
-            anchor.href = blobUrl;
-            anchor.download = `bang-ke-${exportTemplate.toLowerCase()}.xlsx`;
-            document.body.appendChild(anchor);
-            anchor.click();
-            anchor.remove();
-            URL.revokeObjectURL(blobUrl);
+                },
+                `bang-ke-${exportTemplate.toLowerCase()}.xlsx`,
+                'Xuất bảng kê thất bại',
+            );
             void toast({ title: 'Đã tải xuống file bảng kê .xlsx.', status: 'success' });
         } catch (error) {
             const msg = error instanceof Error ? error.message : 'Không thể xuất bảng kê.';
+            setBannerError(msg);
+            void toast({ title: msg, status: 'danger' });
+        } finally {
+            setBusy(false);
+        }
+    }
+
+    async function handleExportTrips() {
+        if (selectedTripIds.length === 0) {
+            setBannerError('Vui lòng chọn ít nhất một chuyến để xuất tổng hợp.');
+            return;
+        }
+
+        setBusy(true);
+        setBannerError(null);
+        try {
+            await downloadXlsxFromPost(
+                props.urls.export_trips,
+                { trip_ids: selectedTripIds },
+                'tong-hop-chuyen.xlsx',
+                'Xuất tổng hợp chuyến thất bại',
+            );
+            void toast({ title: 'Đã tải xuống file tổng hợp chuyến .xlsx.', status: 'success' });
+        } catch (error) {
+            const msg = error instanceof Error ? error.message : 'Không thể xuất tổng hợp chuyến.';
+            setBannerError(msg);
+            void toast({ title: msg, status: 'danger' });
+        } finally {
+            setBusy(false);
+        }
+    }
+
+    async function handleImportCompletedTrips(event: ChangeEvent<HTMLInputElement>) {
+        const file = event.target.files?.[0];
+        event.target.value = '';
+        if (!file) return;
+
+        setBusy(true);
+        setBannerError(null);
+        try {
+            const token = getXsrfToken();
+            const formData = new FormData();
+            formData.append('file', file);
+            const response = await fetch(props.urls.import_completed_trips, {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: {
+                    Accept: 'application/json',
+                    ...(token ? { 'X-XSRF-TOKEN': token } : {}),
+                },
+                body: formData,
+            });
+
+            if (!response.ok) {
+                throw new Error(await readErrorMessage(response, 'Nhập chuyến hoàn thành thất bại'));
+            }
+
+            const report = (await response.json()) as ImportCompletedTripsReport;
+            if (report.errors.length > 0) {
+                const details = report.errors
+                    .slice(0, 10)
+                    .map((error) => `Dòng ${error.row_number}: ${error.message}`)
+                    .join('\n');
+                setBannerError(details);
+                void toast({
+                    title: `Đã nhập ${report.succeeded} chuyến, ${report.errors.length} dòng lỗi.`,
+                    status: 'warning',
+                });
+            } else {
+                void toast({ title: `Đã nhập ${report.succeeded} chuyến hoàn thành.`, status: 'success' });
+            }
+            reloadTable();
+        } catch (error) {
+            const msg = error instanceof Error ? error.message : 'Không thể nhập chuyến hoàn thành.';
             setBannerError(msg);
             void toast({ title: msg, status: 'danger' });
         } finally {
@@ -967,23 +1050,34 @@ export default function TripStatistics({ props }: CustomPageProps<TripStatistics
                             Xuất bảng kê (.xlsx)
                         </Button>
 
-                        {/* TODO(tms-bao-cao-excel): wire services::exports::trips & services::imports::completed_trips */}
                         <Button
                             type="button"
-                            variant="ghost"
-                            disabled
-                            title="Sẽ kích hoạt sau khi nhánh tms-bao-cao-excel gộp"
+                            variant="outline"
+                            disabled={busy || selectedTripIds.length === 0}
+                            onClick={() => void handleExportTrips()}
                         >
-                            Xuất tổng hợp chuyến
+                            Xuất tổng hợp chuyến (.xlsx)
                         </Button>
-                        <Button
-                            type="button"
-                            variant="ghost"
-                            disabled
-                            title="Sẽ kích hoạt sau khi nhánh tms-bao-cao-excel gộp"
-                        >
-                            Nhập chuyến hoàn thành
-                        </Button>
+                        {props.permissions.can_edit && (
+                            <>
+                                <input
+                                    ref={importInputRef}
+                                    type="file"
+                                    accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                                    className="hidden"
+                                    aria-label="Tệp Excel chuyến hoàn thành"
+                                    onChange={(event) => void handleImportCompletedTrips(event)}
+                                />
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    disabled={busy}
+                                    onClick={() => importInputRef.current?.click()}
+                                >
+                                    Nhập chuyến hoàn thành
+                                </Button>
+                            </>
+                        )}
                     </div>
                 </CardContent>
             </Card>

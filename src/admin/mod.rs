@@ -235,7 +235,7 @@ pub fn panel() -> Panel<User, Admin> {
         .resource::<RoleResource>()
         .resource::<StaffAccountResource>();
 
-    register_master_and_pricing(panel)
+    let panel = register_master_and_pricing(panel)
         .navigation_item(
             NavigationItem::new("Bảng điều hành")
                 .url("/admin")

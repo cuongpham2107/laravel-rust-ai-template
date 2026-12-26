@@ -6,7 +6,7 @@ use halogen::schema::{Icon, Width};
 use halogen::{Admin, Panel, PanelPage};
 use halogen_react::React;
 use laravel::auth::{Access, Authenticated};
-use laravel::http::{Download, Query, Request, Response};
+use laravel::http::{Download, Query, Request, UploadedFile};
 use laravel::numeric::Decimal;
 use laravel::prelude::*;
 use laravel::time::civil::Date;
@@ -22,7 +22,7 @@ use crate::models::{
     TripCharge, TripChargeFee, TripChargeNote, TripChargeWait, TripKind, TripSettlement, TripSettlementItem,
     TripSettlementPolicy, TripStatus, User, Vehicle, WaitingMode,
 };
-use crate::services::{activity_log, billing_statement};
+use crate::services::{activity_log, billing_statement, exports, imports};
 
 const VIETNAM_TZ: &str = "Asia/Ho_Chi_Minh";
 
@@ -90,13 +90,8 @@ pub fn register_billing_page(panel: Panel<User, Admin>) -> Panel<User, Admin> {
         .authenticated_routes(|route| {
             route.get("/trip-statistics/export-statement", export_statement_get);
             route.post("/trip-statistics/export-statement", export_statement_post);
-            // TODO(tms-bao-cao-excel): wire services::exports::trips / BuildTripExcelChunkJob when merged.
-            route.post("/trip-statistics/export-trips", export_trips_placeholder);
-            // TODO(tms-bao-cao-excel): wire services::imports::completed_trips when merged.
-            route.post(
-                "/trip-statistics/import-completed-trips",
-                import_completed_trips_placeholder,
-            );
+            route.post("/trip-statistics/export-trips", export_trips);
+            route.post("/trip-statistics/import-completed-trips", import_completed_trips);
         })
 }
 
@@ -437,6 +432,32 @@ pub struct VoidSettlementInput {
     pub settlement_id: u64,
     #[validate(required)]
     pub reason: String,
+}
+
+#[laravel::input]
+#[validate(authenticated)]
+pub struct ExportTripsInput {
+    #[validate(min_items(1))]
+    pub trip_ids: Vec<u64>,
+}
+
+#[laravel::input]
+#[validate(authenticated)]
+pub struct ImportCompletedTripsInput {
+    #[validate(required, extensions("xlsx"), max_kilobytes(10_240))]
+    pub file: UploadedFile,
+}
+
+#[derive(Serialize)]
+pub struct ImportCompletedTripsOutput {
+    pub succeeded: usize,
+    pub errors: Vec<ImportRowOutput>,
+}
+
+#[derive(Serialize)]
+pub struct ImportRowOutput {
+    pub row_number: usize,
+    pub message: String,
 }
 
 #[derive(Serialize)]
@@ -800,26 +821,41 @@ async fn build_statement_download(payload: ExportStatementPayload) -> laravel::R
     Ok(Download::new(filename, built.xlsx_bytes))
 }
 
-async fn export_trips_placeholder(Authenticated(user): Authenticated<User>) -> laravel::Result<Response> {
+async fn export_trips(
+    Authenticated(user): Authenticated<User>,
+    Valid(input): Valid<ExportTripsInput>,
+) -> laravel::Result<Download> {
     if !AdminPolicy::view_trip_statistics(&user).await? {
         return Err(laravel::abort_with(403, "Bạn không có quyền xuất dữ liệu chuyến."));
     }
 
-    Err(laravel::abort_with(
-        501,
-        "TODO(tms-bao-cao-excel): Xuất tổng hợp chuyến sẽ được nối sau khi nhánh tms-bao-cao-excel gộp.",
-    ))
+    let xlsx = exports::export_trips_xlsx(&input.trip_ids).await?;
+
+    Ok(Download::new("tong-hop-chuyen.xlsx", xlsx))
 }
 
-async fn import_completed_trips_placeholder(Authenticated(user): Authenticated<User>) -> laravel::Result<Response> {
+async fn import_completed_trips(
+    Authenticated(user): Authenticated<User>,
+    Valid(input): Valid<ImportCompletedTripsInput>,
+) -> laravel::Result<Json<ImportCompletedTripsOutput>> {
     if !user.has_permission("Update:TripCharge").await? {
         return Err(laravel::abort_with(403, "Bạn không có quyền nhập dữ liệu chuyến."));
     }
 
-    Err(laravel::abort_with(
-        501,
-        "TODO(tms-bao-cao-excel): Nhập chuyến hoàn thành từ Excel sẽ được nối sau khi nhánh tms-bao-cao-excel gộp.",
-    ))
+    let bytes = input.file.bytes().await?;
+    let report = imports::import_completed_trips(&bytes, &user).await?;
+
+    Ok(Json(ImportCompletedTripsOutput {
+        succeeded: report.succeeded,
+        errors: report
+            .errors
+            .into_iter()
+            .map(|error| ImportRowOutput {
+                row_number: error.row_number,
+                message: error.message,
+            })
+            .collect(),
+    }))
 }
 
 async fn build_page_props(user: &User, query: TripStatisticsQuery) -> laravel::Result<TripStatisticsProps> {
