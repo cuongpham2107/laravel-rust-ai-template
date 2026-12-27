@@ -1,9 +1,62 @@
-import { t as e } from "./ReportFilters-Bp5W_S-K.js";
-import { Head as t, Link as n } from "@inertiajs/react";
+import { Form as e, Head as t, Link as n } from "@inertiajs/react";
 import { useMemo as r, useState as i } from "react";
 import { Fragment as a, jsx as o, jsxs as s } from "react/jsx-runtime";
+// resources/js/components/ReportFilters.tsx
+function c({ action: t, year: n, month: r, station: i, plate: a }) {
+	return /* @__PURE__ */ s(e, {
+		method: "get",
+		action: t,
+		className: "flex flex-wrap items-end gap-3 rounded-lg border border-border bg-card p-4 shadow-xs",
+		children: [
+			/* @__PURE__ */ s("label", {
+				className: "flex flex-col gap-1 text-xs font-medium text-muted-foreground",
+				children: ["Năm", /* @__PURE__ */ o("input", {
+					type: "number",
+					name: "year",
+					defaultValue: n,
+					className: "h-9 w-24 rounded-md border border-input bg-background px-2.5 text-sm text-foreground"
+				})]
+			}),
+			/* @__PURE__ */ s("label", {
+				className: "flex flex-col gap-1 text-xs font-medium text-muted-foreground",
+				children: ["Tháng", /* @__PURE__ */ o("input", {
+					type: "number",
+					name: "month",
+					min: 1,
+					max: 12,
+					defaultValue: r,
+					className: "h-9 w-20 rounded-md border border-input bg-background px-2.5 text-sm text-foreground"
+				})]
+			}),
+			i !== void 0 && /* @__PURE__ */ s("label", {
+				className: "flex flex-col gap-1 text-xs font-medium text-muted-foreground",
+				children: ["Ga", /* @__PURE__ */ o("input", {
+					type: "text",
+					name: "station",
+					defaultValue: i ?? "",
+					className: "h-9 w-40 rounded-md border border-input bg-background px-2.5 text-sm text-foreground"
+				})]
+			}),
+			a !== void 0 && /* @__PURE__ */ s("label", {
+				className: "flex flex-col gap-1 text-xs font-medium text-muted-foreground",
+				children: ["Biển số", /* @__PURE__ */ o("input", {
+					type: "text",
+					name: "plate",
+					defaultValue: a ?? "",
+					placeholder: "VD: 29H-12345",
+					className: "h-9 w-40 rounded-md border border-input bg-background px-2.5 text-sm text-foreground"
+				})]
+			}),
+			/* @__PURE__ */ o("button", {
+				type: "submit",
+				className: "inline-flex h-9 items-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground shadow-xs transition hover:opacity-90",
+				children: "Xem báo cáo"
+			})
+		]
+	});
+}
 // resources/js/pages/Admin/DriverTimesheetReport.tsx
-var c = [
+var l = [
 	{
 		key: "full",
 		label: "Tổng X"
@@ -25,7 +78,7 @@ var c = [
 		label: "Tổng làm ca đêm (X + Y/2)"
 	}
 ];
-function l(e) {
+function u(e) {
 	switch (e) {
 		case "full": return "X";
 		case "morning_half": return "X/2";
@@ -33,10 +86,10 @@ function l(e) {
 		default: return "—";
 	}
 }
-function u(e) {
+function d(e) {
 	return e <= 0 ? "–" : `${Number(e.toFixed(2))}h`;
 }
-function d({ year: d, month: f, station: p, daysInMonth: m, rows: h, daily_totals: g, raw_shifts: _, exportUrl: v }) {
+function f({ year: e, month: f, station: p, daysInMonth: m, rows: h, daily_totals: g, raw_shifts: _, exportUrl: v }) {
 	let y = Array.from({ length: m }, (e, t) => t + 1), [b, x] = i(null), [S, C] = i(""), w = r(() => new Map(g.map((e) => [e.day, e])), [g]), T = b ? h.find((e) => e.driver_id === b.driverId) : null, E = r(() => {
 		let e = S.trim().toLowerCase();
 		return _.filter((t) => b && (t.driver_id !== b.driverId || t.day !== b.day) ? !1 : e === "" || [
@@ -63,7 +116,7 @@ function d({ year: d, month: f, station: p, daysInMonth: m, rows: h, daily_total
 						"Tháng ",
 						f,
 						"/",
-						d
+						e
 					]
 				})] }), /* @__PURE__ */ s("div", {
 					className: "flex items-center gap-3",
@@ -78,9 +131,9 @@ function d({ year: d, month: f, station: p, daysInMonth: m, rows: h, daily_total
 					})]
 				})]
 			}),
-			/* @__PURE__ */ o(e, {
+			/* @__PURE__ */ o(c, {
 				action: "/admin/driver-timesheet-reports",
-				year: d,
+				year: e,
 				month: f,
 				station: p
 			}),
@@ -152,7 +205,7 @@ function d({ year: d, month: f, station: p, daysInMonth: m, rows: h, daily_total
 						}) })] }),
 						/* @__PURE__ */ o("tfoot", {
 							className: "border-t-2 border-slate-200 bg-slate-50 text-center font-semibold",
-							children: c.map(({ key: e, label: t }) => {
+							children: l.map(({ key: e, label: t }) => {
 								let n = g.reduce((t, n) => t + n[e], 0);
 								return /* @__PURE__ */ s("tr", { children: [
 									/* @__PURE__ */ o("td", {
@@ -295,19 +348,19 @@ function d({ year: d, month: f, station: p, daysInMonth: m, rows: h, daily_total
 								}),
 								/* @__PURE__ */ o("td", {
 									className: "px-3 py-2 tabular-nums",
-									children: u(e.day_hours)
+									children: d(e.day_hours)
 								}),
 								/* @__PURE__ */ o("td", {
 									className: "px-3 py-2 tabular-nums",
-									children: u(e.night_hours)
+									children: d(e.night_hours)
 								}),
 								/* @__PURE__ */ o("td", {
 									className: "px-3 py-2",
-									children: l(e.picked)
+									children: u(e.picked)
 								}),
 								/* @__PURE__ */ s("td", {
 									className: ["px-3 py-2 font-semibold", e.is_mismatch ? "text-red-600" : ""].join(" "),
-									children: [e.is_short ? "Thiếu giờ" : l(e.computed), e.is_mismatch && !e.is_short && /* @__PURE__ */ o("span", {
+									children: [e.is_short ? "Thiếu giờ" : u(e.computed), e.is_mismatch && !e.is_short && /* @__PURE__ */ o("span", {
 										className: "font-normal",
 										children: " (lệch ca chọn)"
 									})]
@@ -332,4 +385,4 @@ function d({ year: d, month: f, station: p, daysInMonth: m, rows: h, daily_total
 		]
 	})] });
 }
-export { d as default };
+export { f as default };

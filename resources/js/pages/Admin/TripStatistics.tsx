@@ -2095,7 +2095,7 @@ export default function TripStatistics({ props }: CustomPageProps<TripStatistics
             </Card>
 
             <Dialog open={detailOpen} onOpenChange={setDetailOpen}>
-                <DialogContent className="max-h-[90vh] max-w-4xl overflow-y-auto">
+                <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-5xl">
                     {detail && (
                         <>
                             <DialogHeader>
@@ -2568,7 +2568,7 @@ export default function TripStatistics({ props }: CustomPageProps<TripStatistics
             </Dialog>
 
             <Dialog open={invoiceSettlementId !== null} onOpenChange={(open) => !open && setInvoiceSettlementId(null)}>
-                <DialogContent>
+                <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-4xl">
                     <DialogHeader>
                         <DialogTitle>Gắn thông tin hóa đơn</DialogTitle>
                         <DialogDescription>
@@ -2616,7 +2616,7 @@ export default function TripStatistics({ props }: CustomPageProps<TripStatistics
             </Dialog>
 
             <Dialog open={voidSettlementId !== null} onOpenChange={(open) => !open && setVoidSettlementId(null)}>
-                <DialogContent>
+                <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-4xl">
                     <DialogHeader>
                         <DialogTitle>Hủy bản chốt cước</DialogTitle>
                         <DialogDescription>
@@ -2646,7 +2646,7 @@ export default function TripStatistics({ props }: CustomPageProps<TripStatistics
             </Dialog>
 
             <Dialog open={addRateOpen} onOpenChange={setAddRateOpen}>
-                <DialogContent className="max-w-xl">
+                <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-4xl">
                     <DialogHeader>
                         <DialogTitle>Thêm nhanh bảng giá cước</DialogTitle>
                         <DialogDescription>
@@ -2769,7 +2769,7 @@ export default function TripStatistics({ props }: CustomPageProps<TripStatistics
             </Dialog>
 
             <Dialog open={bulkAreaOpen} onOpenChange={setBulkAreaOpen}>
-                <DialogContent>
+                <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-4xl">
                     <DialogHeader>
                         <DialogTitle>Đổi khu vực hàng loạt</DialogTitle>
                         <DialogDescription>
@@ -2807,7 +2807,7 @@ export default function TripStatistics({ props }: CustomPageProps<TripStatistics
             </Dialog>
 
             <Dialog open={bulkCustomerOpen} onOpenChange={setBulkCustomerOpen}>
-                <DialogContent>
+                <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-4xl">
                     <DialogHeader>
                         <DialogTitle>Đổi khách hàng hàng loạt</DialogTitle>
                         <DialogDescription>
@@ -2846,7 +2846,7 @@ export default function TripStatistics({ props }: CustomPageProps<TripStatistics
             </Dialog>
 
             <Dialog open={timestampsOpen} onOpenChange={setTimestampsOpen}>
-                <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
+                <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-4xl">
                     <DialogHeader>
                         <DialogTitle>Chỉnh giờ mốc hành trình</DialogTitle>
                         <DialogDescription>Nhập giờ điều chỉnh cho từng mốc cần sửa.</DialogDescription>
@@ -2902,7 +2902,7 @@ export default function TripStatistics({ props }: CustomPageProps<TripStatistics
             </Dialog>
 
             <Dialog open={editCustomerOpen} onOpenChange={setEditCustomerOpen}>
-                <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
+                <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-4xl">
                     <DialogHeader>
                         <DialogTitle>Sửa khách hàng {detail?.customer?.name ?? ''}</DialogTitle>
                         <DialogDescription>Cập nhật nhanh thông tin khách hàng của chuyến.</DialogDescription>
@@ -3008,7 +3008,7 @@ export default function TripStatistics({ props }: CustomPageProps<TripStatistics
             </Dialog>
 
             <Dialog open={editOrderOpen} onOpenChange={setEditOrderOpen}>
-                <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
+                <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-4xl">
                     <DialogHeader>
                         <DialogTitle>Sửa đơn hàng {detail?.order?.order_code ?? ''}</DialogTitle>
                         <DialogDescription>Cập nhật nhanh thông tin đơn hàng của chuyến.</DialogDescription>
@@ -3097,7 +3097,7 @@ export default function TripStatistics({ props }: CustomPageProps<TripStatistics
             </Dialog>
 
             <Dialog open={previewImport !== null} onOpenChange={(open) => !open && setPreviewImport(null)}>
-                <DialogContent className="max-h-[90vh] max-w-3xl overflow-y-auto">
+                <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-4xl">
                     <DialogHeader>
                         <DialogTitle>Xem trước nhập chuyến hoàn thành</DialogTitle>
                         <DialogDescription>

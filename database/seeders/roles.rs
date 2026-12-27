@@ -189,6 +189,28 @@ const ACTION_ABILITIES: &[(&str, &str)] = &[
     ("UnlockStaffAccount::authorize", "UserPolicy::update"),
     ("ConfirmOvertime::authorize", "OvertimeRegistrationPolicy::update"),
     ("RejectOvertime::authorize", "OvertimeRegistrationPolicy::update"),
+    (
+        "ExportVehicleKmExcelAction::authorize",
+        "AdminPolicy::view_vehicle_km_report",
+    ),
+    (
+        "ImportCycleStartKmAction::authorize",
+        "AdminPolicy::view_vehicle_km_cycle",
+    ),
+    ("CloseKmCycleAction::authorize", "AdminPolicy::view_vehicle_km_cycle"),
+    ("UpdateKmLimitAction::authorize", "AdminPolicy::view_vehicle_km_cycle"),
+    (
+        "ExportKmCycleExcelAction::authorize",
+        "AdminPolicy::view_vehicle_km_cycle",
+    ),
+    (
+        "ExportDriverMonthlyKmAction::authorize",
+        "AdminPolicy::view_driver_monthly_km_report",
+    ),
+    (
+        "ExportDriverDutyExcelAction::authorize",
+        "AdminPolicy::view_driver_duty_report",
+    ),
 ];
 
 fn all_ability_names() -> BTreeSet<String> {

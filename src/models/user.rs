@@ -166,6 +166,10 @@ impl AdminPolicy {
         user.has_permission("View:VehicleKmReport").await
     }
 
+    pub async fn view_trip_timeline(user: &User) -> laravel::Result<bool> {
+        user.has_permission("View:DriverMonthlyKmReport").await
+    }
+
     pub async fn view_vehicle_km_cycle(user: &User) -> laravel::Result<bool> {
         user.has_permission("View:VehicleKmCycle").await
     }

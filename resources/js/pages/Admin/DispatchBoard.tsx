@@ -2169,7 +2169,7 @@ export default function DispatchBoard({ props }: CustomPageProps<DispatchBoardPr
             </section>
 
             <Dialog open={tripModal !== null} onOpenChange={(open) => !open && setTripModal(null)}>
-                <DialogContent className="max-h-[90vh] max-w-4xl overflow-y-auto">
+                <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-5xl">
                     <DialogHeader>
                         <DialogTitle>Chuyến của xe {tripModal?.vehicle.plateNumber ?? ''}</DialogTitle>
                         <DialogDescription>Danh sách chuyến của xe trong ngày.</DialogDescription>
@@ -2221,7 +2221,7 @@ export default function DispatchBoard({ props }: CustomPageProps<DispatchBoardPr
             </Dialog>
 
             <Dialog open={gpsModal !== null} onOpenChange={(open) => !open && setGpsModal(null)}>
-                <DialogContent className="max-w-xl">
+                <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-4xl">
                     <DialogHeader>
                         <DialogTitle>Vị trí GPS xe {gpsModal?.vehicle.plateNumber ?? ''}</DialogTitle>
                         <DialogDescription>Vị trí mới nhất do thiết bị GPS gửi về.</DialogDescription>
@@ -2254,7 +2254,7 @@ export default function DispatchBoard({ props }: CustomPageProps<DispatchBoardPr
             </Dialog>
 
             <Dialog open={timelineModal !== null} onOpenChange={(open) => !open && setTimelineModal(null)}>
-                <DialogContent className="max-h-[90vh] max-w-4xl overflow-y-auto">
+                <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-5xl">
                     <DialogHeader>
                         <DialogTitle>Hành trình chuyến {timelineModal?.tripCode ?? ''}</DialogTitle>
                         <DialogDescription>Các mốc hành trình và thời gian điều chỉnh của chuyến.</DialogDescription>
@@ -2298,7 +2298,7 @@ export default function DispatchBoard({ props }: CustomPageProps<DispatchBoardPr
             </Dialog>
 
             <Dialog open={editTripModal !== null} onOpenChange={(open) => !open && setEditTripModal(null)}>
-                <DialogContent className="max-h-[90vh] max-w-3xl overflow-y-auto">
+                <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-4xl">
                     <DialogHeader>
                         <DialogTitle>Sửa chuyến và mốc</DialogTitle>
                         <DialogDescription>Cập nhật ghi chú, giờ dự kiến và giờ điều chỉnh các mốc.</DialogDescription>
@@ -2395,7 +2395,7 @@ export default function DispatchBoard({ props }: CustomPageProps<DispatchBoardPr
             </Dialog>
 
             <Dialog open={swapModal !== null} onOpenChange={(open) => !open && setSwapModal(null)}>
-                <DialogContent className="max-w-lg">
+                <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-4xl">
                     <DialogHeader>
                         <DialogTitle>Đảo lái {swapModal?.vehicle.plateNumber ?? ''}</DialogTitle>
                         <DialogDescription>Chọn tài xế mới cho chuyến đang chờ đổi lái.</DialogDescription>
@@ -2438,7 +2438,7 @@ export default function DispatchBoard({ props }: CustomPageProps<DispatchBoardPr
             </Dialog>
 
             <Dialog open={transportModal !== null} onOpenChange={(open) => !open && setTransportModal(null)}>
-                <DialogContent className="max-w-lg">
+                <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-4xl">
                     <DialogHeader>
                         <DialogTitle>Gán xe &amp; lái</DialogTitle>
                         <DialogDescription>
@@ -2505,7 +2505,7 @@ export default function DispatchBoard({ props }: CustomPageProps<DispatchBoardPr
             </Dialog>
 
             <Dialog open={bdscModal !== null} onOpenChange={(open) => !open && setBdscModal(null)}>
-                <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
+                <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-4xl">
                     <DialogHeader>
                         <DialogTitle>
                             {bdscModal?.mode === 'create'

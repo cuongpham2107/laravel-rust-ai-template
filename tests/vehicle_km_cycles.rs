@@ -3,6 +3,7 @@ use app::actions::roles;
 use app::models::{Role, User, Vehicle, VehicleKmCycle, VehicleOwner};
 use app::seeders;
 use app::testing::{on_own_database, race};
+use halogen::testing::prelude::*;
 use laravel::model::create;
 use laravel::numeric::Decimal;
 use laravel::testing::prelude::*;
@@ -188,27 +189,29 @@ async fn vehicle_km_cycle_report_filters_rows_by_selected_year_and_month(app: Ap
     .await?;
 
     let november = app
-        .get("/admin/vehicle-km-cycle-reports?year=2026&month=11")
+        .get("/admin/vehicle-km-cycle-report?year=2026&month=11")
         .acting_as(&admin)
         .await
         .assert_ok()
-        .assert_inertia();
-    november
-        .component("Admin/VehicleKmCycleReport")
-        .equals("year", 2026)
-        .equals("month", 11);
-    let rows = november.page().props["rows"].as_array().expect("rows array");
+        .assert_halogen();
+    november.schema_page::<app::admin::pages::vehicle_km_cycle::VehicleKmCycleReport>();
+    let rows = november.page().props["table"]["records"]["data"]
+        .as_array()
+        .cloned()
+        .expect("rows array");
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0]["plate_number"], json!("29C-11011"));
-    assert_eq!(rows[0]["vehicle_id"], json!(november_vehicle.id));
 
     let december = app
-        .get("/admin/vehicle-km-cycle-reports?year=2026&month=12")
+        .get("/admin/vehicle-km-cycle-report?year=2026&month=12")
         .acting_as(&admin)
         .await
         .assert_ok()
-        .assert_inertia();
-    let rows = december.page().props["rows"].as_array().expect("rows array");
+        .assert_halogen();
+    let rows = december.page().props["table"]["records"]["data"]
+        .as_array()
+        .cloned()
+        .expect("rows array");
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0]["plate_number"], json!("29C-12012"));
 

@@ -1787,7 +1787,7 @@ function v({ props: v }) {
 				open: z !== null,
 				onOpenChange: (e) => !e && B(null),
 				children: /* @__PURE__ */ f(r, {
-					className: "max-h-[90vh] max-w-4xl overflow-y-auto",
+					className: "max-h-[90vh] overflow-y-auto sm:max-w-5xl",
 					children: [
 						/* @__PURE__ */ f(o, { children: [/* @__PURE__ */ f(s, { children: ["Chuyến của xe ", z?.vehicle.plateNumber ?? ""] }), /* @__PURE__ */ d(i, { children: "Danh sách chuyến của xe trong ngày." })] }),
 						z && /* @__PURE__ */ d("div", {
@@ -1870,7 +1870,7 @@ function v({ props: v }) {
 				open: L !== null,
 				onOpenChange: (e) => !e && R(null),
 				children: /* @__PURE__ */ f(r, {
-					className: "max-w-xl",
+					className: "max-h-[90vh] overflow-y-auto sm:max-w-4xl",
 					children: [
 						/* @__PURE__ */ f(o, { children: [/* @__PURE__ */ f(s, { children: ["Vị trí GPS xe ", L?.vehicle.plateNumber ?? ""] }), /* @__PURE__ */ d(i, { children: "Vị trí mới nhất do thiết bị GPS gửi về." })] }),
 						L && /* @__PURE__ */ f("div", {
@@ -1906,7 +1906,7 @@ function v({ props: v }) {
 				open: V !== null,
 				onOpenChange: (e) => !e && H(null),
 				children: /* @__PURE__ */ f(r, {
-					className: "max-h-[90vh] max-w-4xl overflow-y-auto",
+					className: "max-h-[90vh] overflow-y-auto sm:max-w-5xl",
 					children: [
 						/* @__PURE__ */ f(o, { children: [/* @__PURE__ */ f(s, { children: ["Hành trình chuyến ", V?.tripCode ?? ""] }), /* @__PURE__ */ d(i, { children: "Các mốc hành trình và thời gian điều chỉnh của chuyến." })] }),
 						V && /* @__PURE__ */ f("div", {
@@ -1959,7 +1959,7 @@ function v({ props: v }) {
 				open: U !== null,
 				onOpenChange: (e) => !e && W(null),
 				children: /* @__PURE__ */ f(r, {
-					className: "max-h-[90vh] max-w-3xl overflow-y-auto",
+					className: "max-h-[90vh] overflow-y-auto sm:max-w-4xl",
 					children: [/* @__PURE__ */ f(o, { children: [/* @__PURE__ */ d(s, { children: "Sửa chuyến và mốc" }), /* @__PURE__ */ d(i, { children: "Cập nhật ghi chú, giờ dự kiến và giờ điều chỉnh các mốc." })] }), U && /* @__PURE__ */ f("form", {
 						onSubmit: Le,
 						className: "space-y-3",
@@ -2046,7 +2046,7 @@ function v({ props: v }) {
 				open: G !== null,
 				onOpenChange: (e) => !e && K(null),
 				children: /* @__PURE__ */ f(r, {
-					className: "max-w-lg",
+					className: "max-h-[90vh] overflow-y-auto sm:max-w-4xl",
 					children: [/* @__PURE__ */ f(o, { children: [/* @__PURE__ */ f(s, { children: ["Đảo lái ", G?.vehicle.plateNumber ?? ""] }), /* @__PURE__ */ d(i, { children: "Chọn tài xế mới cho chuyến đang chờ đổi lái." })] }), G && /* @__PURE__ */ f("form", {
 						onSubmit: Re,
 						className: "space-y-3",
@@ -2085,7 +2085,7 @@ function v({ props: v }) {
 				open: q !== null,
 				onOpenChange: (e) => !e && J(null),
 				children: /* @__PURE__ */ f(r, {
-					className: "max-w-lg",
+					className: "max-h-[90vh] overflow-y-auto sm:max-w-4xl",
 					children: [/* @__PURE__ */ f(o, { children: [/* @__PURE__ */ d(s, { children: "Gán xe & lái" }), /* @__PURE__ */ f(i, { children: [
 						"Gán phương tiện và lái xe cho đơn ",
 						q?.orderCode ?? "",
@@ -2150,7 +2150,7 @@ function v({ props: v }) {
 				open: Y !== null,
 				onOpenChange: (e) => !e && X(null),
 				children: /* @__PURE__ */ f(r, {
-					className: "max-h-[90vh] max-w-2xl overflow-y-auto",
+					className: "max-h-[90vh] overflow-y-auto sm:max-w-4xl",
 					children: [/* @__PURE__ */ f(o, { children: [/* @__PURE__ */ d(s, { children: Y?.mode === "create" ? "Tạo chuyến BDSC" : Y?.mode === "edit" ? "Sửa chuyến BDSC" : "Gán lái chuyến BDSC" }), /* @__PURE__ */ d(i, { children: "Lập kế hoạch đưa xe đi bảo dưỡng, sửa chữa hoặc đăng kiểm." })] }), Y && /* @__PURE__ */ f("form", {
 						onSubmit: Ve,
 						className: "grid gap-3 sm:grid-cols-2",

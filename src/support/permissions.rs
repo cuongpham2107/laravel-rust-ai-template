@@ -21,6 +21,15 @@ pub fn policy_abilities_for(permission: &str) -> Vec<String> {
         ]),
         "View:StaffAccounts" => abilities.extend(["UserPolicy::view_any".to_owned(), "UserPolicy::view".to_owned()]),
         "Manage:StaffAccounts" => abilities.extend(["UserPolicy::create".to_owned(), "UserPolicy::update".to_owned()]),
+        "View:Dashboard" => abilities.push("AdminPolicy::view_dashboard".to_owned()),
+        "View:VehicleDispatchBoard" => abilities.push("AdminPolicy::view_dispatch_board".to_owned()),
+        "View:TripStatisticsReport" => abilities.push("AdminPolicy::view_trip_statistics".to_owned()),
+        "View:GoogleMapTracking" => abilities.push("AdminPolicy::view_google_map".to_owned()),
+        "View:VehicleKmCycle" => abilities.push("AdminPolicy::view_vehicle_km_cycle".to_owned()),
+        "View:DriverDutyReport" => abilities.push("AdminPolicy::view_driver_duty_report".to_owned()),
+        "View:DriverMonthlyKmReport" => abilities.push("AdminPolicy::view_driver_monthly_km_report".to_owned()),
+        "View:DriverTimesheetReport" => abilities.push("AdminPolicy::view_driver_timesheet_report".to_owned()),
+        "View:VehicleKmReport" => abilities.push("AdminPolicy::view_vehicle_km_report".to_owned()),
         _ => {}
     }
     abilities

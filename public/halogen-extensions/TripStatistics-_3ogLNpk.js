@@ -1522,7 +1522,7 @@ function fe({ props: C }) {
 				open: Me,
 				onOpenChange: Ne,
 				children: /* @__PURE__ */ b(s, {
-					className: "max-h-[90vh] max-w-4xl overflow-y-auto",
+					className: "max-h-[90vh] overflow-y-auto sm:max-w-5xl",
 					children: N && /* @__PURE__ */ x(y, { children: [
 						/* @__PURE__ */ x(u, { children: [/* @__PURE__ */ x(d, {
 							className: "flex items-center gap-3",
@@ -2057,82 +2057,88 @@ function fe({ props: C }) {
 			/* @__PURE__ */ b(o, {
 				open: ot !== null,
 				onOpenChange: (e) => !e && F(null),
-				children: /* @__PURE__ */ x(s, { children: [/* @__PURE__ */ x(u, { children: [/* @__PURE__ */ b(d, { children: "Gắn thông tin hóa đơn" }), /* @__PURE__ */ b(c, { children: "Cập nhật ký hiệu, số và ngày hóa đơn cho bản chốt hiệu lực." })] }), /* @__PURE__ */ x("form", {
-					onSubmit: Tn,
-					className: "space-y-3",
-					children: [
-						/* @__PURE__ */ x("div", { children: [/* @__PURE__ */ b(p, {
-							htmlFor: "invoice-symbol",
-							children: "Ký hiệu hóa đơn"
-						}), /* @__PURE__ */ b(f, {
-							id: "invoice-symbol",
-							value: st,
-							onChange: (e) => ct(e.target.value)
-						})] }),
-						/* @__PURE__ */ x("div", { children: [/* @__PURE__ */ b(p, {
-							htmlFor: "invoice-number",
-							children: "Số hóa đơn"
-						}), /* @__PURE__ */ b(f, {
-							id: "invoice-number",
-							required: !0,
-							value: lt,
-							onChange: (e) => ut(e.target.value)
-						})] }),
-						/* @__PURE__ */ x("div", { children: [/* @__PURE__ */ b(p, {
-							htmlFor: "invoice-date",
-							children: "Ngày hóa đơn"
-						}), /* @__PURE__ */ b(f, {
-							id: "invoice-date",
-							type: "date",
-							required: !0,
-							value: dt,
-							onChange: (e) => ft(e.target.value)
-						})] }),
-						/* @__PURE__ */ x(l, { children: [/* @__PURE__ */ b(r, {
-							type: "button",
-							variant: "outline",
-							onClick: () => F(null),
-							children: "Hủy"
-						}), /* @__PURE__ */ b(r, {
-							type: "submit",
-							disabled: j,
-							children: "Lưu hóa đơn"
-						})] })
-					]
-				})] })
+				children: /* @__PURE__ */ x(s, {
+					className: "max-h-[90vh] overflow-y-auto sm:max-w-4xl",
+					children: [/* @__PURE__ */ x(u, { children: [/* @__PURE__ */ b(d, { children: "Gắn thông tin hóa đơn" }), /* @__PURE__ */ b(c, { children: "Cập nhật ký hiệu, số và ngày hóa đơn cho bản chốt hiệu lực." })] }), /* @__PURE__ */ x("form", {
+						onSubmit: Tn,
+						className: "space-y-3",
+						children: [
+							/* @__PURE__ */ x("div", { children: [/* @__PURE__ */ b(p, {
+								htmlFor: "invoice-symbol",
+								children: "Ký hiệu hóa đơn"
+							}), /* @__PURE__ */ b(f, {
+								id: "invoice-symbol",
+								value: st,
+								onChange: (e) => ct(e.target.value)
+							})] }),
+							/* @__PURE__ */ x("div", { children: [/* @__PURE__ */ b(p, {
+								htmlFor: "invoice-number",
+								children: "Số hóa đơn"
+							}), /* @__PURE__ */ b(f, {
+								id: "invoice-number",
+								required: !0,
+								value: lt,
+								onChange: (e) => ut(e.target.value)
+							})] }),
+							/* @__PURE__ */ x("div", { children: [/* @__PURE__ */ b(p, {
+								htmlFor: "invoice-date",
+								children: "Ngày hóa đơn"
+							}), /* @__PURE__ */ b(f, {
+								id: "invoice-date",
+								type: "date",
+								required: !0,
+								value: dt,
+								onChange: (e) => ft(e.target.value)
+							})] }),
+							/* @__PURE__ */ x(l, { children: [/* @__PURE__ */ b(r, {
+								type: "button",
+								variant: "outline",
+								onClick: () => F(null),
+								children: "Hủy"
+							}), /* @__PURE__ */ b(r, {
+								type: "submit",
+								disabled: j,
+								children: "Lưu hóa đơn"
+							})] })
+						]
+					})]
+				})
 			}),
 			/* @__PURE__ */ b(o, {
 				open: pt !== null,
 				onOpenChange: (e) => !e && I(null),
-				children: /* @__PURE__ */ x(s, { children: [/* @__PURE__ */ x(u, { children: [/* @__PURE__ */ b(d, { children: "Hủy bản chốt cước" }), /* @__PURE__ */ b(c, { children: "Nhập lý do hủy bản chốt để mở khóa cước tạm tính cho chuyến này." })] }), /* @__PURE__ */ x("form", {
-					onSubmit: Dn,
-					className: "space-y-3",
-					children: [/* @__PURE__ */ x("div", { children: [/* @__PURE__ */ b(p, {
-						htmlFor: "void-reason",
-						children: "Lý do hủy bản chốt"
-					}), /* @__PURE__ */ b(f, {
-						id: "void-reason",
-						required: !0,
-						value: mt,
-						onChange: (e) => ht(e.target.value)
-					})] }), /* @__PURE__ */ x(l, { children: [/* @__PURE__ */ b(r, {
-						type: "button",
-						variant: "outline",
-						onClick: () => I(null),
-						children: "Đóng"
-					}), /* @__PURE__ */ b(r, {
-						type: "submit",
-						variant: "destructive",
-						disabled: j,
-						children: "Xác nhận hủy chốt"
-					})] })]
-				})] })
+				children: /* @__PURE__ */ x(s, {
+					className: "max-h-[90vh] overflow-y-auto sm:max-w-4xl",
+					children: [/* @__PURE__ */ x(u, { children: [/* @__PURE__ */ b(d, { children: "Hủy bản chốt cước" }), /* @__PURE__ */ b(c, { children: "Nhập lý do hủy bản chốt để mở khóa cước tạm tính cho chuyến này." })] }), /* @__PURE__ */ x("form", {
+						onSubmit: Dn,
+						className: "space-y-3",
+						children: [/* @__PURE__ */ x("div", { children: [/* @__PURE__ */ b(p, {
+							htmlFor: "void-reason",
+							children: "Lý do hủy bản chốt"
+						}), /* @__PURE__ */ b(f, {
+							id: "void-reason",
+							required: !0,
+							value: mt,
+							onChange: (e) => ht(e.target.value)
+						})] }), /* @__PURE__ */ x(l, { children: [/* @__PURE__ */ b(r, {
+							type: "button",
+							variant: "outline",
+							onClick: () => I(null),
+							children: "Đóng"
+						}), /* @__PURE__ */ b(r, {
+							type: "submit",
+							variant: "destructive",
+							disabled: j,
+							children: "Xác nhận hủy chốt"
+						})] })]
+					})]
+				})
 			}),
 			/* @__PURE__ */ b(o, {
 				open: gt,
 				onOpenChange: L,
 				children: /* @__PURE__ */ x(s, {
-					className: "max-w-xl",
+					className: "max-h-[90vh] overflow-y-auto sm:max-w-4xl",
 					children: [/* @__PURE__ */ x(u, { children: [/* @__PURE__ */ b(d, { children: "Thêm nhanh bảng giá cước" }), /* @__PURE__ */ b(c, { children: "Lưu bảng giá cho tuyến của chuyến và tính lại cước tạm tính ngay." })] }), /* @__PURE__ */ x("form", {
 						onSubmit: an,
 						className: "space-y-3",
@@ -2271,92 +2277,98 @@ function fe({ props: C }) {
 			/* @__PURE__ */ b(o, {
 				open: kt,
 				onOpenChange: At,
-				children: /* @__PURE__ */ x(s, { children: [/* @__PURE__ */ x(u, { children: [/* @__PURE__ */ b(d, { children: "Đổi khu vực hàng loạt" }), /* @__PURE__ */ x(c, { children: [
-					"Đổi khu vực cho ",
-					O.length,
-					" chuyến đang chọn; chuyến đã chốt được giữ nguyên."
-				] })] }), /* @__PURE__ */ x("form", {
-					onSubmit: on,
-					className: "space-y-3",
-					children: [/* @__PURE__ */ x("div", { children: [/* @__PURE__ */ b(p, {
-						htmlFor: "bulk-area-id",
-						children: "Khu vực mới"
-					}), /* @__PURE__ */ x("select", {
-						id: "bulk-area-id",
-						className: S,
-						required: !0,
-						value: jt,
-						onChange: (e) => Mt(e.target.value),
-						children: [/* @__PURE__ */ b("option", {
-							value: "",
-							children: "Chọn khu vực"
-						}), C.options.areas.map((e) => /* @__PURE__ */ x("option", {
-							value: String(e.id),
-							children: [
-								e.code,
-								" - ",
-								e.name
-							]
-						}, e.id))]
-					})] }), /* @__PURE__ */ x(l, { children: [/* @__PURE__ */ b(r, {
-						type: "button",
-						variant: "outline",
-						onClick: () => At(!1),
-						children: "Hủy"
-					}), /* @__PURE__ */ b(r, {
-						type: "submit",
-						disabled: j || !jt || O.length === 0,
-						children: "Lưu khu vực"
-					})] })]
-				})] })
+				children: /* @__PURE__ */ x(s, {
+					className: "max-h-[90vh] overflow-y-auto sm:max-w-4xl",
+					children: [/* @__PURE__ */ x(u, { children: [/* @__PURE__ */ b(d, { children: "Đổi khu vực hàng loạt" }), /* @__PURE__ */ x(c, { children: [
+						"Đổi khu vực cho ",
+						O.length,
+						" chuyến đang chọn; chuyến đã chốt được giữ nguyên."
+					] })] }), /* @__PURE__ */ x("form", {
+						onSubmit: on,
+						className: "space-y-3",
+						children: [/* @__PURE__ */ x("div", { children: [/* @__PURE__ */ b(p, {
+							htmlFor: "bulk-area-id",
+							children: "Khu vực mới"
+						}), /* @__PURE__ */ x("select", {
+							id: "bulk-area-id",
+							className: S,
+							required: !0,
+							value: jt,
+							onChange: (e) => Mt(e.target.value),
+							children: [/* @__PURE__ */ b("option", {
+								value: "",
+								children: "Chọn khu vực"
+							}), C.options.areas.map((e) => /* @__PURE__ */ x("option", {
+								value: String(e.id),
+								children: [
+									e.code,
+									" - ",
+									e.name
+								]
+							}, e.id))]
+						})] }), /* @__PURE__ */ x(l, { children: [/* @__PURE__ */ b(r, {
+							type: "button",
+							variant: "outline",
+							onClick: () => At(!1),
+							children: "Hủy"
+						}), /* @__PURE__ */ b(r, {
+							type: "submit",
+							disabled: j || !jt || O.length === 0,
+							children: "Lưu khu vực"
+						})] })]
+					})]
+				})
 			}),
 			/* @__PURE__ */ b(o, {
 				open: Nt,
 				onOpenChange: Pt,
-				children: /* @__PURE__ */ x(s, { children: [/* @__PURE__ */ x(u, { children: [/* @__PURE__ */ b(d, { children: "Đổi khách hàng hàng loạt" }), /* @__PURE__ */ x(c, { children: [
-					"Đổi khách hàng cho ",
-					O.length,
-					" chuyến đang chọn; đơn hàng ngoài được tính lại cước theo khách mới, chuyến đã chốt được giữ nguyên."
-				] })] }), /* @__PURE__ */ x("form", {
-					onSubmit: sn,
-					className: "space-y-3",
-					children: [/* @__PURE__ */ x("div", { children: [/* @__PURE__ */ b(p, {
-						htmlFor: "bulk-customer-id",
-						children: "Khách hàng mới"
-					}), /* @__PURE__ */ x("select", {
-						id: "bulk-customer-id",
-						className: S,
-						required: !0,
-						value: Ft,
-						onChange: (e) => It(e.target.value),
-						children: [/* @__PURE__ */ b("option", {
-							value: "",
-							children: "Chọn khách hàng"
-						}), C.options.bulk_customers.map((e) => /* @__PURE__ */ x("option", {
-							value: String(e.id),
-							children: [
-								e.code,
-								" - ",
-								e.name
-							]
-						}, e.id))]
-					})] }), /* @__PURE__ */ x(l, { children: [/* @__PURE__ */ b(r, {
-						type: "button",
-						variant: "outline",
-						onClick: () => Pt(!1),
-						children: "Hủy"
-					}), /* @__PURE__ */ b(r, {
-						type: "submit",
-						disabled: j || !Ft || O.length === 0,
-						children: "Lưu khách hàng"
-					})] })]
-				})] })
+				children: /* @__PURE__ */ x(s, {
+					className: "max-h-[90vh] overflow-y-auto sm:max-w-4xl",
+					children: [/* @__PURE__ */ x(u, { children: [/* @__PURE__ */ b(d, { children: "Đổi khách hàng hàng loạt" }), /* @__PURE__ */ x(c, { children: [
+						"Đổi khách hàng cho ",
+						O.length,
+						" chuyến đang chọn; đơn hàng ngoài được tính lại cước theo khách mới, chuyến đã chốt được giữ nguyên."
+					] })] }), /* @__PURE__ */ x("form", {
+						onSubmit: sn,
+						className: "space-y-3",
+						children: [/* @__PURE__ */ x("div", { children: [/* @__PURE__ */ b(p, {
+							htmlFor: "bulk-customer-id",
+							children: "Khách hàng mới"
+						}), /* @__PURE__ */ x("select", {
+							id: "bulk-customer-id",
+							className: S,
+							required: !0,
+							value: Ft,
+							onChange: (e) => It(e.target.value),
+							children: [/* @__PURE__ */ b("option", {
+								value: "",
+								children: "Chọn khách hàng"
+							}), C.options.bulk_customers.map((e) => /* @__PURE__ */ x("option", {
+								value: String(e.id),
+								children: [
+									e.code,
+									" - ",
+									e.name
+								]
+							}, e.id))]
+						})] }), /* @__PURE__ */ x(l, { children: [/* @__PURE__ */ b(r, {
+							type: "button",
+							variant: "outline",
+							onClick: () => Pt(!1),
+							children: "Hủy"
+						}), /* @__PURE__ */ b(r, {
+							type: "submit",
+							disabled: j || !Ft || O.length === 0,
+							children: "Lưu khách hàng"
+						})] })]
+					})]
+				})
 			}),
 			/* @__PURE__ */ b(o, {
 				open: Lt,
 				onOpenChange: Rt,
 				children: /* @__PURE__ */ x(s, {
-					className: "max-h-[90vh] max-w-2xl overflow-y-auto",
+					className: "max-h-[90vh] overflow-y-auto sm:max-w-4xl",
 					children: [/* @__PURE__ */ x(u, { children: [/* @__PURE__ */ b(d, { children: "Chỉnh giờ mốc hành trình" }), /* @__PURE__ */ b(c, { children: "Nhập giờ điều chỉnh cho từng mốc cần sửa." })] }), /* @__PURE__ */ x("form", {
 						onSubmit: ln,
 						className: "space-y-3",
@@ -2415,7 +2427,7 @@ function fe({ props: C }) {
 				open: Vt,
 				onOpenChange: Ht,
 				children: /* @__PURE__ */ x(s, {
-					className: "max-h-[90vh] max-w-2xl overflow-y-auto",
+					className: "max-h-[90vh] overflow-y-auto sm:max-w-4xl",
 					children: [/* @__PURE__ */ x(u, { children: [/* @__PURE__ */ x(d, { children: ["Sửa khách hàng ", N?.customer?.name ?? ""] }), /* @__PURE__ */ b(c, { children: "Cập nhật nhanh thông tin khách hàng của chuyến." })] }), /* @__PURE__ */ x("form", {
 						onSubmit: dn,
 						className: "grid gap-3 sm:grid-cols-2",
@@ -2549,7 +2561,7 @@ function fe({ props: C }) {
 				open: Ut,
 				onOpenChange: Wt,
 				children: /* @__PURE__ */ x(s, {
-					className: "max-h-[90vh] max-w-2xl overflow-y-auto",
+					className: "max-h-[90vh] overflow-y-auto sm:max-w-4xl",
 					children: [/* @__PURE__ */ x(u, { children: [/* @__PURE__ */ x(d, { children: ["Sửa đơn hàng ", N?.order?.order_code ?? ""] }), /* @__PURE__ */ b(c, { children: "Cập nhật nhanh thông tin đơn hàng của chuyến." })] }), /* @__PURE__ */ x("form", {
 						onSubmit: pn,
 						className: "grid gap-3 sm:grid-cols-2",
@@ -2669,7 +2681,7 @@ function fe({ props: C }) {
 				open: J !== null,
 				onOpenChange: (e) => !e && Y(null),
 				children: /* @__PURE__ */ x(s, {
-					className: "max-h-[90vh] max-w-3xl overflow-y-auto",
+					className: "max-h-[90vh] overflow-y-auto sm:max-w-4xl",
 					children: [
 						/* @__PURE__ */ x(u, { children: [/* @__PURE__ */ b(d, { children: "Xem trước nhập chuyến hoàn thành" }), /* @__PURE__ */ b(c, { children: "Kiểm tra dòng hợp lệ và dòng lỗi trước khi xác nhận ghi dữ liệu." })] }),
 						J && /* @__PURE__ */ x("div", {

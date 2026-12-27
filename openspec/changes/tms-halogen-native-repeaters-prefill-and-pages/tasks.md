@@ -12,10 +12,10 @@
 
 ## 3. Chuyển các trang báo cáo sang bảng & modal gốc Halogen (`PageTable::source` + `PageAction`)
 
-- [ ] 3.1 Chuyển `VehicleKmReport` (`src/admin/pages/vehicle_km.rs`), `VehicleKmCycleReport` (`src/admin/pages/vehicle_km_cycle.rs`), `DriverMonthlyKmReport` (`src/admin/pages/driver_monthly_km.rs`), `DriverDutyReport` (`src/admin/pages/driver_duty.rs`) và `TripTimeline` (`src/admin/pages/trip_timeline.rs`) sang dùng `Page::table()` (`PageTable::source`/`PageTable::resource`), `Page::header_actions()` và `Page::header_widgets()` chuẩn Halogen 0.7; dọn bỏ mã JSX tự vẽ bảng/form/modal thừa.
-- [ ] 3.2 Rà soát các trang đặc thù còn lại (`TripStatistics.tsx`, `DispatchBoard.tsx`) đảm bảo toàn bộ modal dùng đúng chiều rộng chuẩn, không tràn/cắt nội dung và không viền kép.
+- [x] 3.1 Chuyển `VehicleKmReport` (`src/admin/pages/vehicle_km.rs`), `VehicleKmCycleReport` (`src/admin/pages/vehicle_km_cycle.rs`), `DriverMonthlyKmReport` (`src/admin/pages/driver_monthly_km.rs`), `DriverDutyReport` (`src/admin/pages/driver_duty.rs`) và `TripTimeline` (`src/admin/pages/trip_timeline.rs`) sang dùng `Page::table()` (`PageTable::source`/`PageTable::resource`), `Page::header_actions()` và `Page::header_widgets()` chuẩn Halogen 0.7; dọn bỏ mã JSX tự vẽ bảng/form/modal thừa.
+- [x] 3.2 Rà soát các trang đặc thù còn lại (`TripStatistics.tsx`, `DispatchBoard.tsx`) đảm bảo toàn bộ modal dùng đúng chiều rộng chuẩn, không tràn/cắt nội dung và không viền kép.
 
 ## 4. Kiểm chứng toàn diện
 
-- [ ] 4.1 Viết/cập nhật tests xác minh `fill_with` trên `EditTripAction` (trả đủ vehicle/driver/km/checkpoints), `Repeater::table` trên `FreightRate`/`WaitingFeeRate`/`Trip`/`Order`, `PageTable::source` trên các trang báo cáo, và `assert_panel_boots`.
-- [ ] 4.2 Chạy `npm run build && npm run check && npm run types:check && cargo fmt && cargo clippy --all-targets -- -D warnings && cargo test`.
+- [x] 4.1 Viết/cập nhật tests xác minh `fill_with` trên `EditTripAction` (trả đủ vehicle/driver/km/checkpoints), `Repeater::table` trên `FreightRate`/`WaitingFeeRate`/`Trip`/`Order`, `PageTable::source` trên các trang báo cáo, và `assert_panel_boots`.
+- [x] 4.2 Chạy `npm run build && npm run check && npm run types:check && cargo fmt && cargo clippy --all-targets -- -D warnings && cargo test`.
