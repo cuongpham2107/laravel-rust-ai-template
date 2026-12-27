@@ -4,7 +4,8 @@ use app::admin::resources::{
     AssignTransportAction, AssignTransportInput, BulkSendOrderAction, CancelOrderAction, CancelOrderInput,
     CopyOrderTransportInfoAction, CreateBulkOrdersAction, CreateBulkOrdersInput, CreateOrderHhhkAction,
     CreateOrderHnAction, CreateOrderInput, CreateReturnTripAction, DeleteDraftOrder, ExportOrdersExcelAction,
-    ExportOrdersInput, OrderResource, OrderStatsOverviewWidget, SendOrderAction, UnsendOrderAction,
+    ExportOrdersInput, OrderDeliveryStopRow, OrderInput, OrderResource, OrderStatsOverviewWidget, SendOrderAction,
+    UnsendOrderAction,
 };
 use app::models::{
     Area, CargoType, Customer, Driver, Location, Order, OrderType, Permission, Role, RouteStop, Trip, TripStatus, User,
@@ -76,6 +77,24 @@ async fn active_vehicle(plate: &str) -> laravel::Result<Vehicle> {
 
 async fn location(name: &str, code: &str) -> laravel::Result<Location> {
     create!(Location::factory() { name: name, code: Some(code) }).await
+}
+
+fn run_large_test(name: &'static str, test: impl AsyncFnOnce(Application) -> laravel::Result<()> + Send + 'static) {
+    std::thread::Builder::new()
+        .stack_size(16 * 1024 * 1024)
+        .spawn(move || {
+            laravel::testing::__run(async move {
+                let application = app::testing::create();
+                laravel::testing::__seed_test(&application, name);
+                application
+                    .scope(async || test(application.clone()).await)
+                    .await
+                    .expect("test failed");
+            });
+        })
+        .expect("spawn test thread")
+        .join()
+        .expect("test thread panicked");
 }
 
 fn create_input(area: &Area, customer: &Customer, pickup: &Location, deliveries: &[&Location]) -> CreateOrderInput {
@@ -372,6 +391,162 @@ async fn creating_return_order_reverses_pickup_and_delivery_stops(app: Applicati
     assert_eq!(delivery_stop.location_id, Some(pickup.id));
 
     Ok(())
+}
+
+#[test]
+fn order_edit_form_exposes_delivery_stop_table_and_saves_transport_fields() {
+    run_large_test(
+        "order_edit_form_exposes_delivery_stop_table_and_saves_transport_fields",
+        async |app| {
+            let admin = admin().await?;
+            let area = Area::factory().create().await?;
+            let customer = Customer::factory().create().await?;
+            let pickup = location("Kho NCTS", "NCTS").await?;
+            let delivery_a = location("Kho A", "KHA").await?;
+            let delivery_b = location("Kho B", "KHB").await?;
+            let order = create_draft(&admin, &area, &customer, &pickup, &delivery_a).await?;
+            let vehicle = active_vehicle("29H-20002").await?;
+            let driver = active_driver().await?;
+
+            let page = app
+                .halogen()
+                .index::<OrderResource>()
+                .acting_as(&admin)
+                .await
+                .assert_halogen();
+            let resource = page.resource::<OrderResource>();
+            let repeater = resource.form_field(OrderInput::DELIVERY_STOPS);
+            assert_eq!(repeater["component"], json!("Repeater"));
+            assert_eq!(repeater["compact"], json!(true));
+            assert_eq!(repeater["addActionLabel"], json!("Thêm điểm giao hàng"));
+            assert!(
+                repeater["table"]
+                    .as_array()
+                    .expect("delivery stops table")
+                    .iter()
+                    .any(|column| column["label"] == json!("Điểm giao hàng"))
+            );
+            resource
+                .assert_form_field_exists(Order::chargeable_weight)
+                .assert_form_field_exists(OrderInput::BILL_OF_LADING_NO)
+                .assert_form_field_exists(OrderInput::VEHICLE_ID)
+                .assert_form_field_exists(OrderInput::DRIVER_ID)
+                .assert_form_field_exists(OrderInput::EXTRA_PICKUP_LOCATION_ID);
+
+            app.halogen()
+                .update::<OrderResource>(
+                    order.id,
+                    FormData::new()
+                        .set(Order::order_type, OrderType::Hhhk)
+                        .set(Order::area_id, area.id)
+                        .set(Order::customer_id, customer.id)
+                        .set(Order::planned_loading_at, Some(at("2026-12-27T09:00:00+07:00")))
+                        .set(Order::cargo_name, Some("Hàng sửa".to_owned()))
+                        .set(Order::cargo_type, CargoType::Gcr)
+                        .set(Order::total_packages, Some(8))
+                        .set(Order::total_weight, Some(dec("800")))
+                        .set(Order::chargeable_weight, Some(dec("5")))
+                        .set(Order::is_return_load, false)
+                        .set(OrderInput::BILL_OF_LADING_NO, Some("BOL-001".to_owned()))
+                        .set(Order::pallet_count, Some(2))
+                        .set(Order::notes, Some("Ghi chú sửa".to_owned()))
+                        .set(
+                            OrderInput::DELIVERY_STOPS,
+                            vec![
+                                OrderDeliveryStopRow {
+                                    id: None,
+                                    location_id: Some(delivery_a.id),
+                                    address: None,
+                                },
+                                OrderDeliveryStopRow {
+                                    id: None,
+                                    location_id: Some(delivery_b.id),
+                                    address: Some("Cổng 2".to_owned()),
+                                },
+                            ],
+                        )
+                        .set(OrderInput::VEHICLE_ID, Some(vehicle.id))
+                        .set(OrderInput::DRIVER_ID, Some(driver.id))
+                        .set(OrderInput::EXTRA_PICKUP_LOCATION_ID, Some(pickup.id)),
+                )
+                .acting_as(&admin)
+                .follow_redirects()
+                .await
+                .assert_halogen()
+                .assert_notified(Status::Success, "Đã cập nhật đơn hàng");
+
+            let saved = Order::query()
+                .with((Order::trip, Order::stops))
+                .find_or_fail(order.id)
+                .await?;
+            assert_eq!(saved.bill_number.as_deref(), Some("BOL-001"));
+            assert_eq!(saved.chargeable_weight, Some(dec("5")));
+            assert_eq!(saved.notes.as_deref(), Some("Ghi chú sửa"));
+            let delivery_stops = saved
+                .stops
+                .iter()
+                .filter(|stop| stop.kind == app::models::StopKind::Delivery)
+                .collect::<Vec<_>>();
+            assert_eq!(delivery_stops.len(), 2);
+            assert!(
+                delivery_stops
+                    .iter()
+                    .any(|stop| stop.location_id == Some(delivery_a.id))
+            );
+            assert!(
+                delivery_stops
+                    .iter()
+                    .any(|stop| stop.location_id == Some(delivery_b.id) && stop.address.as_deref() == Some("Cổng 2"))
+            );
+            let trip = saved.trip.as_ref().expect("assigned trip");
+            assert_eq!(trip.vehicle_id, vehicle.id);
+            assert_eq!(trip.driver_id, Some(driver.id));
+
+            let edit = app
+                .halogen()
+                .edit::<OrderResource>(order.id)
+                .acting_as(&admin)
+                .await
+                .assert_halogen();
+            let submitted = edit.resource::<OrderResource>().submitted();
+            let filled_stops = submitted
+                .get(OrderInput::DELIVERY_STOPS)
+                .map(|json| json.0)
+                .expect("delivery stops hydrated");
+            assert_eq!(filled_stops.len(), 2);
+            assert_eq!(submitted.get(OrderInput::VEHICLE_ID).flatten(), Some(vehicle.id));
+            assert_eq!(submitted.get(OrderInput::DRIVER_ID).flatten(), Some(driver.id));
+            assert_eq!(
+                submitted.get(OrderInput::EXTRA_PICKUP_LOCATION_ID).flatten(),
+                Some(pickup.id)
+            );
+            assert_eq!(
+                submitted.get(OrderInput::BILL_OF_LADING_NO).flatten().as_deref(),
+                Some("BOL-001")
+            );
+
+            let draft = create!(Order::factory() {
+                chargeable_weight: Some(dec("7")),
+            })
+            .await?;
+            let modal = app
+                .halogen()
+                .action_modal::<OrderResource, AssignTransportAction>(draft.id)
+                .acting_as(&admin)
+                .await
+                .assert_action_modal();
+            let fill = modal.fill.expect("assign transport fill");
+            let fill_number = |value: &Value| {
+                value
+                    .as_f64()
+                    .or_else(|| value.as_str().and_then(|text| text.parse::<f64>().ok()))
+                    .unwrap_or_else(|| panic!("expected number, got {value}"))
+            };
+            assert_eq!(fill_number(&fill["chargeable_weight"]), 7.0);
+
+            Ok(())
+        },
+    );
 }
 
 #[laravel::test]

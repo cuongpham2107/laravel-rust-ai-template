@@ -12,12 +12,12 @@ use halogen::form::{DatePicker, DateTimePicker, Form, FormData, Section, Select,
 use halogen::table::{SelectFilter, Table, TextColumn};
 use halogen::{Color, HasOptions, Icon, Notification, Status};
 use laravel::db::Builder;
-use laravel::model::update;
+use laravel::model::{Relation, update};
 
 use crate::actions::maintenance::{self, CompleteMaintenanceJobDetails, NewMaintenanceJob, UpdateMaintenancePlan};
 use crate::admin::AdminNavGroup;
 use crate::models::{
-    MaintenanceJobType, MaintenancePriority, MaintenanceStatus, Trip, User, VehicleMaintenanceJob,
+    MaintenanceJobType, MaintenancePriority, MaintenanceStatus, StopKind, Trip, User, VehicleMaintenanceJob,
     VehicleMaintenanceJobPolicy,
 };
 
@@ -41,6 +41,15 @@ fn parse_priority(raw: Option<&str>) -> Option<MaintenancePriority> {
         Some("medium") => Some(MaintenancePriority::Medium),
         Some("low") => Some(MaintenancePriority::Low),
         _ => None,
+    }
+}
+
+fn priority_key(priority: MaintenancePriority) -> &'static str {
+    match priority {
+        MaintenancePriority::Urgent => "urgent",
+        MaintenancePriority::High => "high",
+        MaintenancePriority::Medium => "medium",
+        MaintenancePriority::Low => "low",
     }
 }
 
@@ -222,7 +231,15 @@ pub struct UpdateMaintenancePlanInput {
     #[serde(default)]
     pub garage: Option<String>,
     #[serde(default)]
+    pub priority: Option<String>,
+    #[serde(default)]
+    pub description: Option<String>,
+    #[serde(default)]
+    pub notes: Option<String>,
+    #[serde(default)]
     pub driver_id: Option<u64>,
+    #[serde(default)]
+    pub workshop_location_id: Option<u64>,
     #[serde(default)]
     pub destination_location_id: Option<u64>,
     #[serde(default)]
@@ -233,8 +250,11 @@ impl UpdateMaintenancePlanInput {
     const PLANNED_DATE: InputField<Self, Option<Date>> = InputField::new("planned_date");
     const PLANNED_AT: InputField<Self, Option<Timestamp>> = InputField::new("planned_at");
     const GARAGE: InputField<Self, Option<String>> = InputField::new("garage");
+    const PRIORITY: InputField<Self, Option<String>> = InputField::new("priority");
+    const DESCRIPTION: InputField<Self, Option<String>> = InputField::new("description");
+    const NOTES: InputField<Self, Option<String>> = InputField::new("notes");
     const DRIVER_ID: InputField<Self, Option<u64>> = InputField::new("driver_id");
-    const DESTINATION_LOCATION_ID: InputField<Self, Option<u64>> = InputField::new("destination_location_id");
+    const WORKSHOP_LOCATION_ID: InputField<Self, Option<u64>> = InputField::new("workshop_location_id");
     const DESTINATION_ADDRESS: InputField<Self, Option<String>> = InputField::new("destination_address");
 }
 
@@ -251,19 +271,51 @@ impl halogen::Action<VehicleMaintenanceJobResource> for UpdateMaintenancePlanAct
             .label("Sửa kế hoạch")
             .icon(Icon::Pencil)
             .visible_with(|job| matches!(job.status, MaintenanceStatus::Pending | MaintenanceStatus::InProgress))
+            .fill_with(|job, _: &User| {
+                let trip = job.trip.try_loaded().and_then(Option::as_ref);
+                let end_stop = trip.and_then(|trip| trip.stops.iter().find(|stop| stop.kind == StopKind::End));
+                let location_id = end_stop.and_then(|stop| stop.location_id);
+                UpdateMaintenancePlanInput {
+                    planned_date: Some(job.planned_date),
+                    planned_at: trip.and_then(|trip| trip.planned_at),
+                    garage: job.garage.clone(),
+                    priority: Some(priority_key(job.priority).to_owned()),
+                    description: job.description.clone(),
+                    notes: job.notes.clone(),
+                    driver_id: trip.and_then(|trip| trip.driver_id),
+                    workshop_location_id: location_id,
+                    destination_location_id: location_id,
+                    destination_address: end_stop.and_then(|stop| stop.address.clone()),
+                }
+            })
             .schema((
                 DatePicker::new(UpdateMaintenancePlanInput::PLANNED_DATE).label("Ngày dự kiến"),
                 DateTimePicker::new(UpdateMaintenancePlanInput::PLANNED_AT).label("Giờ dự kiến"),
                 TextInput::new(UpdateMaintenancePlanInput::GARAGE).label("Gara"),
+                Select::new(UpdateMaintenancePlanInput::PRIORITY)
+                    .label("Ưu tiên")
+                    .options([
+                        ("urgent", "Khẩn cấp"),
+                        ("high", "Cao"),
+                        ("medium", "Trung bình"),
+                        ("low", "Thấp"),
+                    ]),
                 TextInput::new(UpdateMaintenancePlanInput::DRIVER_ID)
                     .label("Lái xe")
                     .integer(),
-                TextInput::new(UpdateMaintenancePlanInput::DESTINATION_LOCATION_ID)
-                    .label("Mã điểm đến")
-                    .integer(),
+                Select::new(UpdateMaintenancePlanInput::WORKSHOP_LOCATION_ID)
+                    .label("Xưởng sửa chữa")
+                    .search_results_with(super::orders::search_locations)
+                    .option_label_with(super::orders::label_location),
                 TextInput::new(UpdateMaintenancePlanInput::DESTINATION_ADDRESS)
                     .label("Địa chỉ điểm đến")
                     .max_length(255),
+                Textarea::new(UpdateMaintenancePlanInput::DESCRIPTION)
+                    .label("Mô tả")
+                    .column_span_full(),
+                Textarea::new(UpdateMaintenancePlanInput::NOTES)
+                    .label("Ghi chú")
+                    .column_span_full(),
             ))
     }
 
@@ -282,12 +334,20 @@ impl halogen::Action<VehicleMaintenanceJobResource> for UpdateMaintenancePlanAct
             UpdateMaintenancePlan {
                 planned_date: input.planned_date,
                 planned_at: input.planned_at,
-                garage: input.garage,
+                garage: input.garage.clone(),
                 driver_id: input.driver_id,
-                destination_location_id: input.destination_location_id,
+                destination_location_id: input.workshop_location_id.or(input.destination_location_id),
                 destination_address: input.destination_address,
             },
         )
+        .await?;
+        let mut updated_job = VehicleMaintenanceJob::find_or_fail(job.id).await?;
+        let priority = parse_priority(input.priority.as_deref());
+        update!(updated_job {
+            priority: priority.unwrap_or(updated_job.priority),
+            description: input.description.or_else(|| updated_job.description.clone()),
+            notes: input.notes.or_else(|| updated_job.notes.clone()),
+        })
         .await?;
         Ok(ActionResult::success("Đã cập nhật kế hoạch bảo dưỡng."))
     }
@@ -417,7 +477,7 @@ impl halogen::ResourceHooks for VehicleMaintenanceJobResource {
         _user: Option<&User>,
         _configuration: &(),
     ) -> Builder<VehicleMaintenanceJob> {
-        query.with(VehicleMaintenanceJob::trip)
+        query.with(VehicleMaintenanceJob::trip.with(Trip::stops))
     }
 
     fn form(form: Form<VehicleMaintenanceJob>) -> Form<VehicleMaintenanceJob> {

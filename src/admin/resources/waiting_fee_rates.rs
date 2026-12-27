@@ -1,6 +1,6 @@
 use halogen::action::{Actions, ResourceUrlAction};
 use halogen::entries::{Infolist, RepeatableEntry, TextEntry};
-use halogen::form::{DatePicker, Form, FormData, Repeater, Section, Select, TextInput};
+use halogen::form::{DatePicker, Form, FormData, Repeater, Section, Select, TableColumn, TextInput};
 use halogen::table::{SelectFilter, Table, TextColumn};
 use halogen::{Color, HasOptions, Icon, Input, Notification, Status};
 use laravel::db::{Builder, Json};
@@ -97,16 +97,25 @@ impl halogen::ResourceHooks for WaitingFeeRateResource {
             DatePicker::new(WaitingFeeRate::effective_to).label("Hiệu lực đến ngày"),
             Repeater::new(WaitingFeeRateInput::tiers)
                 .label("Danh sách bậc phí chờ")
-                .add_action_label("Thêm bậc phí")
+                .add_action_label("Thêm bậc phí chờ")
                 .default_items(1)
+                .without_reordering()
+                .compact()
+                .table([
+                    TableColumn::new("Tải trọng"),
+                    TableColumn::new("Từ tấn"),
+                    TableColumn::new("Đến tấn"),
+                    TableColumn::new("Đơn giá (đ/khối)"),
+                    TableColumn::new("Miễn phí (phút)"),
+                ])
                 .column_span_full()
                 .schema(|item: Form<WaitingFeeTierRow>| {
-                    item.columns(2).components((
-                        TextInput::new(WaitingFeeTierRow::tonnage).label("Số tấn").numeric(),
+                    item.columns(5).components((
+                        TextInput::new(WaitingFeeTierRow::tonnage).label("Tải trọng").numeric(),
                         TextInput::new(WaitingFeeTierRow::from_ton).label("Từ tấn").numeric(),
                         TextInput::new(WaitingFeeTierRow::to_ton).label("Đến tấn").numeric(),
                         TextInput::new(WaitingFeeTierRow::fee)
-                            .label("Đơn giá (VNĐ/khối)")
+                            .label("Đơn giá (đ/khối)")
                             .numeric()
                             .min_value(0.0)
                             .required(),
