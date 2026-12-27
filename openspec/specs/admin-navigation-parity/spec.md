@@ -20,3 +20,10 @@ Hệ thống SHALL cấu hình thanh điều hướng `/admin` trong `src/admin/
 #### Scenario: Nhân viên bị ẩn đúng các nhóm menu ngoài phân quyền
 - **WHEN** nhân viên chỉ có vai trò `Nhân viên cước` mở `/admin`
 - **THEN** thanh điều hướng hiển thị nhóm `Cước vận chuyển` và ẩn nhóm `Cấu hình` (`Vai trò`, `Tài khoản nhân viên`) và `Nhật ký hoạt động`
+
+### Requirement: Đặt Nhật ký hoạt động trong nhóm Cấu hình
+Thanh điều hướng quản trị SHALL đặt mục `Nhật ký hoạt động` (`ActivityLogResource`) trong nhóm `Cấu hình` (`AdminNavGroup::Configuration`) khớp với `tms-asgt`.
+
+#### Scenario: Kiểm tra nhóm điều hướng của Nhật ký hoạt động
+- **WHEN** quản trị viên mở bảng điều khiển `/admin`
+- **THEN** mục `Nhật ký hoạt động` nằm trong nhóm `Cấu hình`
