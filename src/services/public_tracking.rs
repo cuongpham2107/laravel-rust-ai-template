@@ -1,19 +1,22 @@
+use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 
 use laravel::db;
 use laravel::model::ModelNotFound;
 use laravel::numeric::Decimal;
-use laravel::time::Timestamp;
+use laravel::time::{Dates, Timestamp};
 use serde::Serialize;
 
 use crate::models::{
-    Driver, Location, RouteStop, StopKind, Trip, TripStatus, User, Vehicle, VehicleAvailability, VehiclePosition,
+    CheckpointType, Driver, Location, Order, RouteStop, StopKind, Trip, TripCheckpoint, TripStatus, User, Vehicle,
+    VehicleAvailability, VehiclePosition,
 };
 
 pub const GPS_STALE_MINUTES: i64 = 15;
 pub const DEFAULT_CENTER_HANOI: (f64, f64) = (21.0285, 105.8542);
 
 const MAX_LOOKUP_LIMIT: usize = 10;
+const VIETNAM_TZ: &str = "Asia/Ho_Chi_Minh";
 
 /// Tọa độ GPS công khai của xe kèm cờ cảnh báo quá hạn 15 phút.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -61,6 +64,71 @@ pub struct PublicTripMap {
     pub current_position: Option<PublicGpsPoint>,
     pub is_gps_stale: bool,
     pub stops: Vec<PublicMapStop>,
+    pub timeline: Vec<PublicOrderTimeline>,
+}
+
+/// Một bước trong hành trình đơn hàng công khai; chỉ chứa mốc và địa điểm khách được xem.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct PublicTimelineStep {
+    pub key: String,
+    pub label: String,
+    pub state: String,
+    pub location: Option<String>,
+    pub address: Option<String>,
+    pub occurred_at: Option<String>,
+    pub occurred_at_display: Option<String>,
+    pub detail: Option<String>,
+    pub waiting_started_at: Option<String>,
+    pub waiting_label: Option<String>,
+    pub duration_minutes: Option<i64>,
+    pub duration_text: Option<String>,
+    pub duration_label: Option<String>,
+}
+
+impl PublicTimelineStep {
+    fn pending(key: impl Into<String>, label: impl Into<String>) -> Self {
+        Self {
+            key: key.into(),
+            label: label.into(),
+            state: "pending".to_owned(),
+            location: None,
+            address: None,
+            occurred_at: None,
+            occurred_at_display: None,
+            detail: None,
+            waiting_started_at: None,
+            waiting_label: None,
+            duration_minutes: None,
+            duration_text: None,
+            duration_label: None,
+        }
+    }
+}
+
+/// Bộ đếm thời gian chờ trực tiếp tại điểm lấy hoặc điểm giao.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct PublicActiveWait {
+    pub label: String,
+    pub location: String,
+    pub location_name: String,
+    pub started_at: String,
+    pub started_at_display: String,
+    pub elapsed_seconds: i64,
+    pub minutes: i64,
+    pub duration_text: String,
+}
+
+/// Hành trình an toàn cho khách của một đơn hàng: không có mốc nội bộ, số km, SĐT hay cước.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct PublicOrderTimeline {
+    pub order_id: u64,
+    pub order_code: String,
+    pub planned_loading_at: Option<String>,
+    pub planned_loading_display: Option<String>,
+    pub stage_label: String,
+    pub stage_tone: String,
+    pub active_wait: Option<PublicActiveWait>,
+    pub steps: Vec<PublicTimelineStep>,
 }
 
 /// Tra cứu tối đa 10 xe đang hoạt động theo biển số chuẩn hóa (bỏ khoảng trắng, gạch ngang, dấu chấm,
@@ -190,42 +258,13 @@ pub async fn build_trip_map(trip_id: u64) -> laravel::Result<PublicTripMap> {
     }
 
     let trip = Trip::find_or_fail(trip_id).await?;
-    let raw_stops = match trip.order_id {
-        Some(order_id) => {
-            RouteStop::query()
-                .filter(RouteStop::order_id.eq(order_id))
-                .order_by(RouteStop::sequence.asc())
-                .order_by(RouteStop::id.asc())
-                .get()
-                .await?
-        }
-        None => {
-            RouteStop::query()
-                .filter(RouteStop::trip_id.eq(trip.id))
-                .order_by(RouteStop::sequence.asc())
-                .order_by(RouteStop::id.asc())
-                .get()
-                .await?
-        }
-    };
-
-    let location_ids: Vec<u64> = raw_stops
-        .iter()
-        .filter_map(|stop| stop.location_id)
-        .collect::<HashSet<_>>()
-        .into_iter()
-        .collect();
-    let locations: HashMap<u64, Location> = if location_ids.is_empty() {
-        HashMap::new()
-    } else {
-        Location::query()
-            .filter(Location::id.is_in(&location_ids))
-            .get()
-            .await?
-            .into_iter()
-            .map(|location| (location.id, location))
-            .collect()
-    };
+    let data = load_trip_public_data(&trip).await?;
+    let timeline = collect_timeline(&trip, &data);
+    let TripPublicData {
+        stops: raw_stops,
+        locations,
+        ..
+    } = data;
 
     let stops: Vec<PublicMapStop> = raw_stops
         .into_iter()
@@ -254,6 +293,7 @@ pub async fn build_trip_map(trip_id: u64) -> laravel::Result<PublicTripMap> {
             current_position: None,
             is_gps_stale: false,
             stops,
+            timeline,
         });
     }
 
@@ -282,7 +322,535 @@ pub async fn build_trip_map(trip_id: u64) -> laravel::Result<PublicTripMap> {
         current_position,
         is_gps_stale,
         stops,
+        timeline,
     })
+}
+
+/// Dựng timeline hành trình công khai cho từng đơn hàng của một chuyến.
+pub async fn build_timeline(trip_id: u64) -> laravel::Result<Vec<PublicOrderTimeline>> {
+    if i64::try_from(trip_id).is_err() {
+        return Err(ModelNotFound {
+            model: "Trip",
+            key: Some(trip_id.to_string()),
+        }
+        .into());
+    }
+
+    let trip = Trip::find_or_fail(trip_id).await?;
+    let data = load_trip_public_data(&trip).await?;
+
+    Ok(collect_timeline(&trip, &data))
+}
+
+struct TripPublicData {
+    stops: Vec<RouteStop>,
+    locations: HashMap<u64, Location>,
+    checkpoints: Vec<TripCheckpoint>,
+    orders: Vec<Order>,
+}
+
+struct TimelineContext<'a> {
+    locations: &'a HashMap<u64, Location>,
+    is_trip_started: bool,
+    is_trip_cancelled: bool,
+    trip_cancelled_at: Option<Timestamp>,
+    now: Timestamp,
+}
+
+async fn load_trip_public_data(trip: &Trip) -> laravel::Result<TripPublicData> {
+    let stops = match trip.order_id {
+        Some(order_id) => {
+            RouteStop::query()
+                .filter(RouteStop::order_id.eq(order_id))
+                .order_by(RouteStop::sequence.asc())
+                .order_by(RouteStop::id.asc())
+                .get()
+                .await?
+        }
+        None => {
+            RouteStop::query()
+                .filter(RouteStop::trip_id.eq(trip.id))
+                .order_by(RouteStop::sequence.asc())
+                .order_by(RouteStop::id.asc())
+                .get()
+                .await?
+        }
+    };
+
+    let location_ids: Vec<u64> = stops
+        .iter()
+        .filter_map(|stop| stop.location_id)
+        .collect::<HashSet<_>>()
+        .into_iter()
+        .collect();
+    let locations: HashMap<u64, Location> = if location_ids.is_empty() {
+        HashMap::new()
+    } else {
+        Location::query()
+            .filter(Location::id.is_in(&location_ids))
+            .get()
+            .await?
+            .into_iter()
+            .map(|location| (location.id, location))
+            .collect()
+    };
+
+    let checkpoints = TripCheckpoint::query()
+        .filter(TripCheckpoint::trip_id.eq(trip.id))
+        .get()
+        .await?;
+
+    let mut orders: Vec<Order> = match trip.order_id {
+        Some(order_id) => Order::find(order_id).await?.into_iter().collect(),
+        None => Vec::new(),
+    };
+    orders.sort_by(compare_orders);
+
+    Ok(TripPublicData {
+        stops,
+        locations,
+        checkpoints,
+        orders,
+    })
+}
+
+fn compare_orders(left: &Order, right: &Order) -> Ordering {
+    match (left.planned_loading_at, right.planned_loading_at) {
+        (Some(left_at), Some(right_at)) => left_at.cmp(&right_at).then_with(|| left.id.cmp(&right.id)),
+        (Some(_), None) => Ordering::Less,
+        (None, Some(_)) => Ordering::Greater,
+        (None, None) => left.id.cmp(&right.id),
+    }
+}
+
+fn collect_timeline(trip: &Trip, data: &TripPublicData) -> Vec<PublicOrderTimeline> {
+    if data.orders.is_empty() {
+        return Vec::new();
+    }
+
+    let mut public_checkpoints: Vec<&TripCheckpoint> = data
+        .checkpoints
+        .iter()
+        .filter(|checkpoint| is_public_checkpoint(checkpoint.checkpoint_type))
+        .collect();
+    public_checkpoints.sort_by_key(|checkpoint| (effective_time(checkpoint), checkpoint.id));
+
+    let is_trip_cancelled = trip.status == TripStatus::Cancelled;
+    let is_trip_started = trip.started_at.is_some()
+        || matches!(
+            trip.status,
+            TripStatus::Started
+                | TripStatus::Delivering
+                | TripStatus::Delivered
+                | TripStatus::Handover
+                | TripStatus::Completed
+        );
+    let trip_cancelled_at = public_checkpoints
+        .iter()
+        .find(|checkpoint| checkpoint.checkpoint_type == CheckpointType::Cancelled)
+        .map(|checkpoint| effective_time(checkpoint))
+        .or(trip.cancelled_at);
+    let is_single_order = data.orders.len() == 1;
+    let context = TimelineContext {
+        locations: &data.locations,
+        is_trip_started,
+        is_trip_cancelled,
+        trip_cancelled_at,
+        now: laravel::now().timestamp(),
+    };
+
+    data.orders
+        .iter()
+        .map(|order| {
+            let order_stops: Vec<&RouteStop> = data
+                .stops
+                .iter()
+                .filter(|stop| stop.order_id == Some(order.id))
+                .collect();
+            let order_stop_ids: HashSet<u64> = order_stops.iter().map(|stop| stop.id).collect();
+            let order_checkpoints: Vec<&TripCheckpoint> = public_checkpoints
+                .iter()
+                .copied()
+                .filter(|checkpoint| match checkpoint.stop_id {
+                    Some(stop_id) => order_stop_ids.contains(&stop_id),
+                    None => is_single_order,
+                })
+                .collect();
+
+            build_order_timeline(order, &order_stops, &order_checkpoints, &context)
+        })
+        .collect()
+}
+
+fn build_order_timeline(
+    order: &Order,
+    order_stops: &[&RouteStop],
+    order_checkpoints: &[&TripCheckpoint],
+    context: &TimelineContext<'_>,
+) -> PublicOrderTimeline {
+    let pickup_stop = order_stops
+        .iter()
+        .copied()
+        .filter(|stop| stop.kind == StopKind::Pickup)
+        .min_by_key(|stop| (stop.sequence, stop.id));
+    let mut delivery_stops: Vec<&RouteStop> = order_stops
+        .iter()
+        .copied()
+        .filter(|stop| stop.kind == StopKind::Delivery)
+        .collect();
+    delivery_stops.sort_by_key(|stop| (stop.sequence, stop.id));
+
+    let pickup_location = pickup_stop
+        .and_then(|stop| stop.location_id)
+        .and_then(|id| context.locations.get(&id));
+    let pickup_name = pickup_location
+        .map(|location| location.name.clone())
+        .or_else(|| pickup_stop.and_then(|stop| stop.address.clone()))
+        .unwrap_or_else(|| "Điểm lấy hàng".to_owned());
+    let pickup_address = pickup_stop
+        .and_then(|stop| stop.address.clone())
+        .or_else(|| pickup_location.and_then(|location| location.address.clone()))
+        .filter(|address| *address != pickup_name);
+
+    let checkpoint_time = |checkpoint_type: CheckpointType| {
+        order_checkpoints
+            .iter()
+            .find(|checkpoint| checkpoint.checkpoint_type == checkpoint_type)
+            .map(|checkpoint| effective_time(checkpoint))
+    };
+    let arrived_pickup_at = checkpoint_time(CheckpointType::ArrivedPickup);
+    let left_pickup_at = checkpoint_time(CheckpointType::LeftPickup);
+    let order_cancelled_at = checkpoint_time(CheckpointType::Cancelled)
+        .or(if context.is_trip_cancelled {
+            context.trip_cancelled_at
+        } else {
+            None
+        })
+        .or(order.cancelled_at);
+    let is_cancelled = context.is_trip_cancelled || order.cancelled_at.is_some() || order_cancelled_at.is_some();
+
+    let mut steps = Vec::new();
+    let mut step_times = Vec::new();
+    let pickup_duration = minutes_between(arrived_pickup_at, left_pickup_at);
+    let is_waiting_at_pickup = arrived_pickup_at.is_some() && left_pickup_at.is_none() && !is_cancelled;
+
+    let mut arrived_pickup_step = PublicTimelineStep::pending("arrived_pickup", "Đến điểm lấy hàng");
+    arrived_pickup_step.location = Some(pickup_name.clone());
+    arrived_pickup_step.address = pickup_address;
+    arrived_pickup_step.occurred_at = arrived_pickup_at.map(iso_vn);
+    arrived_pickup_step.occurred_at_display = arrived_pickup_at.map(|at| format_vn(at, "%H:%M %d/%m/%Y"));
+    if arrived_pickup_at.is_none() {
+        arrived_pickup_step.detail = order
+            .planned_loading_at
+            .map(|at| format!("Dự kiến {}", format_vn(at, "%H:%M %d/%m")));
+    }
+    if is_waiting_at_pickup {
+        arrived_pickup_step.waiting_started_at = arrived_pickup_at.map(iso_vn);
+        arrived_pickup_step.waiting_label = Some("Đang chờ đóng hàng".to_owned());
+    }
+    arrived_pickup_step.duration_minutes = pickup_duration;
+    arrived_pickup_step.duration_text = pickup_duration.map(format_duration);
+    arrived_pickup_step.duration_label = pickup_duration.map(|_| "Thời gian tại điểm lấy".to_owned());
+    steps.push(arrived_pickup_step);
+    step_times.push(arrived_pickup_at);
+
+    let mut left_pickup_step = PublicTimelineStep::pending("left_pickup", "Đi giao hàng");
+    left_pickup_step.occurred_at = left_pickup_at.map(iso_vn);
+    left_pickup_step.occurred_at_display = left_pickup_at.map(|at| format_vn(at, "%H:%M %d/%m/%Y"));
+    left_pickup_step.detail = left_pickup_at.map(|_| "Đã rời điểm lấy hàng, đang di chuyển đến điểm giao".to_owned());
+    steps.push(left_pickup_step);
+    step_times.push(left_pickup_at);
+
+    let mut active_wait = None;
+    if is_waiting_at_pickup && let Some(started_at) = arrived_pickup_at {
+        active_wait = Some(active_wait_for(
+            "Đang chờ đóng hàng",
+            &pickup_name,
+            started_at,
+            context.now,
+        ));
+    }
+
+    let is_multi_delivery = delivery_stops.len() > 1;
+    if delivery_stops.is_empty() {
+        let arrived_delivery_at = checkpoint_time(CheckpointType::ArrivedDelivery);
+        let completed_at = checkpoint_time(CheckpointType::Completed);
+        let unloading_duration = minutes_between(arrived_delivery_at, completed_at);
+        let is_waiting_at_delivery = arrived_delivery_at.is_some() && completed_at.is_none() && !is_cancelled;
+        if is_waiting_at_delivery && let Some(started_at) = arrived_delivery_at {
+            active_wait = Some(active_wait_for(
+                "Đang chờ hạ hàng",
+                "Điểm giao hàng",
+                started_at,
+                context.now,
+            ));
+        }
+
+        let mut arrived_step = PublicTimelineStep::pending("arrived_delivery", "Đến điểm giao hàng");
+        arrived_step.location = Some("Chưa có địa chỉ giao".to_owned());
+        arrived_step.occurred_at = arrived_delivery_at.map(iso_vn);
+        arrived_step.occurred_at_display = arrived_delivery_at.map(|at| format_vn(at, "%H:%M %d/%m/%Y"));
+        if is_waiting_at_delivery {
+            arrived_step.waiting_started_at = arrived_delivery_at.map(iso_vn);
+            arrived_step.waiting_label = Some("Đang chờ hạ hàng".to_owned());
+        }
+        arrived_step.duration_minutes = unloading_duration;
+        arrived_step.duration_text = unloading_duration.map(format_duration);
+        arrived_step.duration_label = unloading_duration.map(|_| "Thời gian tại điểm giao".to_owned());
+        steps.push(arrived_step);
+        step_times.push(arrived_delivery_at);
+
+        let mut completed_step = PublicTimelineStep::pending("completed", "Giao hàng xong");
+        completed_step.occurred_at = completed_at.map(iso_vn);
+        completed_step.occurred_at_display = completed_at.map(|at| format_vn(at, "%H:%M %d/%m/%Y"));
+        completed_step.detail = completed_at.map(|_| "Đã hoàn thành giao nhận".to_owned());
+        steps.push(completed_step);
+        step_times.push(completed_at);
+    } else {
+        for stop in delivery_stops {
+            let suffix = if is_multi_delivery {
+                format!(" (Chặng {})", stop.sequence)
+            } else {
+                String::new()
+            };
+            let location = stop.location_id.and_then(|id| context.locations.get(&id));
+            let delivery_name = location
+                .map(|location| location.name.clone())
+                .or_else(|| stop.address.clone())
+                .unwrap_or_else(|| "Điểm giao hàng".to_owned());
+            let delivery_address = stop
+                .address
+                .clone()
+                .or_else(|| location.and_then(|location| location.address.clone()))
+                .filter(|address| *address != delivery_name);
+            let allow_fallback = !is_multi_delivery;
+            let arrived_delivery_at = delivery_checkpoint_time(
+                order_checkpoints,
+                CheckpointType::ArrivedDelivery,
+                stop.id,
+                allow_fallback,
+            );
+            let completed_at =
+                delivery_checkpoint_time(order_checkpoints, CheckpointType::Completed, stop.id, allow_fallback);
+            let unloading_duration = minutes_between(arrived_delivery_at, completed_at);
+            let is_waiting_at_delivery = arrived_delivery_at.is_some() && completed_at.is_none() && !is_cancelled;
+            if is_waiting_at_delivery && let Some(started_at) = arrived_delivery_at {
+                active_wait = Some(active_wait_for(
+                    "Đang chờ hạ hàng",
+                    &delivery_name,
+                    started_at,
+                    context.now,
+                ));
+            }
+
+            let arrived_key = if is_multi_delivery {
+                format!("arrived_delivery_{}", stop.id)
+            } else {
+                "arrived_delivery".to_owned()
+            };
+            let mut arrived_step = PublicTimelineStep::pending(arrived_key, format!("Đến điểm giao hàng{suffix}"));
+            arrived_step.location = Some(delivery_name.clone());
+            arrived_step.address = delivery_address;
+            arrived_step.occurred_at = arrived_delivery_at.map(iso_vn);
+            arrived_step.occurred_at_display = arrived_delivery_at.map(|at| format_vn(at, "%H:%M %d/%m/%Y"));
+            if is_waiting_at_delivery {
+                arrived_step.waiting_started_at = arrived_delivery_at.map(iso_vn);
+                arrived_step.waiting_label = Some("Đang chờ hạ hàng".to_owned());
+            }
+            arrived_step.duration_minutes = unloading_duration;
+            arrived_step.duration_text = unloading_duration.map(format_duration);
+            arrived_step.duration_label = unloading_duration.map(|_| "Thời gian tại điểm giao".to_owned());
+            steps.push(arrived_step);
+            step_times.push(arrived_delivery_at);
+
+            let completed_key = if is_multi_delivery {
+                format!("completed_{}", stop.id)
+            } else {
+                "completed".to_owned()
+            };
+            let mut completed_step = PublicTimelineStep::pending(completed_key, format!("Giao hàng xong{suffix}"));
+            completed_step.location = Some(delivery_name);
+            completed_step.occurred_at = completed_at.map(iso_vn);
+            completed_step.occurred_at_display = completed_at.map(|at| format_vn(at, "%H:%M %d/%m/%Y"));
+            completed_step.detail = completed_at.map(|_| "Đã hoàn thành giao nhận tại điểm giao".to_owned());
+            steps.push(completed_step);
+            step_times.push(completed_at);
+        }
+    }
+
+    let mut current_step_index = None;
+    let mut latest_timestamp = i64::MIN;
+    let mut active_waiting_index = None;
+    for (index, step) in steps.iter_mut().enumerate() {
+        let Some(timestamp) = step_times[index] else {
+            continue;
+        };
+        step.state = "done".to_owned();
+        if step.waiting_started_at.is_some() {
+            active_waiting_index = Some(index);
+        }
+        let seconds = timestamp.as_second();
+        if seconds >= latest_timestamp {
+            latest_timestamp = seconds;
+            current_step_index = Some(index);
+        }
+    }
+    if let Some(index) = active_waiting_index {
+        current_step_index = Some(index);
+    }
+
+    let completion_steps: Vec<&PublicTimelineStep> =
+        steps.iter().filter(|step| step.key.starts_with("completed")).collect();
+    let all_delivered = !completion_steps.is_empty() && completion_steps.iter().all(|step| step.occurred_at.is_some());
+
+    if is_cancelled {
+        let mut cancelled_step = PublicTimelineStep::pending("cancelled", "Đơn hàng đã huỷ");
+        cancelled_step.state = "cancelled".to_owned();
+        cancelled_step.occurred_at = order_cancelled_at.map(iso_vn);
+        cancelled_step.occurred_at_display = order_cancelled_at.map(|at| format_vn(at, "%H:%M %d/%m/%Y"));
+        steps.push(cancelled_step);
+    } else if !all_delivered && let Some(index) = current_step_index {
+        steps[index].state = "current".to_owned();
+    }
+
+    let last_completed_key = current_step_index
+        .and_then(|index| steps.get(index))
+        .map(|step| step.key.as_str());
+    let (stage_label, stage_tone) = resolve_order_stage(
+        is_cancelled,
+        all_delivered,
+        last_completed_key,
+        active_wait.as_ref(),
+        context.is_trip_started,
+    );
+
+    PublicOrderTimeline {
+        order_id: order.id,
+        order_code: order.order_code.clone(),
+        planned_loading_at: order.planned_loading_at.map(iso_vn),
+        planned_loading_display: order.planned_loading_at.map(|at| format_vn(at, "%H:%M %d/%m")),
+        stage_label: stage_label.to_owned(),
+        stage_tone: stage_tone.to_owned(),
+        active_wait,
+        steps,
+    }
+}
+
+fn resolve_order_stage(
+    is_cancelled: bool,
+    all_delivered: bool,
+    last_completed_key: Option<&str>,
+    active_wait: Option<&PublicActiveWait>,
+    is_trip_started: bool,
+) -> (&'static str, &'static str) {
+    if is_cancelled {
+        return ("Đã hủy", "rose");
+    }
+    if all_delivered {
+        return ("Hoàn thành", "emerald");
+    }
+    if let Some(wait) = active_wait {
+        return if wait.label == "Đang chờ hạ hàng" {
+            ("Đang chờ hạ hàng", "amber")
+        } else {
+            ("Đang chờ đóng hàng", "amber")
+        };
+    }
+    if last_completed_key.is_some_and(|key| key == "left_pickup" || key.starts_with("completed")) {
+        return ("Đang giao hàng", "blue");
+    }
+    if is_trip_started {
+        return ("Đang tới lấy hàng", "blue");
+    }
+    ("Chờ bắt đầu", "slate")
+}
+
+fn active_wait_for(label: &str, location: &str, started_at: Timestamp, now: Timestamp) -> PublicActiveWait {
+    let elapsed_seconds = (now.as_second() - started_at.as_second()).max(0);
+    let minutes = elapsed_seconds / 60;
+    PublicActiveWait {
+        label: label.to_owned(),
+        location: location.to_owned(),
+        location_name: location.to_owned(),
+        started_at: iso_vn(started_at),
+        started_at_display: format_vn(started_at, "%H:%M %d/%m"),
+        elapsed_seconds,
+        minutes,
+        duration_text: format_duration(minutes),
+    }
+}
+
+fn delivery_checkpoint_time(
+    order_checkpoints: &[&TripCheckpoint],
+    checkpoint_type: CheckpointType,
+    stop_id: u64,
+    allow_fallback: bool,
+) -> Option<Timestamp> {
+    let matched = order_checkpoints
+        .iter()
+        .find(|checkpoint| checkpoint.checkpoint_type == checkpoint_type && checkpoint.stop_id == Some(stop_id));
+    if let Some(checkpoint) = matched {
+        return Some(effective_time(checkpoint));
+    }
+    if allow_fallback {
+        return order_checkpoints
+            .iter()
+            .find(|checkpoint| checkpoint.checkpoint_type == checkpoint_type && checkpoint.stop_id.is_none())
+            .map(|checkpoint| effective_time(checkpoint));
+    }
+    None
+}
+
+fn is_public_checkpoint(checkpoint_type: CheckpointType) -> bool {
+    matches!(
+        checkpoint_type,
+        CheckpointType::ArrivedPickup
+            | CheckpointType::LeftPickup
+            | CheckpointType::ArrivedDelivery
+            | CheckpointType::Completed
+            | CheckpointType::Cancelled
+    )
+}
+
+fn effective_time(checkpoint: &TripCheckpoint) -> Timestamp {
+    checkpoint.adjusted_at.unwrap_or(checkpoint.occurred_at)
+}
+
+fn minutes_between(from: Option<Timestamp>, to: Option<Timestamp>) -> Option<i64> {
+    let (Some(from), Some(to)) = (from, to) else {
+        return None;
+    };
+    let seconds = to.as_second() - from.as_second();
+    if seconds < 0 {
+        return None;
+    }
+    Some(seconds / 60)
+}
+
+fn format_duration(minutes: i64) -> String {
+    if minutes < 1 {
+        return "dưới 1 phút".to_owned();
+    }
+    let hours = minutes / 60;
+    let remaining_minutes = minutes % 60;
+    if hours == 0 {
+        return format!("{remaining_minutes} phút");
+    }
+    if remaining_minutes > 0 {
+        format!("{hours} giờ {remaining_minutes} phút")
+    } else {
+        format!("{hours} giờ")
+    }
+}
+
+fn format_vn(at: Timestamp, format: &str) -> String {
+    at.in_tz(VIETNAM_TZ)
+        .expect("Asia/Ho_Chi_Minh is a valid timezone")
+        .format(format)
+}
+
+fn iso_vn(at: Timestamp) -> String {
+    format_vn(at, "%Y-%m-%dT%H:%M:%S%:z")
 }
 
 async fn load_driver_names(driver_ids: &[u64]) -> laravel::Result<HashMap<u64, String>> {
