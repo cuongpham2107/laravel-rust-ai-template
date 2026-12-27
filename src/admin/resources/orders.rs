@@ -474,6 +474,7 @@ impl ResourceAction<OrderResource> for CreateOrderHhhkAction {
                             .required(),
                         DateTimePicker::new(CreateOrderInput::PLANNED_LOADING_AT)
                             .label("Thời gian dự kiến đóng hàng")
+                            .native()
                             .required(),
                         Toggle::new(CreateOrderInput::IS_RETURN_LOAD)
                             .label("Chuyến quay đầu")
@@ -567,6 +568,7 @@ impl ResourceAction<OrderResource> for CreateOrderHnAction {
                             .required(),
                         DateTimePicker::new(CreateOrderInput::PLANNED_LOADING_AT)
                             .label("Thời gian dự kiến đóng hàng")
+                            .native()
                             .required(),
                         Toggle::new(CreateOrderInput::IS_RETURN_LOAD)
                             .label("Chuyến quay đầu")
@@ -727,6 +729,7 @@ impl ResourceAction<OrderResource> for CreateBulkOrdersAction {
                         .default("GCR"),
                     DateTimePicker::new(CreateBulkOrdersInput::PLANNED_LOADING_AT)
                         .label("Thời gian dự kiến đóng hàng")
+                        .native()
                         .required(),
                     TextInput::new(CreateBulkOrdersInput::CARGO_NAME)
                         .label("Tên hàng hoá")
@@ -1868,6 +1871,7 @@ impl halogen::ResourceHooks for OrderResource {
                         .required(),
                     DateTimePicker::new(Order::planned_loading_at)
                         .label("Giờ đóng hàng dự kiến")
+                        .native()
                         .required(),
                     TextInput::new(Order::cargo_name).label("Tên hàng").max_length(255),
                     Select::new(Order::cargo_type)

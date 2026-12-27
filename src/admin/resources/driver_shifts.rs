@@ -248,8 +248,9 @@ impl halogen::ResourceHooks for DriverShiftResource {
                 .required(),
             DateTimePicker::new(DriverShift::started_at)
                 .label("Bắt đầu ca")
+                .native()
                 .required(),
-            DateTimePicker::new(DriverShift::ended_at).label("Kết thúc ca"),
+            DateTimePicker::new(DriverShift::ended_at).label("Kết thúc ca").native(),
         )),))
     }
 

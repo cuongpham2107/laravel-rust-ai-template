@@ -548,7 +548,9 @@ impl halogen::Action<TripResource> for AddTripCheckpoint {
                         ("cancelled", "Hủy"),
                     ])
                     .required(),
-                DateTimePicker::new(AddTripCheckpointInput::OCCURRED_AT).label("Thời gian"),
+                DateTimePicker::new(AddTripCheckpointInput::OCCURRED_AT)
+                    .label("Thời gian")
+                    .native(),
                 TextInput::new(AddTripCheckpointInput::STOP_ID)
                     .label("Mã điểm dừng")
                     .integer(),
@@ -742,7 +744,9 @@ fn checkpoint_repeater<M: 'static>(
                     .search_results_with(search_drivers)
                     .option_label_with(label_driver),
                 TextInput::new(TripCheckpointRowInput::KM_READING).label("Km").numeric(),
-                DateTimePicker::new(TripCheckpointRowInput::OCCURRED_AT).label("Giờ"),
+                DateTimePicker::new(TripCheckpointRowInput::OCCURRED_AT)
+                    .label("Giờ")
+                    .native(),
                 Select::new(TripCheckpointRowInput::STOP_ID)
                     .label("Điểm")
                     .search_results_with(search_route_stops)
@@ -821,7 +825,9 @@ impl halogen::Action<TripResource> for EditTripCheckpoint {
                     .integer()
                     .required(),
                 TextInput::new(EditTripCheckpointInput::KM_READING).label("Số km"),
-                DateTimePicker::new(EditTripCheckpointInput::ADJUSTED_AT).label("Giờ điều chỉnh"),
+                DateTimePicker::new(EditTripCheckpointInput::ADJUSTED_AT)
+                    .label("Giờ điều chỉnh")
+                    .native(),
             ))
     }
 
@@ -1468,7 +1474,9 @@ impl ResourceAction<TripResource> for CreateBdscTripAction {
                             .label("Xưởng đích")
                             .search_results_with(search_locations)
                             .option_label_with(label_location),
-                        DateTimePicker::new(CreateBdscTripInput::PLANNED_AT).label("Thời gian dự kiến"),
+                        DateTimePicker::new(CreateBdscTripInput::PLANNED_AT)
+                            .label("Thời gian dự kiến")
+                            .native(),
                         Textarea::new(CreateBdscTripInput::NOTE)
                             .label("Ghi chú")
                             .column_span_full(),
@@ -1677,11 +1685,13 @@ impl halogen::Action<TripResource> for EditTripAction {
                         TextInput::new(EditTripInput::EXTERNAL_DRIVER_NAME)
                             .label("Lái xe thuê ngoài")
                             .max_length(255),
-                        DateTimePicker::new(EditTripInput::PLANNED_AT).label("Giờ dự kiến"),
+                        DateTimePicker::new(EditTripInput::PLANNED_AT)
+                            .label("Giờ dự kiến")
+                            .native(),
                         TextInput::new(EditTripInput::START_KM).label("Km bắt đầu").numeric(),
                         TextInput::new(EditTripInput::END_KM).label("Km kết thúc").numeric(),
-                        DateTimePicker::new(EditTripInput::STARTED_AT).label("Bắt đầu"),
-                        DateTimePicker::new(EditTripInput::ENDED_AT).label("Kết thúc"),
+                        DateTimePicker::new(EditTripInput::STARTED_AT).label("Bắt đầu").native(),
+                        DateTimePicker::new(EditTripInput::ENDED_AT).label("Kết thúc").native(),
                         Textarea::new(EditTripInput::NOTE).label("Ghi chú").column_span_full(),
                     )),
                 )
@@ -2535,7 +2545,7 @@ impl halogen::ResourceHooks for TripResource {
                         .label("Đơn hàng")
                         .search_results_with(search_orders)
                         .option_label_with(label_order),
-                    DateTimePicker::new(Trip::planned_at).label("Giờ dự kiến"),
+                    DateTimePicker::new(Trip::planned_at).label("Giờ dự kiến").native(),
                     Textarea::new(Trip::note).label("Ghi chú"),
                     TextInput::new(Trip::maintenance_job_id)
                         .label("Mã phiếu bảo dưỡng")
