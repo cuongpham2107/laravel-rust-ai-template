@@ -312,6 +312,12 @@ table > thead th:first-child {
     padding: 0.25rem;
 }
 
+/* Tạo khoảng đệm thoáng khi thanh tab nằm sát mép thẻ bảng */
+[data-halogen-table] [data-slot='tabs-list'],
+[data-halogen-card] [data-slot='tabs-list'] {
+    margin: 0.75rem 0.875rem;
+}
+
 .dark [data-slot='tabs-list'] {
     background-color: #1e293b;
 }
