@@ -274,7 +274,7 @@ async fn vehicle_km_cycle_import_updates_previous_cycle_over_fee(app: Applicatio
     assert_eq!(nov_cycle.over_fee, dec("4000000"));
 
     let response = app
-        .get("/admin/vehicle-km-cycle-reports?year=2026&month=12")
+        .get("/admin/vehicle-km-cycle-reports?year=2026&month=10")
         .acting_as(&accountant)
         .await;
     let page = response.assert_ok().assert_inertia();

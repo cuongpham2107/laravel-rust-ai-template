@@ -273,18 +273,20 @@ pub fn panel() -> Panel<User, Admin> {
         .resource::<VehicleMaintenanceJobResource>()
         .custom_page::<VehicleDispatchBoard>()
         .asset_module(
-            halogen::AssetModule::new(React, "/halogen-extensions/extensions.js").pages([
-                pages::dispatch_board::VehicleDispatchBoard::COMPONENT,
-                pages::TripStatisticsReport::COMPONENT,
-                "Admin/DriverDutyReport",
-                "Admin/DriverMonthlyKmReport",
-                "Admin/DriverShiftCalendar",
-                "Admin/DriverTimesheetReport",
-                "Admin/GoogleMapTracking",
-                "Admin/TripTimeline",
-                "Admin/VehicleKmCycleReport",
-                "Admin/VehicleKmReport",
-            ]),
+            halogen::AssetModule::new(React, "/halogen-extensions/extensions.js")
+                .components(["ChartWidget"])
+                .pages([
+                    pages::dispatch_board::VehicleDispatchBoard::COMPONENT,
+                    pages::TripStatisticsReport::COMPONENT,
+                    "Admin/DriverDutyReport",
+                    "Admin/DriverMonthlyKmReport",
+                    "Admin/DriverShiftCalendar",
+                    "Admin/DriverTimesheetReport",
+                    "Admin/GoogleMapTracking",
+                    "Admin/TripTimeline",
+                    "Admin/VehicleKmCycleReport",
+                    "Admin/VehicleKmReport",
+                ]),
         )
         .authenticated_routes(|route| {
             route.get("/orders/export", resources::export_orders_excel_route);

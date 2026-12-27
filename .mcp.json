@@ -1,17 +1,11 @@
 {
-  "mcpServers": {
-    "halogen": {
-      "command": "cargo",
-      "args": [
-        "run",
-        "--features",
-        "halogen/dev-mcp",
-        "--",
-        "halogen:mcp"
-      ],
-      "env": {
-        "LOG_CHANNEL": "stderr"
-      }
+    "mcpServers": {
+        "halogen": {
+            "command": "cargo",
+            "args": ["run", "--features", "halogen/dev-mcp", "--", "halogen:mcp"],
+            "env": {
+                "LOG_CHANNEL": "stderr"
+            }
+        }
     }
-  }
 }
