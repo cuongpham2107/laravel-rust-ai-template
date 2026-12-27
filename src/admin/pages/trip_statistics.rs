@@ -21,10 +21,10 @@ use crate::actions::settlements::{BatchSettleResult, InvoiceDetails};
 use crate::actions::{charges, settlements};
 use crate::admin::AdminNavGroup;
 use crate::models::{
-    AdminPolicy, Area, CargoType, CheckpointType, Customer, FeeType, Location, Order, OrderType, PricingMethod,
-    RouteStop, SettlementItemKind, StopKind, Trip, TripCharge, TripChargeFee, TripChargeNote, TripChargeWait,
-    TripCheckpoint, TripKind, TripLeg, TripSettlement, TripSettlementItem, TripSettlementPolicy, TripStatus, User,
-    Vehicle, VehicleType, WaitingMode,
+    AdminPolicy, Area, CargoType, CheckpointType, Customer, FeeType, FreightRate, Location, Order, OrderType,
+    PricingMethod, RouteStop, SettlementItemKind, StopKind, Trip, TripCharge, TripChargeFee, TripChargeNote,
+    TripChargeWait, TripCheckpoint, TripKind, TripLeg, TripSettlement, TripSettlementItem, TripSettlementPolicy,
+    TripStatus, User, Vehicle, VehicleType, WaitingMode, Zone,
 };
 use crate::services::{activity_log, billing_statement, exports, imports};
 
@@ -88,6 +88,8 @@ impl CustomPage for TripStatisticsReport {
             .add::<ImportOrderPackagesHandler>()
             .add::<PreviewCompletedTripsHandler>()
             .add::<ImportTripsHandler>()
+            .add::<BulkUpdateAreaHandler>()
+            .add::<BulkUpdateCustomerHandler>()
     }
 }
 
@@ -100,6 +102,7 @@ pub fn register_billing_page(panel: Panel<User, Admin>) -> Panel<User, Admin> {
             route.post("/trip-statistics/export-statement", export_statement_post);
             route.post("/trip-statistics/export-trips", export_trips);
             route.post("/trip-statistics/import-completed-trips", import_completed_trips);
+            route.get("/trip-statistics/route-rate-preview", route_rate_preview);
         })
 }
 
@@ -211,6 +214,7 @@ pub struct TripBillingRow {
     pub voided_count: usize,
     pub journey: Option<String>,
     pub cargo_name: Option<String>,
+    pub cargo_type: Option<String>,
     pub time_a: Option<String>,
     pub time_b: Option<String>,
     pub time_c: Option<String>,
@@ -231,7 +235,9 @@ pub struct BillingSummary {
 #[derive(Clone, Debug, Serialize)]
 pub struct BillingOptions {
     pub customers: Vec<CustomerOption>,
+    pub bulk_customers: Vec<CustomerOption>,
     pub areas: Vec<OptionItem>,
+    pub zones: Vec<OptionItem>,
     pub fee_types: Vec<FeeTypeOption>,
     pub templates: Vec<TemplateOption>,
 }
@@ -266,6 +272,7 @@ pub struct TemplateOption {
 #[derive(Clone, Debug, Serialize)]
 pub struct BillingPermissions {
     pub can_edit: bool,
+    pub can_edit_orders: bool,
     pub can_settle: bool,
     pub can_attach_invoice: bool,
     pub can_void: bool,
@@ -287,6 +294,9 @@ pub struct BillingUrls {
     pub edit_customer: String,
     pub edit_order: String,
     pub add_freight_rate: String,
+    pub route_rate_preview: String,
+    pub bulk_update_area: String,
+    pub bulk_update_customer: String,
     pub import_packages: String,
     pub preview_completed_trips: String,
     pub import_trips: String,
@@ -691,6 +701,99 @@ pub struct QuickFreightRateInput {
     pub vehicle_type: String,
     pub unit_price: Decimal,
     pub effective_from: String,
+    #[serde(default)]
+    pub cargo_type: Option<String>,
+    #[serde(default)]
+    pub rate_type: Option<String>,
+}
+
+#[laravel::input]
+#[validate(authenticated)]
+pub struct BulkUpdateAreaInput {
+    pub area_id: u64,
+    #[serde(default)]
+    pub trip_ids: Vec<u64>,
+    #[serde(default, alias = "orderIds")]
+    pub order_ids: Vec<u64>,
+}
+
+#[laravel::input]
+#[validate(authenticated)]
+pub struct BulkUpdateCustomerInput {
+    pub customer_id: u64,
+    #[serde(default)]
+    pub trip_ids: Vec<u64>,
+    #[serde(default, alias = "orderIds")]
+    pub order_ids: Vec<u64>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct BulkUpdateAreaResult {
+    pub updated: usize,
+    pub unchanged: usize,
+    pub skipped_settled: usize,
+    pub skipped_missing: usize,
+    pub message: String,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct BulkUpdateCustomerResult {
+    pub updated: usize,
+    pub unchanged: usize,
+    pub skipped_settled: usize,
+    pub locked: usize,
+    pub skipped_missing: usize,
+    pub forbidden: usize,
+    pub missing_price: usize,
+    pub message: String,
+}
+
+#[laravel::query]
+#[derive(Clone, Debug, Default)]
+struct RouteRatePreviewQuery {
+    customer_id: Option<u64>,
+    origin_zone_id: Option<u64>,
+    destination_zone_id: Option<u64>,
+    cargo_type: Option<String>,
+    rate_type: Option<String>,
+    #[allow(dead_code)]
+    vehicle_type: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct FreightRateTierPreview {
+    pub id: u64,
+    pub vehicle_type: Option<String>,
+    pub tonnage: Option<Decimal>,
+    pub from_ton: Option<Decimal>,
+    pub to_ton: Option<Decimal>,
+    pub price: Decimal,
+    pub label: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct FreightRatePreview {
+    pub id: u64,
+    pub customer_id: u64,
+    pub origin_zone_id: u64,
+    pub destination_zone_id: u64,
+    pub cargo_type: String,
+    pub rate_type: String,
+    pub pricing_method: String,
+    pub effective_from: Option<String>,
+    pub effective_to: Option<String>,
+    pub notes: Option<String>,
+    pub tiers: Vec<FreightRateTierPreview>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct RouteRatePreview {
+    pub found: bool,
+    pub rate_id: Option<u64>,
+    pub pricing_method: Option<String>,
+    pub notes: Option<String>,
+    pub tiers: Vec<FreightRateTierPreview>,
+    pub rate: Option<FreightRatePreview>,
 }
 
 #[laravel::input]
@@ -1167,7 +1270,22 @@ impl PageHandler<TripStatisticsReport> for AddFreightRateHandler {
             Ok((trip.trip_code.clone(), order.cargo_type, rate_type, tonnage))
         }))
         .await;
-        let (trip_code, cargo_type, rate_type, tonnage) = charges::map_settled_error(context)?;
+        let (trip_code, default_cargo_type, default_rate_type, tonnage) = charges::map_settled_error(context)?;
+        let cargo_type = match input
+            .cargo_type
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+        {
+            Some(raw) => parse_cargo_type(raw)?,
+            None => default_cargo_type,
+        };
+        let rate_type = match input.rate_type.as_deref() {
+            Some(raw) => normalize_opt_str(Some(raw))
+                .filter(|value| !value.eq_ignore_ascii_case("chuẩn"))
+                .unwrap_or_default(),
+            None => default_rate_type,
+        };
 
         Box::pin(pricing_admin::save_freight_rate(SaveFreightRate {
             id: None,
@@ -1245,6 +1363,305 @@ impl PageHandler<TripStatisticsReport> for ImportTripsHandler {
     async fn handle(user: &User, input: ImportFileInput) -> laravel::Result<ImportCompletedTripsOutput> {
         let bytes = input.file.bytes().await?;
         import_completed_trips_report(&bytes, user).await
+    }
+}
+
+struct BulkUpdateAreaHandler;
+
+impl PageHandler<TripStatisticsReport> for BulkUpdateAreaHandler {
+    const NAME: &'static str = "bulk-update-area";
+    type Input = BulkUpdateAreaInput;
+    type Output = BulkUpdateAreaResult;
+
+    async fn authorize(user: &User) -> laravel::Result<Access> {
+        Ok(allow_or_deny(
+            user.has_permission("Update:Order").await?,
+            "Bạn không có quyền sửa đơn hàng.",
+        ))
+    }
+
+    async fn handle(user: &User, input: BulkUpdateAreaInput) -> laravel::Result<BulkUpdateAreaResult> {
+        let area = Area::find_or_fail(input.area_id).await?;
+        let outcome = resolve_bulk_targets(&input.trip_ids, &input.order_ids).await?;
+        let mut updated = 0usize;
+        let mut unchanged = 0usize;
+
+        for target in outcome.targets {
+            let mut order = Order::query().find_or_fail(target.order_id).await?;
+            if order.area_id == area.id {
+                unchanged += 1;
+                continue;
+            }
+            let old_area_id = order.area_id;
+            update!(order { area_id: area.id }).await?;
+            updated += 1;
+            Box::pin(activity_log::record(activity_log::ActivityEntry {
+                actor_id: Some(user.id),
+                subject_type: "order".to_owned(),
+                subject_id: order.id,
+                event: "updated".to_owned(),
+                description: format!("Đổi khu vực đơn {} hàng loạt", order.order_code),
+                properties: serde_json::json!({
+                    "order_code": order.order_code,
+                    "attributes": { "area_id": area.id },
+                    "old": { "area_id": old_area_id },
+                    "bulk": true,
+                }),
+            }))
+            .await?;
+        }
+
+        let mut message = format!("Đã đổi khu vực cho {updated} đơn sang {}", area_label(&area));
+        if unchanged > 0 {
+            message.push_str(&format!(" {unchanged} đơn đã ở khu vực này nên giữ nguyên."));
+        }
+        if outcome.skipped_settled > 0 {
+            message.push_str(&format!(" {} chuyến đã chốt được giữ nguyên.", outcome.skipped_settled));
+        }
+        if outcome.skipped_missing > 0 {
+            message.push_str(&format!(" {} dòng không tìm thấy đơn/chuyến.", outcome.skipped_missing));
+        }
+
+        Ok(BulkUpdateAreaResult {
+            updated,
+            unchanged,
+            skipped_settled: outcome.skipped_settled,
+            skipped_missing: outcome.skipped_missing,
+            message,
+        })
+    }
+}
+
+struct BulkUpdateCustomerHandler;
+
+impl PageHandler<TripStatisticsReport> for BulkUpdateCustomerHandler {
+    const NAME: &'static str = "bulk-update-customer";
+    type Input = BulkUpdateCustomerInput;
+    type Output = BulkUpdateCustomerResult;
+
+    async fn authorize(user: &User) -> laravel::Result<Access> {
+        Ok(allow_or_deny(
+            user.has_permission("Update:Order").await?,
+            "Bạn không có quyền sửa đơn hàng.",
+        ))
+    }
+
+    async fn handle(user: &User, input: BulkUpdateCustomerInput) -> laravel::Result<BulkUpdateCustomerResult> {
+        let customer = Customer::find_or_fail(input.customer_id).await?;
+        let outcome = resolve_bulk_targets(&input.trip_ids, &input.order_ids).await?;
+        if outcome.has_external && !user.has_permission("Update:TripCharge").await? {
+            return Err(laravel::abort_with(403, "Bạn không có quyền sửa cước hàng ngoài."));
+        }
+
+        let mut updated = 0usize;
+        let mut unchanged = 0usize;
+        let mut skipped_settled = outcome.skipped_settled;
+        let mut missing_price = 0usize;
+
+        for target in outcome.targets {
+            let mut order = Order::query().find_or_fail(target.order_id).await?;
+            if order.customer_id == customer.id {
+                unchanged += 1;
+                continue;
+            }
+            let old_customer_id = order.customer_id;
+            let order_type = order.order_type;
+            update!(order {
+                customer_id: customer.id,
+            })
+            .await?;
+            updated += 1;
+            Box::pin(activity_log::record(activity_log::ActivityEntry {
+                actor_id: Some(user.id),
+                subject_type: "order".to_owned(),
+                subject_id: order.id,
+                event: "updated".to_owned(),
+                description: format!("Đổi khách hàng đơn {} hàng loạt", order.order_code),
+                properties: serde_json::json!({
+                    "order_code": order.order_code,
+                    "attributes": { "customer_id": customer.id },
+                    "old": { "customer_id": old_customer_id },
+                    "bulk": true,
+                }),
+            }))
+            .await?;
+
+            if order_type == OrderType::External
+                && let Some(trip_id) = target.trip_id
+            {
+                let has_charge = TripCharge::query()
+                    .filter(TripCharge::trip_id.eq(trip_id))
+                    .exists()
+                    .await?;
+                if has_charge {
+                    match charges::calculate(trip_id).await {
+                        Ok(charge) => {
+                            if charge.base_price.is_none() {
+                                missing_price += 1;
+                            }
+                        }
+                        Err(error) if error.status().as_u16() == 409 => {
+                            skipped_settled += 1;
+                        }
+                        Err(error) => return Err(error),
+                    }
+                }
+            }
+        }
+
+        let mut notes = Vec::new();
+        if missing_price > 0 {
+            notes.push(format!(
+                "{missing_price} đơn chưa có giá theo khách mới, cần bổ sung bảng giá."
+            ));
+        }
+        if skipped_settled > 0 {
+            notes.push(format!("{skipped_settled} chuyến đã chốt được giữ nguyên."));
+        }
+        if unchanged > 0 {
+            notes.push(format!("{unchanged} đơn đã là khách này nên giữ nguyên."));
+        }
+        if outcome.skipped_missing > 0 {
+            notes.push(format!("{} dòng không tìm thấy đơn/chuyến.", outcome.skipped_missing));
+        }
+        let mut message = format!("Đã đổi {updated} đơn sang khách hàng {}", customer.code);
+        if !notes.is_empty() {
+            message.push(' ');
+            message.push_str(&notes.join(" "));
+        }
+
+        Ok(BulkUpdateCustomerResult {
+            updated,
+            unchanged,
+            skipped_settled,
+            locked: skipped_settled,
+            skipped_missing: outcome.skipped_missing,
+            forbidden: 0,
+            missing_price,
+            message,
+        })
+    }
+}
+
+struct BulkTarget {
+    order_id: u64,
+    trip_id: Option<u64>,
+}
+
+struct BulkTargetsOutcome {
+    targets: Vec<BulkTarget>,
+    skipped_settled: usize,
+    skipped_missing: usize,
+    has_external: bool,
+}
+
+async fn resolve_bulk_targets(trip_ids: &[u64], order_ids: &[u64]) -> laravel::Result<BulkTargetsOutcome> {
+    let mut seen_orders = HashSet::new();
+    let mut targets = Vec::new();
+    let mut skipped_settled = 0usize;
+    let mut skipped_missing = 0usize;
+    let mut has_external = false;
+
+    if !trip_ids.is_empty() {
+        let unique_trip_ids: Vec<u64> = trip_ids.iter().copied().collect::<HashSet<_>>().into_iter().collect();
+        let trips: HashMap<u64, Trip> = Trip::query()
+            .filter(Trip::id.is_in(&unique_trip_ids))
+            .get()
+            .await?
+            .into_iter()
+            .map(|trip| (trip.id, trip))
+            .collect();
+        for &trip_id in &unique_trip_ids {
+            let Some(trip) = trips.get(&trip_id) else {
+                skipped_missing += 1;
+                continue;
+            };
+            let Some(order_id) = trip.order_id else {
+                skipped_missing += 1;
+                continue;
+            };
+            if !seen_orders.insert(order_id) {
+                continue;
+            }
+            let Some(order) = Order::find(order_id).await? else {
+                skipped_missing += 1;
+                continue;
+            };
+            if order.order_type == OrderType::External {
+                has_external = true;
+            }
+            let settled = TripSettlement::query()
+                .filter(TripSettlement::trip_id.eq(trip_id) & TripSettlement::voided_at.is_null())
+                .exists()
+                .await?;
+            if settled {
+                skipped_settled += 1;
+                continue;
+            }
+            targets.push(BulkTarget {
+                order_id,
+                trip_id: Some(trip_id),
+            });
+        }
+    }
+
+    if !order_ids.is_empty() {
+        let unique_order_ids: Vec<u64> = order_ids.iter().copied().collect::<HashSet<_>>().into_iter().collect();
+        let orders: HashMap<u64, Order> = Order::query()
+            .filter(Order::id.is_in(&unique_order_ids))
+            .get()
+            .await?
+            .into_iter()
+            .map(|order| (order.id, order))
+            .collect();
+        for &order_id in &unique_order_ids {
+            let Some(order) = orders.get(&order_id) else {
+                skipped_missing += 1;
+                continue;
+            };
+            if !seen_orders.insert(order_id) {
+                continue;
+            }
+            if order.order_type == OrderType::External {
+                has_external = true;
+            }
+            let trip = Trip::query()
+                .filter(Trip::order_id.eq(order_id))
+                .order_by(Trip::id.desc())
+                .first()
+                .await?;
+            if let Some(trip) = &trip {
+                let settled = TripSettlement::query()
+                    .filter(TripSettlement::trip_id.eq(trip.id) & TripSettlement::voided_at.is_null())
+                    .exists()
+                    .await?;
+                if settled {
+                    skipped_settled += 1;
+                    continue;
+                }
+            }
+            targets.push(BulkTarget {
+                order_id,
+                trip_id: trip.map(|trip| trip.id),
+            });
+        }
+    }
+
+    Ok(BulkTargetsOutcome {
+        targets,
+        skipped_settled,
+        skipped_missing,
+        has_external,
+    })
+}
+
+fn area_label(area: &Area) -> String {
+    if area.code.eq_ignore_ascii_case("PROVINCE") {
+        "Điểm khác".to_owned()
+    } else if area.code.trim().is_empty() {
+        area.name.clone()
+    } else {
+        area.code.clone()
     }
 }
 
@@ -1369,6 +1786,102 @@ async fn export_trips(
     let xlsx = exports::export_trips_xlsx(&input.trip_ids).await?;
 
     Ok(Download::new("tong-hop-chuyen.xlsx", xlsx))
+}
+
+async fn route_rate_preview(
+    Authenticated(user): Authenticated<User>,
+    Query(query): Query<RouteRatePreviewQuery>,
+) -> laravel::Result<Json<RouteRatePreview>> {
+    if !user.has_permission("Update:TripCharge").await? {
+        return Err(laravel::abort_with(403, "Bạn không có quyền xem bảng giá cước."));
+    }
+
+    let empty = RouteRatePreview {
+        found: false,
+        rate_id: None,
+        pricing_method: None,
+        notes: None,
+        tiers: Vec::new(),
+        rate: None,
+    };
+    let (Some(customer_id), Some(origin_zone_id), Some(destination_zone_id)) =
+        (query.customer_id, query.origin_zone_id, query.destination_zone_id)
+    else {
+        return Ok(Json(empty));
+    };
+    let cargo_type = match query
+        .cargo_type
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        Some(raw) => parse_cargo_type(raw)?,
+        None => CargoType::Gcr,
+    };
+    let rate_type = normalize_opt_str(query.rate_type.as_deref())
+        .filter(|value| !value.eq_ignore_ascii_case("chuẩn"))
+        .unwrap_or_default();
+
+    let rate = FreightRate::query()
+        .with(FreightRate::tiers)
+        .filter(
+            FreightRate::customer_id.eq(customer_id)
+                & FreightRate::origin_zone_id.eq(origin_zone_id)
+                & FreightRate::destination_zone_id.eq(destination_zone_id)
+                & FreightRate::cargo_type.eq(cargo_type)
+                & FreightRate::rate_type.eq(rate_type),
+        )
+        .order_by(FreightRate::effective_from.desc())
+        .order_by(FreightRate::id.desc())
+        .first()
+        .await?;
+
+    let Some(rate) = rate else {
+        return Ok(Json(empty));
+    };
+    let tiers: Vec<FreightRateTierPreview> = rate
+        .tiers
+        .iter()
+        .map(|tier| FreightRateTierPreview {
+            id: tier.id,
+            vehicle_type: tier.vehicle_type.map(|value| vehicle_type_key(value).to_owned()),
+            tonnage: tier.tonnage.clone(),
+            from_ton: tier.from_ton.clone(),
+            to_ton: tier.to_ton.clone(),
+            price: tier.price.clone(),
+            label: tier.label.clone(),
+        })
+        .collect();
+    let pricing_method = pricing_method_key(rate.pricing_method).to_owned();
+    let preview = FreightRatePreview {
+        id: rate.id,
+        customer_id: rate.customer_id,
+        origin_zone_id: rate.origin_zone_id,
+        destination_zone_id: rate.destination_zone_id,
+        cargo_type: cargo_type_key(rate.cargo_type).to_owned(),
+        rate_type: rate.rate_type.clone(),
+        pricing_method: pricing_method.clone(),
+        effective_from: rate.effective_from.map(|date| date.to_string()),
+        effective_to: rate.effective_to.map(|date| date.to_string()),
+        notes: rate.notes.clone(),
+        tiers: tiers.clone(),
+    };
+
+    Ok(Json(RouteRatePreview {
+        found: true,
+        rate_id: Some(rate.id),
+        pricing_method: Some(pricing_method),
+        notes: rate.notes,
+        tiers,
+        rate: Some(preview),
+    }))
+}
+
+fn pricing_method_key(method: PricingMethod) -> &'static str {
+    match method {
+        PricingMethod::ByVehicle => "by_vehicle",
+        PricingMethod::ByWeightRange => "by_weight_range",
+    }
 }
 
 async fn import_completed_trips(
@@ -1576,6 +2089,11 @@ async fn build_page_props(user: &User, query: TripStatisticsQuery) -> laravel::R
 
     let areas = Area::query().order_by(Area::sort_order.asc()).get().await?;
     let areas_by_id: HashMap<u64, Area> = areas.iter().map(|area| (area.id, area.clone())).collect();
+    let zones = Zone::query()
+        .order_by(Zone::name.asc())
+        .order_by(Zone::id.asc())
+        .get()
+        .await?;
 
     let vehicle_ids: Vec<u64> = trips
         .iter()
@@ -1667,6 +2185,61 @@ async fn build_page_props(user: &User, query: TripStatisticsQuery) -> laravel::R
 
     let search_lower = search.to_lowercase();
     let active_kind = order_type_filter.clone();
+    let mut scoped_customer_ids: HashSet<u64> = HashSet::new();
+    for trip in &trips {
+        let order = trip.order_id.and_then(|id| orders_by_id.get(&id));
+        let effective_ts = trip_effective_timestamp(trip, order);
+        if let Some(start) = range.start
+            && effective_ts < start
+        {
+            continue;
+        }
+        if let Some(end) = range.end
+            && effective_ts > end
+        {
+            continue;
+        }
+        let charge = charges_by_trip.get(&trip.id);
+        let customer_id = order
+            .map(|ord| ord.customer_id)
+            .or_else(|| charge.map(|charge| charge.customer_id));
+        let service_type = if trip.kind == TripKind::Empty {
+            "empty"
+        } else {
+            match order.map(|ord| ord.order_type) {
+                Some(OrderType::Hhhk) => "HHHK",
+                Some(OrderType::External) => "external",
+                None => "HHHK",
+            }
+        };
+        if active_kind != "all" && active_kind != service_type {
+            continue;
+        }
+        let area_id = order.map(|ord| ord.area_id);
+        if let Some(filter_area) = query.area_id
+            && area_id != Some(filter_area)
+        {
+            continue;
+        }
+        if !search_lower.is_empty() {
+            let customer = customer_id.and_then(|id| customers_by_id.get(&id));
+            let area = area_id.and_then(|id| areas_by_id.get(&id));
+            let vehicle = vehicles_by_id.get(&trip.vehicle_id);
+            let matches_search = trip.trip_code.to_lowercase().contains(&search_lower)
+                || order.is_some_and(|order| order.order_code.to_lowercase().contains(&search_lower))
+                || vehicle.is_some_and(|vehicle| vehicle.plate_number.to_lowercase().contains(&search_lower))
+                || customer.is_some_and(|customer| customer.name.to_lowercase().contains(&search_lower))
+                || area.is_some_and(|area| {
+                    area.name.to_lowercase().contains(&search_lower) || area.code.to_lowercase().contains(&search_lower)
+                });
+            if !matches_search {
+                continue;
+            }
+        }
+        if let Some(customer_id) = customer_id {
+            scoped_customer_ids.insert(customer_id);
+        }
+    }
     let mut rows = Vec::new();
     let mut summary = BillingSummary::default();
     let mut total_amount_sum = Decimal::from(0);
@@ -1869,6 +2442,7 @@ async fn build_page_props(user: &User, query: TripStatisticsQuery) -> laravel::R
         .await?;
 
     let can_edit = user.has_permission("Update:TripCharge").await?;
+    let can_edit_orders = user.has_permission("Update:Order").await?;
     let can_settle = TripSettlementPolicy::settle(user).await?;
     let can_attach_invoice = user.has_permission("Update:TripSettlement").await?;
     let can_void = can_void_settlement(user).await?;
@@ -1892,6 +2466,16 @@ async fn build_page_props(user: &User, query: TripStatisticsQuery) -> laravel::R
         checkpoint_times,
         options: BillingOptions {
             customers: customers
+                .iter()
+                .filter(|customer| scoped_customer_ids.contains(&customer.id) || query.customer_id == Some(customer.id))
+                .cloned()
+                .map(|c| CustomerOption {
+                    id: c.id,
+                    code: c.code,
+                    name: c.name,
+                })
+                .collect(),
+            bulk_customers: customers
                 .into_iter()
                 .map(|c| CustomerOption {
                     id: c.id,
@@ -1905,6 +2489,14 @@ async fn build_page_props(user: &User, query: TripStatisticsQuery) -> laravel::R
                     id: a.id,
                     code: a.code,
                     name: a.name,
+                })
+                .collect(),
+            zones: zones
+                .into_iter()
+                .map(|zone| OptionItem {
+                    id: zone.id,
+                    code: zone.code,
+                    name: zone.name,
                 })
                 .collect(),
             fee_types: fee_types
@@ -1932,10 +2524,15 @@ async fn build_page_props(user: &User, query: TripStatisticsQuery) -> laravel::R
                     key: "ALSB".to_owned(),
                     label: "Bảng kê ALSB".to_owned(),
                 },
+                TemplateOption {
+                    key: "SDS_HCM".to_owned(),
+                    label: "Bảng kê SDS HCM".to_owned(),
+                },
             ],
         },
         permissions: BillingPermissions {
             can_edit,
+            can_edit_orders,
             can_settle,
             can_attach_invoice,
             can_void,
@@ -1955,6 +2552,9 @@ async fn build_page_props(user: &User, query: TripStatisticsQuery) -> laravel::R
             edit_customer: EditCustomerHandler::url()?,
             edit_order: EditOrderHandler::url()?,
             add_freight_rate: AddFreightRateHandler::url()?,
+            route_rate_preview: "/admin/trip-statistics/route-rate-preview".to_owned(),
+            bulk_update_area: BulkUpdateAreaHandler::url()?,
+            bulk_update_customer: BulkUpdateCustomerHandler::url()?,
             import_packages: ImportOrderPackagesHandler::url()?,
             preview_completed_trips: PreviewCompletedTripsHandler::url()?,
             import_trips: ImportTripsHandler::url()?,
@@ -2428,6 +3028,9 @@ fn build_billing_row(
         voided_count,
         journey: None,
         cargo_name: None,
+        cargo_type: order
+            .map(|ord| cargo_type_key(ord.cargo_type).to_owned())
+            .or_else(|| charge.map(|charge| cargo_type_key(charge.cargo_type).to_owned())),
         time_a: None,
         time_b: None,
         time_c: None,

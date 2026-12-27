@@ -1,13 +1,17 @@
 use app::actions::charges::{ChargeError, calculate, refresh_waiting, set_waiting_mode};
+use app::admin::resources::RouteTravelTimeResource;
+use app::jobs::charges::RecalculateWaitingAfterBenchmarkChange;
 use app::models::{
     Area, CargoType, CheckpointType, Customer, FeeCalcMethod, FeeRate, FeeRatePlace, FeeType, FreightRate,
     FreightRateTier, Location, LocationMatchMode, Order, OrderType, PricingMethod, RouteStop, RouteTravelTime,
     StopKind, Trip, TripCharge, TripChargeFee, TripChargeNote, TripChargeWait, TripCheckpoint, TripSettlement,
-    TripStatus, Vehicle, VehicleType, WaitingFeeRate, WaitingFeeTier, WaitingMode, WaitingStops, Zone,
+    TripStatus, User, Vehicle, VehicleType, WaitingFeeRate, WaitingFeeTier, WaitingMode, WaitingStops, Zone,
 };
 use app::testing::{on_own_database, overlap};
+use halogen::ResourceHooks;
 use laravel::model::{create, update};
 use laravel::numeric::Decimal;
+use laravel::queue;
 use laravel::testing::prelude::*;
 use laravel::time::Timestamp;
 use laravel::time::civil::date;
@@ -953,6 +957,158 @@ async fn multi_delivery_stops_chain_travel_benchmarks_and_compute_full_totals(
     assert_eq!(charge.subtotal, vnd(1_394_000));
     assert_eq!(charge.vat_amount, vnd(111_520));
     assert_eq!(charge.total, vnd(1_505_520));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn weight_range_order_converts_billed_weight_to_waiting_vehicle_tier(_app: Application) -> laravel::Result<()> {
+    let f = setup_cargo_trip(
+        VehicleType::Normal,
+        "9194",
+        CargoType::Gcr,
+        at("2026-06-15T08:00:00+07:00"),
+    )
+    .await?;
+    let mut order = f.order;
+    update!(order {
+        total_weight: Some(Decimal::from(2400)),
+    })
+    .await?;
+
+    let rate = create!(FreightRate::factory() {
+        customer: &f.customer,
+        origin_zone: &f.origin_zone,
+        destination_zone: &f.dest_zone,
+        pricing_method: PricingMethod::ByWeightRange,
+    })
+    .await?;
+    create!(FreightRateTier::factory() {
+        freight_rate: &rate,
+        tonnage: None::<Decimal>,
+        from_ton: tons("2"),
+        to_ton: tons("3"),
+        price: vnd(1_200_000),
+    })
+    .await?;
+
+    let waiting_rate = create!(WaitingFeeRate::factory() {
+        customer: &f.customer,
+        stop_kind: WaitingStops::Delivery,
+        waiting_mode: WaitingMode::Normal,
+        block_minutes: 60,
+        grace_minutes: 0,
+    })
+    .await?;
+    create!(WaitingFeeTier::factory() {
+        waiting_fee_rate: &waiting_rate,
+        tonnage: tons("3.5"),
+        fee: vnd(35_000),
+        free_minutes: 0,
+    })
+    .await?;
+    create!(WaitingFeeTier::factory() {
+        waiting_fee_rate: &waiting_rate,
+        tonnage: tons("5"),
+        fee: vnd(50_000),
+        free_minutes: 0,
+    })
+    .await?;
+
+    create!(TripCheckpoint::factory() {
+        trip: &f.trip,
+        stop: &f.delivery_stop,
+        checkpoint_type: CheckpointType::ArrivedDelivery,
+        occurred_at: at("2026-06-15T10:00:00+07:00"),
+    })
+    .await?;
+    create!(TripCheckpoint::factory() {
+        trip: &f.trip,
+        stop: &f.delivery_stop,
+        checkpoint_type: CheckpointType::Completed,
+        occurred_at: at("2026-06-15T10:30:00+07:00"),
+    })
+    .await?;
+
+    let charge = calculate(f.trip.id).await?;
+
+    assert_eq!(charge.chargeable_tonnage, None);
+    assert_eq!(charge.base_price, Some(vnd(1_200_000)));
+    assert_eq!(charge.waiting_minutes, 30);
+    assert_eq!(charge.waiting_fee, vnd(35_000));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn manual_fee_with_same_code_prevents_auto_fee_duplicate(_app: Application) -> laravel::Result<()> {
+    let f = setup_cargo_trip(
+        VehicleType::Normal,
+        "10",
+        CargoType::Gcr,
+        at("2026-06-15T08:00:00+07:00"),
+    )
+    .await?;
+
+    let loading = create!(FeeType::factory() {
+        code: "BXL",
+        name: "Bốc xếp",
+    })
+    .await?;
+    create!(FeeRate::factory() {
+        fee_type: &loading,
+        customer_id: None::<u64>,
+        calc_method: FeeCalcMethod::Fixed,
+        amount: vnd(200_000),
+        auto_apply: true,
+        location_match_mode: LocationMatchMode::Any,
+    })
+    .await?;
+
+    let existing = create!(TripCharge::factory() {
+        trip: &f.trip,
+        customer: &f.customer,
+    })
+    .await?;
+    let manual = create!(TripChargeFee::factory() {
+        trip_charge: &existing,
+        fee_type: &loading,
+        amount: vnd(150_000),
+        is_auto: false,
+    })
+    .await?;
+
+    let charge = calculate(f.trip.id).await?;
+    let fees = TripChargeFee::query()
+        .filter(TripChargeFee::trip_charge_id.eq(charge.id))
+        .get()
+        .await?;
+
+    assert_eq!(charge.other_fees_total, vnd(150_000));
+    assert_eq!(fees.len(), 1);
+    assert_eq!(fees[0].id, manual.id);
+    assert!(!fees[0].is_auto);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn deleting_route_travel_time_queues_waiting_recalculation(_app: Application) -> laravel::Result<()> {
+    let queue = queue::fake();
+    let user = User::factory().create().await?;
+    let from = Location::factory().create().await?;
+    let to = Location::factory().create().await?;
+    let route = create!(RouteTravelTime::factory() {
+        from_location: &from,
+        to_location: &to,
+        standard_minutes: 60_i16,
+    })
+    .await?;
+
+    <RouteTravelTimeResource as ResourceHooks>::delete_record(route.clone(), &user).await?;
+
+    queue.assert_pushed::<RecalculateWaitingAfterBenchmarkChange>();
+    assert!(RouteTravelTime::find(route.id).await?.is_none());
 
     Ok(())
 }

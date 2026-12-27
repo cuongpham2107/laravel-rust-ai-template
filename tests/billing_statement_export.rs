@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use app::actions::settlements::{InvoiceDetails, SettlementError, settle, void};
 use app::models::{
-    Area, Customer, FeeRate, FeeType, Order, RouteStop, StopKind, Trip, TripCharge, TripChargeFee, User, Zone,
+    Area, Customer, FeeRate, FeeType, Location, Order, RouteStop, StopKind, Trip, TripCharge, TripChargeFee, User, Zone,
 };
 use app::services::billing_statement::{ExportOptions, build_xlsx, build_xlsx_for_trips};
 use laravel::model::{create, update};
@@ -445,7 +445,135 @@ async fn rejects_unknown_template_and_supports_all_configured_templates(_app: Ap
         assert!(sheet.find_col_for_header("Phí VCHNH").is_some(), "{template_key}");
         assert!(sheet.find_col_for_header("Phí khác").is_some(), "{template_key}");
         assert!(sheet.find_col_for_header("Tổng cộng").is_some(), "{template_key}");
+        assert!(
+            sheet.find_col_for_header("Mã đơn hàng").is_some(),
+            "missing Mã đơn hàng column for {template_key}"
+        );
     }
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn sds_hcm_template_exports_order_code_and_loading_unloading_fee(_app: Application) -> laravel::Result<()> {
+    let actor = User::factory().create().await?;
+    let customer = Customer::factory().create().await?;
+    let order = create!(Order::factory() {
+        order_code: "HN-1001".to_owned(),
+        customer: &customer,
+        creator: &actor,
+    })
+    .await?;
+    let trip = create!(Trip::factory() { order: &order }).await?;
+    let charge = create!(TripCharge::factory() {
+        trip: &trip,
+        customer: &customer,
+        adjusted_price: vnd(1_000_000),
+        other_fees_total: vnd(300_000),
+        subtotal: vnd(1_300_000),
+        total: vnd(1_300_000),
+    })
+    .await?;
+    let fee_type = create!(FeeType::factory() {
+        code: "loading_unloading",
+        name: "Chi phí bốc xếp",
+    })
+    .await?;
+    create!(TripChargeFee::factory() {
+        trip_charge: &charge,
+        fee_type: &fee_type,
+        amount: vnd(300_000),
+    })
+    .await?;
+
+    let settlement = settle(trip.id, &actor).await?;
+    let built = build_xlsx(customer.id, "SDS_HCM", &[settlement.id], &ExportOptions::default()).await?;
+    let sheet = ParsedSheet::from_xlsx(&built.xlsx_bytes);
+
+    let (code_col, header_row) = sheet.find_col_for_header("Mã đơn hàng").expect("Mã đơn hàng header");
+    let (fee_col, fee_header_row) = sheet
+        .find_col_for_header("Chi phí bốc xếp")
+        .expect("Chi phí bốc xếp header");
+    let (total_col, total_header_row) = sheet.find_col_for_header("Tổng cộng").expect("Tổng cộng header");
+    assert_eq!(header_row, fee_header_row);
+    assert_eq!(header_row, total_header_row);
+
+    let data_row = header_row + 1;
+    assert_eq!(sheet.cell_in_col_row(&code_col, data_row), Some("HN-1001"));
+    assert_eq!(sheet.cell_in_col_row(&fee_col, data_row), Some("300000"));
+    assert_eq!(sheet.cell_in_col_row(&total_col, data_row), Some("1300000"));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn multi_drop_statement_writes_one_row_per_delivery_point(_app: Application) -> laravel::Result<()> {
+    let actor = User::factory().create().await?;
+    let customer = Customer::factory().create().await?;
+    let order = create!(Order::factory() {
+        order_code: "MULTI-01".to_owned(),
+        customer: &customer,
+        creator: &actor,
+    })
+    .await?;
+    let location_a = create!(Location::factory() {
+        name: "Điểm A".to_owned(),
+        statement_address: Some("Số 1 A".to_owned()),
+    })
+    .await?;
+    let location_b = create!(Location::factory() {
+        name: "Điểm B".to_owned(),
+        statement_address: Some("Số 2 B".to_owned()),
+    })
+    .await?;
+    create!(RouteStop::factory() {
+        order: &order,
+        kind: StopKind::Delivery,
+        sequence: 1_i16,
+        location: &location_a,
+    })
+    .await?;
+    create!(RouteStop::factory() {
+        order: &order,
+        kind: StopKind::Delivery,
+        sequence: 2_i16,
+        location: &location_b,
+    })
+    .await?;
+    let trip = create!(Trip::factory() { order: &order }).await?;
+    create!(TripCharge::factory() {
+        trip: &trip,
+        customer: &customer,
+        adjusted_price: vnd(1_000_000),
+        subtotal: vnd(1_000_000),
+        total: vnd(1_000_000),
+    })
+    .await?;
+
+    let settlement = settle(trip.id, &actor).await?;
+    let built = build_xlsx(customer.id, "ASGL", &[settlement.id], &ExportOptions::default()).await?;
+    let sheet = ParsedSheet::from_xlsx(&built.xlsx_bytes);
+
+    let (stt_col, _) = sheet.find_col_for_header("STT").expect("STT column");
+    let (drop_col, header_row) = sheet
+        .find_col_for_header("Điểm giao hàng")
+        .expect("Điểm giao hàng header");
+    let (code_col, _) = sheet.find_col_for_header("Mã đơn hàng").expect("Mã đơn hàng column");
+    let (freight_col, _) = sheet
+        .find_col_for_header("Cước vận chuyển")
+        .expect("Cước vận chuyển column");
+
+    let first_row = header_row + 1;
+    let second_row = first_row + 1;
+    assert_eq!(sheet.cell_in_col_row(&stt_col, first_row), Some("1"));
+    assert_eq!(sheet.cell_in_col_row(&drop_col, first_row), Some("Số 1 A"));
+    assert_eq!(sheet.cell_in_col_row(&freight_col, first_row), Some("1000000"));
+    assert_eq!(sheet.cell_in_col_row(&code_col, first_row), Some("MULTI-01"));
+
+    assert_eq!(sheet.cell_in_col_row(&stt_col, second_row), Some("1"));
+    assert_eq!(sheet.cell_in_col_row(&drop_col, second_row), Some("Số 2 B"));
+    assert_eq!(sheet.cell_in_col_row(&freight_col, second_row), None);
+    assert_eq!(sheet.cell_in_col_row(&code_col, second_row), Some("MULTI-01"));
 
     Ok(())
 }

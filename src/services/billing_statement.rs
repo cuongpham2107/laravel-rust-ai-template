@@ -6,7 +6,7 @@ use rust_xlsxwriter::utility::column_number_to_name;
 use rust_xlsxwriter::{Color, ExcelDateTime, Format, FormatAlign, FormatBorder, Formula, Workbook};
 
 use crate::actions::settlements::{InvoiceDetails, SettlementError};
-use crate::models::{SettlementItemKind, TripSettlement};
+use crate::models::{Order, SettlementItemKind, Trip, TripSettlement};
 use crate::support::money_words::vnd_to_vietnamese_words;
 
 /// Tùy chọn tiêu đề, ngày ký và dòng hóa đơn trên đầu tờ bảng kê Excel.
@@ -29,6 +29,7 @@ pub struct BuiltStatement {
 #[derive(Clone, Copy)]
 enum ColumnKind {
     RowNumber,
+    OrderCode,
     RunOn,
     PlateNumber,
     VehicleType,
@@ -40,6 +41,7 @@ enum ColumnKind {
     Freight,
     WaitingFee,
     Fee { code: &'static str },
+    FeeAny { codes: &'static [&'static str] },
     FeeRest,
     Subtotal,
     VatAmount,
@@ -53,6 +55,7 @@ impl ColumnKind {
             Self::Freight
                 | Self::WaitingFee
                 | Self::Fee { .. }
+                | Self::FeeAny { .. }
                 | Self::FeeRest
                 | Self::Subtotal
                 | Self::VatAmount
@@ -74,6 +77,13 @@ struct StatementTemplate {
     default_title: &'static str,
     columns: &'static [ColumnDef],
 }
+
+const ORDER_CODE_COLUMN: ColumnDef = ColumnDef {
+    group: "Thông tin chuyến",
+    header: "Mã đơn hàng",
+    width: 14.0,
+    kind: ColumnKind::OrderCode,
+};
 
 const ADVANT_COLUMNS: &[ColumnDef] = &[
     ColumnDef {
@@ -429,6 +439,127 @@ const ASGL_HANG_LE_COLUMNS: &[ColumnDef] = &[
     },
 ];
 
+const SDS_HCM_COLUMNS: &[ColumnDef] = &[
+    ColumnDef {
+        group: "STT",
+        header: "STT",
+        width: 6.0,
+        kind: ColumnKind::RowNumber,
+    },
+    ColumnDef {
+        group: "Thông tin chuyến",
+        header: "Ngày chạy",
+        width: 12.0,
+        kind: ColumnKind::RunOn,
+    },
+    ColumnDef {
+        group: "Thông tin chuyến",
+        header: "Biển số",
+        width: 14.0,
+        kind: ColumnKind::PlateNumber,
+    },
+    ColumnDef {
+        group: "Thông tin chuyến",
+        header: "Tải trọng",
+        width: 10.0,
+        kind: ColumnKind::Tonnage,
+    },
+    ColumnDef {
+        group: "Thông tin chuyến",
+        header: "Vùng đi",
+        width: 18.0,
+        kind: ColumnKind::OriginZone,
+    },
+    ColumnDef {
+        group: "Thông tin chuyến",
+        header: "Vùng đến",
+        width: 18.0,
+        kind: ColumnKind::DestinationZone,
+    },
+    ColumnDef {
+        group: "Thông tin chuyến",
+        header: "Điểm lấy hàng",
+        width: 24.0,
+        kind: ColumnKind::PickupAddress,
+    },
+    ColumnDef {
+        group: "Thông tin chuyến",
+        header: "Điểm giao hàng",
+        width: 24.0,
+        kind: ColumnKind::DeliveryAddress,
+    },
+    ColumnDef {
+        group: "Chi tiết cước phí (VNĐ)",
+        header: "Cước vận chuyển",
+        width: 16.0,
+        kind: ColumnKind::Freight,
+    },
+    ColumnDef {
+        group: "Chi tiết cước phí (VNĐ)",
+        header: "Phí chờ",
+        width: 14.0,
+        kind: ColumnKind::WaitingFee,
+    },
+    ColumnDef {
+        group: "Chi tiết cước phí (VNĐ)",
+        header: "Chi phí ngày lễ",
+        width: 14.0,
+        kind: ColumnKind::Fee { code: "holiday" },
+    },
+    ColumnDef {
+        group: "Chi tiết cước phí (VNĐ)",
+        header: "Chi phí lưu ca",
+        width: 14.0,
+        kind: ColumnKind::FeeAny {
+            codes: &["shift_storage", "overnight_storage"],
+        },
+    },
+    ColumnDef {
+        group: "Chi tiết cước phí (VNĐ)",
+        header: "Chi phí kéo hàng",
+        width: 14.0,
+        kind: ColumnKind::Fee { code: "hauling" },
+    },
+    ColumnDef {
+        group: "Chi tiết cước phí (VNĐ)",
+        header: "Chi phí xe nâng",
+        width: 14.0,
+        kind: ColumnKind::Fee { code: "forklift" },
+    },
+    ColumnDef {
+        group: "Chi tiết cước phí (VNĐ)",
+        header: "Chi phí bốc xếp",
+        width: 14.0,
+        kind: ColumnKind::Fee {
+            code: "loading_unloading",
+        },
+    },
+    ColumnDef {
+        group: "Chi tiết cước phí (VNĐ)",
+        header: "Phí khác",
+        width: 14.0,
+        kind: ColumnKind::FeeRest,
+    },
+    ColumnDef {
+        group: "Tổng hợp thanh toán (VNĐ)",
+        header: "Cộng trước VAT",
+        width: 16.0,
+        kind: ColumnKind::Subtotal,
+    },
+    ColumnDef {
+        group: "Tổng hợp thanh toán (VNĐ)",
+        header: "VAT",
+        width: 14.0,
+        kind: ColumnKind::VatAmount,
+    },
+    ColumnDef {
+        group: "Tổng hợp thanh toán (VNĐ)",
+        header: "Tổng cộng",
+        width: 16.0,
+        kind: ColumnKind::Total,
+    },
+];
+
 const TEMPLATES: &[StatementTemplate] = &[
     StatementTemplate {
         key: "ADVANT",
@@ -449,6 +580,11 @@ const TEMPLATES: &[StatementTemplate] = &[
         key: "ASGL_HANG_LE",
         default_title: "BẢNG KÊ CƯỚC HÀNG LẺ - ASGL",
         columns: ASGL_HANG_LE_COLUMNS,
+    },
+    StatementTemplate {
+        key: "SDS_HCM",
+        default_title: "BẢNG KÊ CƯỚC VẬN CHUYỂN - SDS HCM",
+        columns: SDS_HCM_COLUMNS,
     },
 ];
 
@@ -493,7 +629,42 @@ pub async fn build_xlsx(
         .into());
     }
 
-    render_workbook(template, &ordered, options)
+    let order_codes = load_order_codes_by_trip(ordered.iter().map(|settlement| settlement.trip_id).collect()).await?;
+    render_workbook(template, &ordered, options, &order_codes)
+}
+
+async fn load_order_codes_by_trip(trip_ids: Vec<u64>) -> laravel::Result<HashMap<u64, String>> {
+    let trip_ids: Vec<u64> = trip_ids.into_iter().collect::<HashSet<_>>().into_iter().collect();
+    if trip_ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+
+    let trips = Trip::query().filter(Trip::id.is_in(&trip_ids)).get().await?;
+    let order_ids: Vec<u64> = trips
+        .iter()
+        .filter_map(|trip| trip.order_id)
+        .collect::<HashSet<_>>()
+        .into_iter()
+        .collect();
+    if order_ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+
+    let order_codes: HashMap<u64, String> = Order::query()
+        .filter(Order::id.is_in(&order_ids))
+        .get()
+        .await?
+        .into_iter()
+        .map(|order| (order.id, order.order_code))
+        .collect();
+
+    Ok(trips
+        .into_iter()
+        .filter_map(|trip| {
+            let order_code = trip.order_id.and_then(|order_id| order_codes.get(&order_id).cloned())?;
+            Some((trip.id, order_code))
+        })
+        .collect())
 }
 
 /// Tìm bản chốt hiệu lực cho danh sách chuyến rồi sinh file `.xlsx`; từ chối nếu bất kỳ chuyến nào
@@ -552,12 +723,20 @@ fn render_workbook(
     template: &StatementTemplate,
     settlements: &[TripSettlement],
     options: &ExportOptions,
+    order_codes: &HashMap<u64, String>,
 ) -> laravel::Result<BuiltStatement> {
     let mut workbook = Workbook::new();
     let worksheet = workbook.add_worksheet();
     worksheet.set_name("BangKe")?;
 
-    let columns = template.columns;
+    let mut columns_storage = template.columns.to_vec();
+    if !columns_storage
+        .iter()
+        .any(|column| matches!(column.kind, ColumnKind::OrderCode))
+    {
+        columns_storage.push(ORDER_CODE_COLUMN);
+    }
+    let columns = columns_storage.as_slice();
     let last_col = u16::try_from(columns.len().saturating_sub(1)).unwrap_or(0);
 
     for (col_idx, column) in columns.iter().enumerate() {
@@ -640,17 +819,20 @@ fn render_workbook(
 
     let specific_fee_codes: HashSet<&'static str> = columns
         .iter()
-        .filter_map(|col| match col.kind {
-            ColumnKind::Fee { code } => Some(code),
-            _ => None,
+        .flat_map(|col| match col.kind {
+            ColumnKind::Fee { code } => vec![code],
+            ColumnKind::FeeAny { codes } => codes.to_vec(),
+            _ => Vec::new(),
         })
         .collect();
 
+    let data_rows = build_statement_rows(settlements);
     let mut column_totals = vec![Decimal::from(0); columns.len()];
     let mut unmapped_fees = Vec::new();
     let mut seen_unmapped = HashSet::new();
 
-    for (row_offset, settlement) in settlements.iter().enumerate() {
+    for (row_offset, statement_row) in data_rows.iter().enumerate() {
+        let settlement = statement_row.settlement;
         let row = first_data_row + u32::try_from(row_offset).unwrap_or(0);
         let fee_breakdown = summarize_fees(settlement, &specific_fee_codes);
 
@@ -662,9 +844,26 @@ fn render_workbook(
 
         for (col_idx, column) in columns.iter().enumerate() {
             let col = u16::try_from(col_idx).unwrap_or(0);
+            if !statement_row.is_primary
+                && !matches!(
+                    column.kind,
+                    ColumnKind::RowNumber | ColumnKind::OrderCode | ColumnKind::RunOn | ColumnKind::DeliveryAddress
+                )
+            {
+                continue;
+            }
+
             match column.kind {
                 ColumnKind::RowNumber => {
-                    worksheet.write_number_with_format(row, col, (row_offset + 1) as f64, &center_format)?;
+                    worksheet.write_number_with_format(row, col, statement_row.stt as f64, &center_format)?;
+                }
+                ColumnKind::OrderCode => {
+                    worksheet.write_string_with_format(
+                        row,
+                        col,
+                        order_codes.get(&settlement.trip_id).map_or("", String::as_str),
+                        &center_format,
+                    )?;
                 }
                 ColumnKind::RunOn => {
                     if let Some(run_on) = settlement.run_on {
@@ -674,7 +873,7 @@ fn render_workbook(
                             u8::try_from(run_on.day()).unwrap_or(1),
                         )?;
                         worksheet.write_datetime_with_format(row, col, &excel_date, &date_format)?;
-                    } else {
+                    } else if statement_row.is_primary {
                         worksheet.write_string_with_format(row, col, "", &center_format)?;
                     }
                 }
@@ -734,13 +933,14 @@ fn render_workbook(
                     worksheet.write_string_with_format(
                         row,
                         col,
-                        settlement.delivery_address.as_deref().unwrap_or(""),
+                        statement_row.delivery_address.as_deref().unwrap_or(""),
                         &text_format,
                     )?;
                 }
                 ColumnKind::Freight
                 | ColumnKind::WaitingFee
                 | ColumnKind::Fee { .. }
+                | ColumnKind::FeeAny { .. }
                 | ColumnKind::FeeRest
                 | ColumnKind::Subtotal
                 | ColumnKind::VatAmount
@@ -753,7 +953,7 @@ fn render_workbook(
         }
     }
 
-    let total_row = first_data_row + u32::try_from(settlements.len()).unwrap_or(0);
+    let total_row = first_data_row + u32::try_from(data_rows.len()).unwrap_or(0);
     let first_money_col = columns.iter().position(|col| col.kind.is_money()).unwrap_or(1);
     if first_money_col > 1 {
         let merge_end = u16::try_from(first_money_col - 1).unwrap_or(0);
@@ -910,11 +1110,13 @@ fn money_value_for_column(kind: ColumnKind, settlement: &TripSettlement, fees: &
         ColumnKind::Freight => settlement.adjusted_price.clone().unwrap_or_else(|| Decimal::from(0)),
         ColumnKind::WaitingFee => settlement.waiting_fee.clone(),
         ColumnKind::Fee { code } => fees.by_code.get(code).cloned().unwrap_or_else(|| Decimal::from(0)),
+        ColumnKind::FeeAny { codes } => codes.iter().filter_map(|code| fees.by_code.get(*code)).cloned().sum(),
         ColumnKind::FeeRest => fees.rest.clone(),
         ColumnKind::Subtotal => settlement.subtotal.clone(),
         ColumnKind::VatAmount => settlement.vat_amount.clone(),
         ColumnKind::Total => settlement.total.clone(),
         ColumnKind::RowNumber
+        | ColumnKind::OrderCode
         | ColumnKind::RunOn
         | ColumnKind::PlateNumber
         | ColumnKind::VehicleType
@@ -924,4 +1126,50 @@ fn money_value_for_column(kind: ColumnKind, settlement: &TripSettlement, fees: &
         | ColumnKind::PickupAddress
         | ColumnKind::DeliveryAddress => Decimal::from(0),
     }
+}
+
+struct StatementRow<'a> {
+    settlement: &'a TripSettlement,
+    stt: usize,
+    delivery_address: Option<String>,
+    is_primary: bool,
+}
+
+fn build_statement_rows(settlements: &[TripSettlement]) -> Vec<StatementRow<'_>> {
+    let mut rows = Vec::new();
+    for (index, settlement) in settlements.iter().enumerate() {
+        let addresses = split_delivery_addresses(settlement.delivery_address.as_deref());
+        if addresses.len() <= 1 {
+            rows.push(StatementRow {
+                settlement,
+                stt: index + 1,
+                delivery_address: addresses
+                    .into_iter()
+                    .next()
+                    .or_else(|| settlement.delivery_address.clone()),
+                is_primary: true,
+            });
+            continue;
+        }
+
+        for (drop_index, address) in addresses.into_iter().enumerate() {
+            rows.push(StatementRow {
+                settlement,
+                stt: index + 1,
+                delivery_address: Some(address),
+                is_primary: drop_index == 0,
+            });
+        }
+    }
+    rows
+}
+
+fn split_delivery_addresses(address: Option<&str>) -> Vec<String> {
+    address
+        .unwrap_or("")
+        .split(';')
+        .map(str::trim)
+        .filter(|part| !part.is_empty())
+        .map(str::to_owned)
+        .collect()
 }

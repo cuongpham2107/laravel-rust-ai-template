@@ -64,6 +64,7 @@ interface TripBillingRow {
     voided_count: number;
     journey: string | null;
     cargo_name: string | null;
+    cargo_type: string | null;
     time_a: string | null;
     time_b: string | null;
     time_c: string | null;
@@ -134,6 +135,7 @@ interface ActiveFilters {
 
 interface BillingPermissions {
     can_edit: boolean;
+    can_edit_orders: boolean;
     can_settle: boolean;
     can_attach_invoice: boolean;
     can_void: boolean;
@@ -154,12 +156,41 @@ interface BillingUrls {
     edit_customer: string;
     edit_order: string;
     add_freight_rate: string;
+    route_rate_preview: string;
+    bulk_update_area: string;
+    bulk_update_customer: string;
     import_packages: string;
     preview_completed_trips: string;
     import_trips: string;
     export_statement: string;
     export_trips: string;
     import_completed_trips: string;
+}
+
+interface FreightRateTierPreview {
+    id: number;
+    vehicle_type: string | null;
+    tonnage: string | null;
+    from_ton: string | null;
+    to_ton: string | null;
+    price: string;
+    label: string | null;
+}
+
+interface RouteRatePreview {
+    found: boolean;
+    rate_id: number | null;
+    pricing_method: string | null;
+    notes: string | null;
+    tiers: FreightRateTierPreview[];
+}
+
+interface BulkUpdateResult {
+    updated: number;
+    unchanged: number;
+    skipped_settled?: number;
+    missing_price?: number;
+    message: string;
 }
 
 export interface TripStatisticsProps {
@@ -172,7 +203,9 @@ export interface TripStatisticsProps {
     checkpoint_times: TripCheckpointTimes[];
     options: {
         customers: CustomerOption[];
+        bulk_customers: CustomerOption[];
         areas: OptionItem[];
+        zones: OptionItem[];
         fee_types: OptionItem[];
         templates: TemplateOption[];
     };
@@ -408,6 +441,24 @@ async function postJson<T>(url: string, body: unknown): Promise<T> {
     return (await response.json()) as T;
 }
 
+async function getJson<T>(url: string, params: Record<string, string | number | undefined>): Promise<T> {
+    const search = new URLSearchParams();
+    Object.entries(params).forEach(([key, value]) => {
+        if (value !== undefined && value !== '') {
+            search.set(key, String(value));
+        }
+    });
+    const query = search.toString();
+    const response = await fetch(query ? `${url}?${query}` : url, {
+        credentials: 'same-origin',
+        headers: { Accept: 'application/json' },
+    });
+    if (!response.ok) {
+        throw new Error(await readErrorMessage(response, 'Không tải được bảng giá cước.'));
+    }
+    return (await response.json()) as T;
+}
+
 async function downloadXlsxFromPost(url: string, body: unknown, filename: string, fallback: string): Promise<void> {
     const token = getXsrfToken();
     const response = await fetch(url, {
@@ -565,6 +616,17 @@ export default function TripStatistics({ props }: CustomPageProps<TripStatistics
     const [addRateTripId, setAddRateTripId] = useState<number | null>(null);
     const [addRateContext, setAddRateContext] = useState<FreightContextDto | null>(null);
     const [addRateUnitPrice, setAddRateUnitPrice] = useState('');
+    const [addRateOriginZoneId, setAddRateOriginZoneId] = useState('');
+    const [addRateDestinationZoneId, setAddRateDestinationZoneId] = useState('');
+    const [addRateCargoType, setAddRateCargoType] = useState('GCR');
+    const [addRateRateType, setAddRateRateType] = useState('');
+    const [routeRatePreview, setRouteRatePreview] = useState<RouteRatePreview | null>(null);
+    const [routeRateLoading, setRouteRateLoading] = useState(false);
+
+    const [bulkAreaOpen, setBulkAreaOpen] = useState(false);
+    const [bulkAreaId, setBulkAreaId] = useState('');
+    const [bulkCustomerOpen, setBulkCustomerOpen] = useState(false);
+    const [bulkCustomerId, setBulkCustomerId] = useState('');
 
     const [timestampsOpen, setTimestampsOpen] = useState(false);
     const [timestampEdits, setTimestampEdits] = useState<
@@ -609,6 +671,49 @@ export default function TripStatistics({ props }: CustomPageProps<TripStatistics
         setSettlementStatus(props.filters.settlement_status);
         setSearch(props.filters.search);
     }, [props.filters]);
+
+    useEffect(() => {
+        if (!addRateOpen || !addRateContext) return;
+        const origin = addRateOriginZoneId ? Number(addRateOriginZoneId) : addRateContext.origin_zone_id;
+        const destination = addRateDestinationZoneId
+            ? Number(addRateDestinationZoneId)
+            : addRateContext.destination_zone_id;
+        if (!origin || !destination) {
+            setRouteRatePreview(null);
+            return;
+        }
+        let cancelled = false;
+        setRouteRateLoading(true);
+        void getJson<RouteRatePreview>(props.urls.route_rate_preview, {
+            customer_id: addRateContext.customer_id,
+            origin_zone_id: origin,
+            destination_zone_id: destination,
+            cargo_type: addRateCargoType,
+            rate_type: addRateRateType,
+            vehicle_type: addRateContext.vehicle_type,
+        })
+            .then((preview) => {
+                if (!cancelled) setRouteRatePreview(preview);
+            })
+            .catch(() => {
+                if (!cancelled) setRouteRatePreview(null);
+            })
+            .finally(() => {
+                if (!cancelled) setRouteRateLoading(false);
+            });
+
+        return () => {
+            cancelled = true;
+        };
+    }, [
+        addRateOpen,
+        addRateContext,
+        addRateOriginZoneId,
+        addRateDestinationZoneId,
+        addRateCargoType,
+        addRateRateType,
+        props.urls.route_rate_preview,
+    ]);
 
     function syncDetailForms(next: TripBillingDetail) {
         setDetail(next);
@@ -745,7 +850,16 @@ export default function TripStatistics({ props }: CustomPageProps<TripStatistics
             }
             setAddRateTripId(tripId);
             setAddRateContext(loaded.freight_context);
+            setAddRateOriginZoneId(
+                loaded.freight_context.origin_zone_id ? String(loaded.freight_context.origin_zone_id) : '',
+            );
+            setAddRateDestinationZoneId(
+                loaded.freight_context.destination_zone_id ? String(loaded.freight_context.destination_zone_id) : '',
+            );
+            setAddRateCargoType(loaded.freight_context.cargo_type === 'DGR' ? 'DGR' : 'GCR');
+            setAddRateRateType(loaded.freight_context.rate_type ?? '');
             setAddRateUnitPrice('');
+            setRouteRatePreview(null);
             setAddRateOpen(true);
         } catch (error) {
             const msg = error instanceof Error ? error.message : 'Không tải được thông tin bảng giá.';
@@ -759,7 +873,11 @@ export default function TripStatistics({ props }: CustomPageProps<TripStatistics
     async function handleAddRate(event: FormEvent) {
         event.preventDefault();
         if (!addRateTripId || !addRateContext) return;
-        if (!addRateContext.origin_zone_id || !addRateContext.destination_zone_id) {
+        const originZoneId = addRateOriginZoneId ? Number(addRateOriginZoneId) : addRateContext.origin_zone_id;
+        const destinationZoneId = addRateDestinationZoneId
+            ? Number(addRateDestinationZoneId)
+            : addRateContext.destination_zone_id;
+        if (!originZoneId || !destinationZoneId) {
             setBannerError('Chuyến chưa đủ vùng đi/vùng đến để thêm bảng giá.');
             return;
         }
@@ -769,9 +887,11 @@ export default function TripStatistics({ props }: CustomPageProps<TripStatistics
             const updated = await postJson<TripBillingDetail>(props.urls.add_freight_rate, {
                 trip_id: addRateTripId,
                 customer_id: addRateContext.customer_id,
-                origin_zone_id: addRateContext.origin_zone_id,
-                destination_zone_id: addRateContext.destination_zone_id,
+                origin_zone_id: originZoneId,
+                destination_zone_id: destinationZoneId,
                 vehicle_type: addRateContext.vehicle_type,
+                cargo_type: addRateCargoType,
+                rate_type: addRateRateType,
                 unit_price: addRateUnitPrice.trim(),
                 effective_from: addRateContext.effective_from ?? '',
             });
@@ -781,6 +901,55 @@ export default function TripStatistics({ props }: CustomPageProps<TripStatistics
             void toast({ title: 'Đã lưu bảng giá và tính lại cước.', status: 'success' });
         } catch (error) {
             const msg = error instanceof Error ? error.message : 'Không thể thêm bảng giá cước.';
+            setBannerError(msg);
+            void toast({ title: msg, status: 'danger' });
+        } finally {
+            setBusy(false);
+        }
+    }
+
+    async function handleBulkArea(event: FormEvent) {
+        event.preventDefault();
+        if (!bulkAreaId) return;
+        setBusy(true);
+        setBannerError(null);
+        try {
+            const result = await postJson<BulkUpdateResult>(props.urls.bulk_update_area, {
+                area_id: Number(bulkAreaId),
+                trip_ids: selectedTripIds,
+            });
+            setBulkAreaOpen(false);
+            setSelectedTripIds([]);
+            reloadTable();
+            void toast({ title: result.message, status: result.skipped_settled ? 'warning' : 'success' });
+        } catch (error) {
+            const msg = error instanceof Error ? error.message : 'Không thể đổi khu vực hàng loạt.';
+            setBannerError(msg);
+            void toast({ title: msg, status: 'danger' });
+        } finally {
+            setBusy(false);
+        }
+    }
+
+    async function handleBulkCustomer(event: FormEvent) {
+        event.preventDefault();
+        if (!bulkCustomerId) return;
+        setBusy(true);
+        setBannerError(null);
+        try {
+            const result = await postJson<BulkUpdateResult>(props.urls.bulk_update_customer, {
+                customer_id: Number(bulkCustomerId),
+                trip_ids: selectedTripIds,
+            });
+            setBulkCustomerOpen(false);
+            setSelectedTripIds([]);
+            reloadTable();
+            void toast({
+                title: result.message,
+                status: result.missing_price || result.skipped_settled ? 'warning' : 'success',
+            });
+        } catch (error) {
+            const msg = error instanceof Error ? error.message : 'Không thể đổi khách hàng hàng loạt.';
             setBannerError(msg);
             void toast({ title: msg, status: 'danger' });
         } finally {
@@ -1514,6 +1683,26 @@ export default function TripStatistics({ props }: CustomPageProps<TripStatistics
                                 Chốt cước đã chọn ({selectedTripIds.length})
                             </Button>
                         )}
+                        {props.permissions.can_edit_orders && (
+                            <>
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    disabled={busy || selectedTripIds.length === 0}
+                                    onClick={() => setBulkAreaOpen(true)}
+                                >
+                                    Đổi khu vực hàng loạt ({selectedTripIds.length})
+                                </Button>
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    disabled={busy || selectedTripIds.length === 0}
+                                    onClick={() => setBulkCustomerOpen(true)}
+                                >
+                                    Đổi khách hàng hàng loạt ({selectedTripIds.length})
+                                </Button>
+                            </>
+                        )}
 
                         <div className="w-56">
                             <Label htmlFor="export-customer">Khách hàng xuất bảng kê</Label>
@@ -1611,7 +1800,7 @@ export default function TripStatistics({ props }: CustomPageProps<TripStatistics
                         <table className="w-full min-w-[1400px] border-collapse text-xs">
                             <thead>
                                 <tr className="bg-slate-800 text-[10px] font-bold uppercase tracking-wide text-white">
-                                    <th colSpan={7} className="border-r border-white/20 px-2 py-1.5 text-center">
+                                    <th colSpan={8} className="border-r border-white/20 px-2 py-1.5 text-center">
                                         1. THÔNG TIN CHUYẾN &amp; HÀNH TRÌNH
                                     </th>
                                     <th colSpan={4} className="border-r border-white/20 px-2 py-1.5 text-center">
@@ -1622,21 +1811,26 @@ export default function TripStatistics({ props }: CustomPageProps<TripStatistics
                                     </th>
                                 </tr>
                                 <tr className="whitespace-nowrap border-b bg-muted/50 text-left text-[11px] font-semibold uppercase tracking-wide">
-                                    <th className="px-2 py-1.5">
-                                        <label className="inline-flex items-center gap-1.5">
+                                    <th
+                                        className="cursor-pointer select-none px-2 py-1.5"
+                                        onClick={() => toggleSelectAll(!allSelected)}
+                                    >
+                                        <span className="inline-flex items-center gap-1.5">
                                             <input
                                                 type="checkbox"
                                                 aria-label="Chọn tất cả chuyến"
                                                 checked={allSelected}
+                                                onClick={(e) => e.stopPropagation()}
                                                 onChange={(e) => toggleSelectAll(e.target.checked)}
                                             />
                                             <span>STT</span>
-                                        </label>
+                                        </span>
                                     </th>
                                     <th className="px-2 py-1.5">Mã đơn / Chuyến</th>
                                     <th className="px-2 py-1.5">BSX</th>
                                     <th className="px-2 py-1.5">Ngày</th>
                                     <th className="px-2 py-1.5">Hành trình</th>
+                                    <th className="px-2 py-1.5 text-center">Loại hàng</th>
                                     <th className="px-2 py-1.5 text-center">Khu vực</th>
                                     <th className="px-2 py-1.5">Khách hàng</th>
                                     <th className="px-2 py-1.5 text-center">TG đóng hàng (A)</th>
@@ -1657,25 +1851,31 @@ export default function TripStatistics({ props }: CustomPageProps<TripStatistics
                             <tbody>
                                 {props.rows.length === 0 ? (
                                     <tr>
-                                        <td colSpan={20} className="px-4 py-8 text-center text-muted-foreground">
+                                        <td colSpan={21} className="px-4 py-8 text-center text-muted-foreground">
                                             Không có chuyến nào khớp bộ lọc hiện tại.
                                         </td>
                                     </tr>
                                 ) : (
                                     props.rows.map((row, index) => (
                                         <tr key={row.trip_id} className="border-b hover:bg-muted/20">
-                                            <td className="px-2 py-1.5 whitespace-nowrap">
-                                                <div className="flex items-center gap-1.5">
+                                            <td
+                                                className="cursor-pointer select-none px-2 py-1.5 whitespace-nowrap"
+                                                onClick={() =>
+                                                    toggleRow(row.trip_id, !selectedTripIds.includes(row.trip_id))
+                                                }
+                                            >
+                                                <span className="flex items-center gap-1.5">
                                                     <input
                                                         type="checkbox"
                                                         aria-label={`Chọn chuyến ${row.order_code ?? row.trip_code}`}
                                                         checked={selectedTripIds.includes(row.trip_id)}
+                                                        onClick={(e) => e.stopPropagation()}
                                                         onChange={(e) => toggleRow(row.trip_id, e.target.checked)}
                                                     />
                                                     <span className="font-mono text-muted-foreground">
                                                         {props.pagination.from + index}
                                                     </span>
-                                                </div>
+                                                </span>
                                             </td>
                                             <td className="px-2 py-1.5 font-medium whitespace-nowrap">
                                                 <div>{row.order_code ?? row.trip_code}</div>
@@ -1691,6 +1891,15 @@ export default function TripStatistics({ props }: CustomPageProps<TripStatistics
                                             <td className="px-2 py-1.5 whitespace-nowrap">{row.run_date ?? '—'}</td>
                                             <td className="max-w-48 truncate px-2 py-1.5" title={row.journey ?? ''}>
                                                 {row.journey ?? '—'}
+                                            </td>
+                                            <td className="px-2 py-1.5 text-center">
+                                                {row.cargo_type === 'DGR' ? (
+                                                    <StatusBadge color="danger">DGR</StatusBadge>
+                                                ) : row.cargo_type === 'GCR' ? (
+                                                    <StatusBadge color="success">GCR</StatusBadge>
+                                                ) : (
+                                                    '—'
+                                                )}
                                             </td>
                                             <td className="px-2 py-1.5 text-center">
                                                 {row.area_name ? (
@@ -2449,13 +2658,91 @@ export default function TripStatistics({ props }: CustomPageProps<TripStatistics
                             <div className="grid gap-1 rounded-md border bg-muted/30 p-3 text-sm">
                                 <div>Khách hàng #{addRateContext.customer_id}</div>
                                 <div>
-                                    Tuyến: vùng {addRateContext.origin_zone_id ?? '—'} → vùng{' '}
-                                    {addRateContext.destination_zone_id ?? '—'}
-                                </div>
-                                <div>
                                     Loại xe: {addRateContext.vehicle_type} • Tải trọng: {addRateContext.tonnage ?? '—'}{' '}
-                                    tấn • Loại hàng: {addRateContext.cargo_type}
+                                    tấn
                                 </div>
+                            </div>
+                        )}
+                        <div className="grid gap-3 sm:grid-cols-2">
+                            <div>
+                                <Label htmlFor="add-rate-origin">Vùng đi</Label>
+                                <select
+                                    id="add-rate-origin"
+                                    className={SELECT_CLASS}
+                                    value={addRateOriginZoneId}
+                                    onChange={(e) => setAddRateOriginZoneId(e.target.value)}
+                                >
+                                    <option value="">Chọn vùng đi</option>
+                                    {props.options.zones.map((zone) => (
+                                        <option key={zone.id} value={String(zone.id)}>
+                                            {zone.name}
+                                        </option>
+                                    ))}
+                                </select>
+                            </div>
+                            <div>
+                                <Label htmlFor="add-rate-destination">Vùng đến</Label>
+                                <select
+                                    id="add-rate-destination"
+                                    className={SELECT_CLASS}
+                                    value={addRateDestinationZoneId}
+                                    onChange={(e) => setAddRateDestinationZoneId(e.target.value)}
+                                >
+                                    <option value="">Chọn vùng đến</option>
+                                    {props.options.zones.map((zone) => (
+                                        <option key={zone.id} value={String(zone.id)}>
+                                            {zone.name}
+                                        </option>
+                                    ))}
+                                </select>
+                            </div>
+                            <div>
+                                <Label htmlFor="add-rate-cargo-type">Loại hàng</Label>
+                                <select
+                                    id="add-rate-cargo-type"
+                                    className={SELECT_CLASS}
+                                    value={addRateCargoType}
+                                    onChange={(e) => setAddRateCargoType(e.target.value)}
+                                >
+                                    <option value="GCR">GCR (Hàng thường)</option>
+                                    <option value="DGR">DGR (Hàng nguy hiểm)</option>
+                                </select>
+                            </div>
+                            <div>
+                                <Label htmlFor="add-rate-rate-type">Loại hình tính cước</Label>
+                                <Input
+                                    id="add-rate-rate-type"
+                                    placeholder="Chuẩn"
+                                    value={addRateRateType}
+                                    onChange={(e) => setAddRateRateType(e.target.value)}
+                                />
+                            </div>
+                        </div>
+                        {routeRateLoading && (
+                            <div className="text-xs text-muted-foreground">Đang tải bậc giá hiện có...</div>
+                        )}
+                        {!routeRateLoading && routeRatePreview?.found && (
+                            <div className="rounded-md border bg-muted/30 p-3 text-sm">
+                                <div className="font-medium">Bậc giá hiện có của tuyến</div>
+                                <ul className="mt-1 space-y-1 text-xs">
+                                    {routeRatePreview.tiers.map((tier) => (
+                                        <li key={tier.id}>
+                                            {tier.vehicle_type ?? 'Mọi loại xe'} •{' '}
+                                            {tier.tonnage
+                                                ? `${tier.tonnage} tấn`
+                                                : `${tier.from_ton ?? '0'}–${tier.to_ton ?? '…'} tấn`}{' '}
+                                            : {formatVnd(tier.price)}
+                                        </li>
+                                    ))}
+                                </ul>
+                                {routeRatePreview.notes && (
+                                    <div className="mt-1 text-xs text-muted-foreground">{routeRatePreview.notes}</div>
+                                )}
+                            </div>
+                        )}
+                        {!routeRateLoading && routeRatePreview && !routeRatePreview.found && (
+                            <div className="text-xs text-muted-foreground">
+                                Chưa có bảng giá hiện có cho tuyến, loại hàng và loại hình này.
                             </div>
                         )}
                         <div>
@@ -2475,6 +2762,83 @@ export default function TripStatistics({ props }: CustomPageProps<TripStatistics
                             </Button>
                             <Button type="submit" disabled={busy || !addRateUnitPrice.trim()}>
                                 Lưu đơn giá
+                            </Button>
+                        </DialogFooter>
+                    </form>
+                </DialogContent>
+            </Dialog>
+
+            <Dialog open={bulkAreaOpen} onOpenChange={setBulkAreaOpen}>
+                <DialogContent>
+                    <DialogHeader>
+                        <DialogTitle>Đổi khu vực hàng loạt</DialogTitle>
+                        <DialogDescription>
+                            Đổi khu vực cho {selectedTripIds.length} chuyến đang chọn; chuyến đã chốt được giữ nguyên.
+                        </DialogDescription>
+                    </DialogHeader>
+                    <form onSubmit={handleBulkArea} className="space-y-3">
+                        <div>
+                            <Label htmlFor="bulk-area-id">Khu vực mới</Label>
+                            <select
+                                id="bulk-area-id"
+                                className={SELECT_CLASS}
+                                required
+                                value={bulkAreaId}
+                                onChange={(e) => setBulkAreaId(e.target.value)}
+                            >
+                                <option value="">Chọn khu vực</option>
+                                {props.options.areas.map((area) => (
+                                    <option key={area.id} value={String(area.id)}>
+                                        {area.code} - {area.name}
+                                    </option>
+                                ))}
+                            </select>
+                        </div>
+                        <DialogFooter>
+                            <Button type="button" variant="outline" onClick={() => setBulkAreaOpen(false)}>
+                                Hủy
+                            </Button>
+                            <Button type="submit" disabled={busy || !bulkAreaId || selectedTripIds.length === 0}>
+                                Lưu khu vực
+                            </Button>
+                        </DialogFooter>
+                    </form>
+                </DialogContent>
+            </Dialog>
+
+            <Dialog open={bulkCustomerOpen} onOpenChange={setBulkCustomerOpen}>
+                <DialogContent>
+                    <DialogHeader>
+                        <DialogTitle>Đổi khách hàng hàng loạt</DialogTitle>
+                        <DialogDescription>
+                            Đổi khách hàng cho {selectedTripIds.length} chuyến đang chọn; đơn hàng ngoài được tính lại
+                            cước theo khách mới, chuyến đã chốt được giữ nguyên.
+                        </DialogDescription>
+                    </DialogHeader>
+                    <form onSubmit={handleBulkCustomer} className="space-y-3">
+                        <div>
+                            <Label htmlFor="bulk-customer-id">Khách hàng mới</Label>
+                            <select
+                                id="bulk-customer-id"
+                                className={SELECT_CLASS}
+                                required
+                                value={bulkCustomerId}
+                                onChange={(e) => setBulkCustomerId(e.target.value)}
+                            >
+                                <option value="">Chọn khách hàng</option>
+                                {props.options.bulk_customers.map((customer) => (
+                                    <option key={customer.id} value={String(customer.id)}>
+                                        {customer.code} - {customer.name}
+                                    </option>
+                                ))}
+                            </select>
+                        </div>
+                        <DialogFooter>
+                            <Button type="button" variant="outline" onClick={() => setBulkCustomerOpen(false)}>
+                                Hủy
+                            </Button>
+                            <Button type="submit" disabled={busy || !bulkCustomerId || selectedTripIds.length === 0}>
+                                Lưu khách hàng
                             </Button>
                         </DialogFooter>
                     </form>
