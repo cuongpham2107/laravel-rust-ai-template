@@ -41,11 +41,13 @@ async fn vehicle_map(vehicle: &Vehicle) -> laravel::Result<PublicTripMap> {
         current_position: None,
         is_gps_stale: false,
         stops: Vec::new(),
+        timeline: Vec::new(),
     })
 }
 
 pub async fn show_trip(trip: Trip) -> laravel::Result<Page> {
     let map = build_trip_map(trip.id).await?;
+    let timeline = map.timeline.clone();
     let poll_url = sign_tracking_url(
         &format!("/theo-doi/{}/vi-tri", trip.id),
         laravel::now().plus(24.hours()),
@@ -55,6 +57,7 @@ pub async fn show_trip(trip: Trip) -> laravel::Result<Page> {
         "Public/TripTracking",
         props! {
             map => map,
+            timeline => timeline,
             pollUrl => poll_url,
         },
     ))

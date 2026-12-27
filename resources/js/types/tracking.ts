@@ -17,6 +17,44 @@ export interface PublicMapStop {
     lng?: number | null;
 }
 
+export interface PublicTimelineStep {
+    key: string;
+    label: string;
+    state: string;
+    location?: string | null;
+    address?: string | null;
+    occurred_at?: string | null;
+    occurred_at_display?: string | null;
+    detail?: string | null;
+    waiting_started_at?: string | null;
+    waiting_label?: string | null;
+    duration_minutes?: number | null;
+    duration_text?: string | null;
+    duration_label?: string | null;
+}
+
+export interface PublicActiveWait {
+    label: string;
+    location: string;
+    location_name?: string;
+    started_at: string;
+    started_at_display?: string;
+    elapsed_seconds: number;
+    minutes?: number;
+    duration_text?: string;
+}
+
+export interface PublicOrderTimeline {
+    order_id: number;
+    order_code: string;
+    planned_loading_at?: string | null;
+    planned_loading_display?: string | null;
+    stage_label: string;
+    stage_tone: string;
+    active_wait?: PublicActiveWait | null;
+    steps: PublicTimelineStep[];
+}
+
 export interface PublicTripMap {
     trip_id: number;
     trip_code: string;
@@ -26,6 +64,7 @@ export interface PublicTripMap {
     current_position?: PublicGpsPoint | null;
     is_gps_stale: boolean;
     stops: PublicMapStop[];
+    timeline: PublicOrderTimeline[];
 }
 
 export interface PublicVehicleCard {
