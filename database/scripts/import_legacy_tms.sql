@@ -151,8 +151,8 @@ SELECT
     bz.name,
     bz.notes,
     true,
-    bz.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh',
-    bz.updated_at AT TIME ZONE 'Asia/Ho_Chi_Minh'
+    COALESCE(bz.created_at, bz.updated_at, now()) AT TIME ZONE 'Asia/Ho_Chi_Minh',
+    COALESCE(bz.updated_at, bz.created_at, now()) AT TIME ZONE 'Asia/Ho_Chi_Minh'
 FROM legacy.billing_zones bz
 ORDER BY bz.id;
 

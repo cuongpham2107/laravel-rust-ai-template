@@ -154,112 +154,15 @@ table > thead th:first-child {
     color: #ffffff;
 }
 
-/* Modal form rộng, thoáng cho form nhiều cột và bảng Repeater. */
-@layer components {
-    [data-slot='dialog-content']:has([data-halogen-form]) {
-        max-width: min(64rem, calc(100vw - 2rem)) !important;
-    }
-}
-
-/* Trường nhập sắc nét, viền rõ và vòng focus xanh thương hiệu. */
-[data-slot='input'],
-[data-slot='textarea'],
-[data-slot='select-trigger'],
-[data-slot='combobox-chips'],
-[data-slot='password-input'],
-[data-slot='input-group'] {
-    border: 1px solid var(--input);
-    border-radius: 0.5rem;
-    background-color: var(--card);
-    transition:
-        border-color 0.15s ease,
-        box-shadow 0.15s ease;
-}
-
-[data-slot='input']:focus-visible,
-[data-slot='textarea']:focus-visible,
-[data-slot='select-trigger']:focus-visible,
-[data-slot='combobox-chips']:focus-within,
-[data-slot='password-input']:focus-within,
-[data-slot='input-group']:focus-within {
-    border-color: #008fd5;
-    outline: none;
-    box-shadow: 0 0 0 3px rgba(0, 143, 213, 0.16);
-}
-
-.dark [data-slot='input']:focus-visible,
-.dark [data-slot='textarea']:focus-visible,
-.dark [data-slot='select-trigger']:focus-visible,
-.dark [data-slot='combobox-chips']:focus-within,
-.dark [data-slot='password-input']:focus-within,
-.dark [data-slot='input-group']:focus-within {
-    border-color: #38bdf8;
-    box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.22);
-}
-
-/* Nhãn trường rõ và đậm hơn trong form. */
-[data-halogen-form] [data-slot='field-label'],
-[data-halogen-form] [data-slot='label'],
-[data-halogen-field] [data-slot='field-label'],
-[data-halogen-field] [data-slot='label'] {
-    color: var(--foreground);
-    font-weight: 600;
-}
-
-/* Tab active dạng pill xanh nổi bật. */
-[data-slot='tabs-list'] {
-    gap: 0.25rem;
-    height: auto;
-    min-height: 2.25rem;
-    padding: 0.25rem;
-    border-radius: 0.65rem;
-    background-color: var(--muted);
-}
-
-[data-slot='tabs-tab'] {
-    height: 2rem;
-    margin-bottom: 0;
-    padding-inline: 0.875rem;
-    border: none;
-    border-radius: 0.5rem;
-    color: var(--muted-foreground);
-    font-weight: 600;
-}
-
-[data-slot='tabs-tab'][data-selected] {
-    border-color: transparent;
-    background-color: #008fd5;
-    color: #ffffff;
-    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.18);
-}
-
-[data-slot='tabs-tab'][data-selected]:hover {
-    color: #ffffff;
-}
-
-/* Thẻ section gọn gàng, viền mảnh và bóng nhẹ. */
-[data-halogen-form] [data-halogen-card] {
-    border: 1px solid var(--border);
-    border-radius: 0.75rem;
-    background-color: var(--card);
-    box-shadow:
-        0 1px 2px rgba(15, 23, 42, 0.04),
-        0 8px 24px -18px rgba(15, 23, 42, 0.18);
-}
-
-.dark [data-halogen-form] [data-halogen-card] {
-    box-shadow:
-        0 1px 2px rgba(0, 0, 0, 0.35),
-        0 10px 28px -18px rgba(0, 0, 0, 0.55);
-}
-
 /* Modal form rộng thoáng, nổi khối trên desktop */
+[data-slot='dialog-content']:has([data-halogen-form]),
 [data-slot='dialog-content']:has([data-slot='field']),
 [data-halogen-modal]:has([data-slot='field']) {
     box-shadow: 0 24px 64px -20px rgba(15, 23, 42, 0.35);
 }
 
 @media (min-width: 640px) {
+    [data-slot='dialog-content']:has([data-halogen-form]),
     [data-slot='dialog-content']:has([data-slot='field']),
     [data-halogen-modal]:has([data-slot='field']) {
         width: calc(100vw - 3rem);
@@ -267,17 +170,33 @@ table > thead th:first-child {
         padding: 1.25rem 1.5rem;
         border-radius: 1rem;
     }
+
+    /* Các modal tùy biến (TripStatistics / DispatchBoard) có lớp max-w-* không bị sm:max-w-lg mặc định bóp hẹp */
+    [data-slot='dialog-content'].max-w-2xl {
+        max-width: min(42rem, calc(100vw - 2rem)) !important;
+    }
+    [data-slot='dialog-content'].max-w-3xl {
+        max-width: min(48rem, calc(100vw - 2rem)) !important;
+    }
+    [data-slot='dialog-content'].max-w-4xl {
+        max-width: min(56rem, calc(100vw - 2rem)) !important;
+    }
+    [data-slot='dialog-content'].max-w-5xl {
+        max-width: min(64rem, calc(100vw - 2rem)) !important;
+    }
 }
 
 /* Section card trong form: viền mảnh, bóng nhẹ, tiêu đề rõ */
-[data-halogen-section] [data-slot='card'] {
+[data-halogen-section] [data-slot='card'],
+[data-halogen-form] [data-halogen-card] {
     background-color: var(--card);
     border: 1px solid #dbe3ee;
     border-radius: 0.75rem;
     box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
 }
 
-.dark [data-halogen-section] [data-slot='card'] {
+.dark [data-halogen-section] [data-slot='card'],
+.dark [data-halogen-form] [data-halogen-card] {
     border-color: var(--border);
     box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
 }
@@ -298,6 +217,10 @@ table > thead th:first-child {
 }
 
 /* Nhãn trường đậm, dễ đọc */
+[data-halogen-form] [data-slot='field-label'],
+[data-halogen-form] [data-slot='label'],
+[data-halogen-field] [data-slot='field-label'],
+[data-halogen-field] [data-slot='label'],
 [data-halogen-modal] [data-slot='field-label'],
 [data-halogen-modal] [data-slot='label'],
 [data-slot='field'] > [data-slot='field-label'] {
@@ -307,13 +230,13 @@ table > thead th:first-child {
     line-height: 1.3;
 }
 
-/* Input / select / textarea viền sắc nét, focus ring xanh #008fd5 */
-[data-slot='input'],
+/* Chỉ định dạng viền ngoài của từng control slot — KHÔNG áp border lên input bên trong combobox/input-group để tránh viền đôi. */
+[data-slot='input']:not([data-slot='input-group-control']):not([data-slot='combobox-input']),
 [data-slot='textarea'],
 [data-slot='select-trigger'],
-[data-halogen-modal] input:not([type='checkbox']):not([type='radio']),
-[data-halogen-modal] select,
-[data-halogen-modal] textarea {
+[data-slot='combobox-chips'],
+[data-slot='password-input'],
+[data-slot='input-group'] {
     background-color: var(--card);
     border: 1px solid #cbd5e1;
     border-radius: 0.5rem;
@@ -324,44 +247,58 @@ table > thead th:first-child {
         background-color 0.15s ease;
 }
 
-.dark [data-slot='input'],
+.dark [data-slot='input']:not([data-slot='input-group-control']):not([data-slot='combobox-input']),
 .dark [data-slot='textarea'],
 .dark [data-slot='select-trigger'],
-.dark [data-halogen-modal] input:not([type='checkbox']):not([type='radio']),
-.dark [data-halogen-modal] select,
-.dark [data-halogen-modal] textarea {
+.dark [data-slot='combobox-chips'],
+.dark [data-slot='password-input'],
+.dark [data-slot='input-group'] {
     background-color: #0f172a;
     border-color: #334155;
     box-shadow: none;
 }
 
-[data-slot='input']:hover,
+/* Đảm bảo input lõi bên trong combobox / input-group luôn trong suốt không tạo viền kép */
+[data-slot='input-group'] input,
+[data-slot='combobox-chips'] input,
+[data-slot='combobox-input'] {
+    border: none !important;
+    box-shadow: none !important;
+    background: transparent !important;
+}
+
+[data-slot='input']:not([data-slot='input-group-control']):not([data-slot='combobox-input']):hover,
 [data-slot='textarea']:hover,
 [data-slot='select-trigger']:hover,
-[data-halogen-modal] input:not([type='checkbox']):not([type='radio']):hover,
-[data-halogen-modal] select:hover,
-[data-halogen-modal] textarea:hover {
+[data-slot='combobox-chips']:hover,
+[data-slot='input-group']:hover {
     border-color: #94a3b8;
 }
 
-[data-slot='input']:focus-visible,
+[data-slot='input']:not([data-slot='input-group-control']):not([data-slot='combobox-input']):focus-visible,
 [data-slot='textarea']:focus-visible,
 [data-slot='select-trigger']:focus-visible,
-[data-halogen-modal] input:not([type='checkbox']):not([type='radio']):focus,
-[data-halogen-modal] select:focus,
-[data-halogen-modal] textarea:focus {
-    background-color: var(--card);
+[data-slot='combobox-chips']:focus-within,
+[data-slot='password-input']:focus-within,
+[data-slot='input-group']:focus-within {
     border-color: #008fd5;
     outline: none;
     box-shadow: 0 0 0 3px rgba(0, 143, 213, 0.2);
 }
 
+.dark [data-slot='input']:not([data-slot='input-group-control']):not([data-slot='combobox-input']):focus-visible,
+.dark [data-slot='textarea']:focus-visible,
+.dark [data-slot='select-trigger']:focus-visible,
+.dark [data-slot='combobox-chips']:focus-within,
+.dark [data-slot='password-input']:focus-within,
+.dark [data-slot='input-group']:focus-within {
+    border-color: #38bdf8;
+    box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.22);
+}
+
 [data-slot='input'][aria-invalid='true'],
 [data-slot='textarea'][aria-invalid='true'],
-[data-slot='select-trigger'][aria-invalid='true'],
-[data-halogen-modal] input[aria-invalid='true'],
-[data-halogen-modal] select[aria-invalid='true'],
-[data-halogen-modal] textarea[aria-invalid='true'] {
+[data-slot='select-trigger'][aria-invalid='true'] {
     border-color: #dc2626;
     box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.15);
 }
