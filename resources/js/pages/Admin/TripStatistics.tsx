@@ -1618,7 +1618,7 @@ export default function TripStatistics({ props }: CustomPageProps<TripStatistics
                                 <option value="">Tất cả khách hàng</option>
                                 {props.options.customers.map((c) => (
                                     <option key={c.id} value={String(c.id)}>
-                                        {c.code} - {c.name}
+                                        {c.code?.trim() || c.name}
                                     </option>
                                 ))}
                             </select>
@@ -1715,7 +1715,7 @@ export default function TripStatistics({ props }: CustomPageProps<TripStatistics
                                 <option value="">Chọn khách hàng</option>
                                 {props.options.customers.map((c) => (
                                     <option key={c.id} value={String(c.id)}>
-                                        {c.code} - {c.name}
+                                        {c.code?.trim() || c.name}
                                     </option>
                                 ))}
                             </select>
@@ -1912,7 +1912,7 @@ export default function TripStatistics({ props }: CustomPageProps<TripStatistics
                                                 className="max-w-36 truncate px-2 py-1.5 font-medium"
                                                 title={row.customer_name}
                                             >
-                                                {row.customer_name || '—'}
+                                                {row.customer_code || row.customer_name || '—'}
                                             </td>
                                             <td
                                                 className="px-2 py-1.5 text-center font-mono text-[11px] whitespace-nowrap"
@@ -2104,8 +2104,8 @@ export default function TripStatistics({ props }: CustomPageProps<TripStatistics
                                     {settlementStatusBadge(detail.row.settlement_status)}
                                 </DialogTitle>
                                 <DialogDescription>
-                                    {detail.row.customer_name} • Biển số {detail.row.plate_number ?? '-'} • Tổng:{' '}
-                                    {formatVnd(detail.row.total)}
+                                    {detail.row.customer_code || detail.row.customer_name} • Biển số{' '}
+                                    {detail.row.plate_number ?? '-'} • Tổng: {formatVnd(detail.row.total)}
                                 </DialogDescription>
                             </DialogHeader>
 
@@ -2828,7 +2828,7 @@ export default function TripStatistics({ props }: CustomPageProps<TripStatistics
                                 <option value="">Chọn khách hàng</option>
                                 {props.options.bulk_customers.map((customer) => (
                                     <option key={customer.id} value={String(customer.id)}>
-                                        {customer.code} - {customer.name}
+                                        {customer.code?.trim() || customer.name}
                                     </option>
                                 ))}
                             </select>

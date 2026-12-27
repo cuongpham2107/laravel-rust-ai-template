@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::actions::pricing_admin::{self, SaveRouteTravelTime};
 use crate::admin::{AdminNavGroup, db_errors};
-use crate::models::{Location, RouteTravelTime, RouteTravelTimePolicy, User};
+use crate::models::{RouteTravelTime, RouteTravelTimePolicy, User};
 
 #[derive(Action)]
 pub struct ImportRouteTravelTimesAction;
@@ -73,29 +73,29 @@ impl halogen::ResourceHooks for RouteTravelTimeResource {
     }
 
     fn record_title(route_time: &RouteTravelTime) -> String {
-        let from = route_time
-            .from_location
-            .try_loaded()
-            .map_or_else(|| format!("#{}", route_time.from_location_id), |item| item.name.clone());
-        let to = route_time
-            .to_location
-            .try_loaded()
-            .map_or_else(|| format!("#{}", route_time.to_location_id), |item| item.name.clone());
+        let from = route_time.from_location.try_loaded().map_or_else(
+            || format!("#{}", route_time.from_location_id),
+            super::helpers::location_code_label,
+        );
+        let to = route_time.to_location.try_loaded().map_or_else(
+            || format!("#{}", route_time.to_location_id),
+            super::helpers::location_code_label,
+        );
         format!("{from} → {to}")
     }
 
     fn form(form: Form<RouteTravelTime>) -> Form<RouteTravelTime> {
         form.components((Section::new("Thông tin thời gian di chuyển").columns(2).schema((
-            Select::relationship(RouteTravelTime::from_location_id, Location::name)
+            Select::new(RouteTravelTime::from_location_id)
                 .label("Điểm đi")
                 .required()
-                .searchable()
-                .preload(),
-            Select::relationship(RouteTravelTime::to_location_id, Location::name)
+                .search_results_with(super::helpers::search_locations)
+                .option_label_with(super::helpers::label_location),
+            Select::new(RouteTravelTime::to_location_id)
                 .label("Điểm đến")
                 .required()
-                .searchable()
-                .preload(),
+                .search_results_with(super::helpers::search_locations)
+                .option_label_with(super::helpers::label_location),
             TextInput::new(RouteTravelTime::standard_minutes)
                 .label("Thời gian định mức (phút)")
                 .numeric()
@@ -115,14 +115,14 @@ impl halogen::ResourceHooks for RouteTravelTimeResource {
                     route_time
                         .from_location
                         .try_loaded()
-                        .map_or_else(String::new, |item| item.name.clone())
+                        .map_or_else(String::new, super::helpers::location_code_label)
                 })
                 .label("Điểm đi"),
                 TextColumn::computed("to_location_display", |route_time: &RouteTravelTime| {
                     route_time
                         .to_location
                         .try_loaded()
-                        .map_or_else(String::new, |item| item.name.clone())
+                        .map_or_else(String::new, super::helpers::location_code_label)
                 })
                 .label("Điểm đến"),
                 TextColumn::new(RouteTravelTime::standard_minutes)

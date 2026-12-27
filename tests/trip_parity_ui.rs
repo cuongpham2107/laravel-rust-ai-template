@@ -1504,8 +1504,8 @@ async fn trip_table_shows_operational_columns_and_hides_realtime_gps_when_comple
         .expect("running trip row");
     assert_eq!(running_row["vehicle_plate"].as_str(), Some("29H-30015"));
     assert_eq!(running_row["status"].as_str(), Some("Đã bắt đầu"));
-    assert_eq!(running_row["departure"].as_str(), Some("NCTS - Kho NCTS"));
-    assert_eq!(running_row["destination"].as_str(), Some("KHA - Kho A"));
+    assert_eq!(running_row["departure"].as_str(), Some("NCTS"));
+    assert_eq!(running_row["destination"].as_str(), Some("KHA"));
     assert_eq!(running_row["order_code"].as_str(), Some(order_a.order_code.as_str()));
     assert_eq!(running_row["driver_name"].as_str(), Some("Nguyễn Mạnh Linh"));
     assert_eq!(running_row["driver_swap"].as_str(), Some("Có"));

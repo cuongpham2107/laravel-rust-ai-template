@@ -1213,7 +1213,8 @@ async fn build_props(_user: &User, query: DispatchBoardQuery) -> Result<Dispatch
                 is_completed: row_trip_status == Some(TripStatus::Completed),
                 pickup_name,
                 delivery_name,
-                customer_name: display_order.map(|order| order.customer.name.clone()),
+                customer_name: display_order
+                    .map(|order| crate::admin::resources::helpers::customer_code_label(&order.customer)),
                 order_type: display_order.map(|order| order_type_key(order.order_type).to_owned()),
                 order_type_label: display_order.map(|order| order_type_label(order.order_type).to_owned()),
             };
@@ -1245,6 +1246,9 @@ async fn build_props(_user: &User, query: DispatchBoardQuery) -> Result<Dispatch
                         row.trip_code.clone().unwrap_or_default(),
                         row.order_code.clone().unwrap_or_default(),
                         row.customer_name.clone().unwrap_or_default(),
+                        display_order
+                            .map(|order| order.customer.name.clone())
+                            .unwrap_or_default(),
                         row.pickup_name.clone().unwrap_or_default(),
                         row.delivery_name.clone().unwrap_or_default(),
                         row.station_label.clone().unwrap_or_default(),
@@ -1418,6 +1422,7 @@ async fn build_props(_user: &User, query: DispatchBoardQuery) -> Result<Dispatch
         .collect();
     let customers = crate::models::Customer::query()
         .filter(crate::models::Customer::deleted_at.is_null())
+        .order_by(crate::models::Customer::code.asc())
         .order_by(crate::models::Customer::name.asc())
         .get()
         .await?
@@ -1451,6 +1456,7 @@ async fn build_props(_user: &User, query: DispatchBoardQuery) -> Result<Dispatch
         })
         .collect();
     let location_options = Location::query()
+        .order_by(Location::code.asc())
         .order_by(Location::name.asc())
         .get()
         .await?
@@ -1591,13 +1597,7 @@ async fn build_props(_user: &User, query: DispatchBoardQuery) -> Result<Dispatch
 fn stop_place_name(stop: &RouteStop, locations: &HashMap<u64, Location>) -> Option<String> {
     stop.location_id
         .and_then(|location_id| locations.get(&location_id))
-        .map(|location| {
-            location
-                .code
-                .clone()
-                .filter(|code| !code.trim().is_empty())
-                .unwrap_or_else(|| location.name.clone())
-        })
+        .map(crate::admin::resources::helpers::location_code_label)
         .or_else(|| {
             stop.address
                 .clone()
@@ -1704,7 +1704,7 @@ fn build_order_row(
         let location = stop.location_id.and_then(|id| locations.get(&id));
         let summary = StopSummary {
             location_id: stop.location_id,
-            location_name: location.map(|location| location.name.clone()),
+            location_name: location.map(crate::admin::resources::helpers::location_code_label),
             address: stop
                 .address
                 .clone()
@@ -1727,7 +1727,7 @@ fn build_order_row(
         area_id: order.area_id,
         area_name: Some(order.area.name.clone()),
         customer_id: order.customer_id,
-        customer_name: Some(order.customer.name.clone()),
+        customer_name: Some(crate::admin::resources::helpers::customer_code_label(&order.customer)),
         cargo_name: order.cargo_name.clone(),
         cargo_type: match order.cargo_type {
             CargoType::Gcr => "GCR".to_owned(),
@@ -1929,7 +1929,7 @@ fn plan_row_from_order(
         area_id: Some(order.area_id),
         area_name: areas_by_id.get(&order.area_id).map(|area| area.name.clone()),
         customer_id: Some(order.customer_id),
-        customer_name: Some(order.customer.name.clone()),
+        customer_name: Some(crate::admin::resources::helpers::customer_code_label(&order.customer)),
         cargo_name: order.cargo_name.clone(),
         cargo_type: Some(match order.cargo_type {
             CargoType::Gcr => "GCR".to_owned(),
@@ -3240,7 +3240,8 @@ async fn build_vehicle_trip_payload(vehicle_id: u64) -> Result<VehicleTripModalP
                     driver_name,
                     order_id: trip.order_id,
                     order_code: order.map(|order| order.order_code.clone()),
-                    customer_name: order.map(|order| order.customer.name.clone()),
+                    customer_name: order
+                        .map(|order| crate::admin::resources::helpers::customer_code_label(&order.customer)),
                     planned_at: trip.planned_at,
                     started_at: trip.started_at,
                     delivered_at: trip.delivered_at,
@@ -3353,7 +3354,7 @@ async fn build_timeline_payload(trip_id: u64) -> Result<TripTimelinePayload> {
                     .map(|stop| {
                         stop.location
                             .as_ref()
-                            .map(|location| location.name.clone())
+                            .map(crate::admin::resources::helpers::location_code_label)
                             .or_else(|| stop.address.clone())
                             .unwrap_or_else(|| format!("Điểm #{}", stop.id))
                     });

@@ -2079,6 +2079,7 @@ async fn build_page_props(user: &User, query: TripStatisticsQuery) -> laravel::R
 
     let customers = Customer::query()
         .filter(Customer::is_not_deleted())
+        .order_by(Customer::code.asc())
         .order_by(Customer::name.asc())
         .get()
         .await?;
@@ -3190,13 +3191,7 @@ fn resolve_pagination(
 fn stop_place_label(stop: &RouteStop, locations: &HashMap<u64, Location>) -> Option<String> {
     stop.location_id
         .and_then(|location_id| locations.get(&location_id))
-        .map(|location| {
-            location
-                .code
-                .clone()
-                .filter(|code| !code.trim().is_empty())
-                .unwrap_or_else(|| location.name.clone())
-        })
+        .map(crate::admin::resources::helpers::location_code_label)
         .or_else(|| {
             stop.address
                 .clone()
@@ -3294,9 +3289,9 @@ fn format_stop_label(stop: &RouteStop, locations: &HashMap<u64, Location>) -> St
     let place = stop
         .location_id
         .and_then(|id| locations.get(&id))
-        .map(|loc| loc.name.as_str())
-        .or(stop.address.as_deref())
-        .unwrap_or("Chưa rõ điểm");
+        .map(crate::admin::resources::helpers::location_code_label)
+        .or_else(|| stop.address.clone())
+        .unwrap_or_else(|| "Chưa rõ điểm".to_owned());
 
     format!("{kind} #{}: {place}", stop.sequence)
 }

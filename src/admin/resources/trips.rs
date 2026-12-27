@@ -381,7 +381,7 @@ fn trip_order_text(trip: &Trip) -> String {
     format!(
         "{} - {} - {} - {} kiện - {}",
         order.order_code,
-        order.customer.name,
+        super::helpers::customer_code_label(&order.customer),
         order.status().label_vi(),
         order
             .total_packages
@@ -630,10 +630,7 @@ fn route_stop_label(stop: &RouteStop) -> String {
         .location
         .try_loaded()
         .and_then(Option::as_ref)
-        .map(|location| match location.code.as_deref() {
-            Some(code) if !code.is_empty() => format!("{code} - {}", location.name),
-            _ => location.name.clone(),
-        })
+        .map(location_label)
         .or_else(|| stop.address.clone())
         .unwrap_or_else(|| format!("Điểm #{}", stop.id));
     format!("{place} (#{})", stop.id)
@@ -729,7 +726,7 @@ fn checkpoint_repeater<M: 'static>(
             TableColumn::new("Điểm"),
         ])
         .schema(|item: Form<TripCheckpointRowInput>| {
-            item.columns(7).components((
+            item.columns(6).components((
                 Select::new(TripCheckpointRowInput::CHECKPOINT_TYPE)
                     .label("Loại")
                     .options(checkpoint_type_options())
@@ -1844,6 +1841,8 @@ async fn sync_trip_checkpoints(trip_id: u64, rows: Vec<TripCheckpointRowInput>) 
             .map(|checkpoint| (checkpoint.id, checkpoint.clone()))
             .collect();
         let mut kept_ids: HashSet<u64> = HashSet::new();
+        let mut resolved: Vec<(Option<TripCheckpoint>, CheckpointType, &TripCheckpointRowInput)> =
+            Vec::with_capacity(rows.len());
 
         for row in &rows {
             let checkpoint_type =
@@ -1863,8 +1862,8 @@ async fn sync_trip_checkpoints(trip_id: u64, rows: Vec<TripCheckpointRowInput>) 
             }
             validate_checkpoint_stop_for_trip(&trip, checkpoint_type, row.stop_id).await?;
 
-            if let Some(id) = row.id {
-                let Some(mut original) = existing_by_id.get(&id).cloned() else {
+            let matched = if let Some(id) = row.id {
+                let Some(original) = existing_by_id.get(&id).cloned() else {
                     return Err(CheckpointEditError::CheckpointNotInTrip.into());
                 };
                 if !kept_ids.insert(id) {
@@ -1873,6 +1872,32 @@ async fn sync_trip_checkpoints(trip_id: u64, rows: Vec<TripCheckpointRowInput>) 
                     }
                     .into());
                 }
+                Some(original)
+            } else {
+                existing
+                    .iter()
+                    .find(|checkpoint| {
+                        !kept_ids.contains(&checkpoint.id)
+                            && checkpoint.checkpoint_type == checkpoint_type
+                            && checkpoint.stop_id == row.stop_id
+                    })
+                    .cloned()
+                    .inspect(|checkpoint| {
+                        kept_ids.insert(checkpoint.id);
+                    })
+            };
+
+            resolved.push((matched, checkpoint_type, row));
+        }
+
+        for checkpoint in &existing {
+            if !kept_ids.contains(&checkpoint.id) {
+                checkpoint.clone().delete().await?;
+            }
+        }
+
+        for (matched, checkpoint_type, row) in resolved {
+            if let Some(mut original) = matched {
                 let occurred_at = original.occurred_at;
                 let adjusted_at = match row.occurred_at {
                     Some(time) if time != original.adjusted_at.unwrap_or(original.occurred_at) => {
@@ -1901,12 +1926,6 @@ async fn sync_trip_checkpoints(trip_id: u64, rows: Vec<TripCheckpointRowInput>) 
                     vehicle_id: Some(trip.vehicle_id),
                 })
                 .await?;
-            }
-        }
-
-        for checkpoint in &existing {
-            if !kept_ids.contains(&checkpoint.id) {
-                checkpoint.clone().delete().await?;
             }
         }
 

@@ -536,13 +536,9 @@ function v({ props: v }) {
 							children: [/* @__PURE__ */ d("option", {
 								value: "",
 								children: "Tất cả khách hàng"
-							}), v.options.customers.map((e) => /* @__PURE__ */ f("option", {
+							}), v.options.customers.map((e) => /* @__PURE__ */ d("option", {
 								value: e.id,
-								children: [
-									e.code,
-									" - ",
-									e.name
-								]
+								children: e.code?.trim() || e.name
 							}, e.id))]
 						}),
 						/* @__PURE__ */ f("select", {
@@ -1074,13 +1070,9 @@ function v({ props: v }) {
 										value: "",
 										disabled: !0,
 										children: "Chọn khách hàng"
-									}), v.options.customers.map((e) => /* @__PURE__ */ f("option", {
+									}), v.options.customers.map((e) => /* @__PURE__ */ d("option", {
 										value: e.id,
-										children: [
-											e.code,
-											" - ",
-											e.name
-										]
+										children: e.code?.trim() || e.name
 									}, e.id))]
 								})]
 							}),
@@ -1110,9 +1102,9 @@ function v({ props: v }) {
 										value: "",
 										disabled: !0,
 										children: "Chọn điểm lấy"
-									}), v.options.locations.map((e) => /* @__PURE__ */ f("option", {
+									}), v.options.locations.map((e) => /* @__PURE__ */ d("option", {
 										value: e.id,
-										children: [e.code ? `${e.code} - ` : "", e.name]
+										children: e.code?.trim() || e.name
 									}, e.id))]
 								})]
 							}),
@@ -1125,9 +1117,9 @@ function v({ props: v }) {
 									children: [/* @__PURE__ */ d("option", {
 										value: "",
 										children: "Không chọn"
-									}), v.options.locations.map((e) => /* @__PURE__ */ f("option", {
+									}), v.options.locations.map((e) => /* @__PURE__ */ d("option", {
 										value: e.id,
-										children: [e.code ? `${e.code} - ` : "", e.name]
+										children: e.code?.trim() || e.name
 									}, e.id))]
 								})]
 							}),
@@ -1264,13 +1256,9 @@ function v({ props: v }) {
 									name: "customerId",
 									defaultValue: S.customerId,
 									required: !0,
-									children: v.options.customers.map((e) => /* @__PURE__ */ f("option", {
+									children: v.options.customers.map((e) => /* @__PURE__ */ d("option", {
 										value: e.id,
-										children: [
-											e.code,
-											" - ",
-											e.name
-										]
+										children: e.code?.trim() || e.name
 									}, e.id))
 								})]
 							}),
@@ -2253,7 +2241,7 @@ function v({ props: v }) {
 											children: "Không chọn"
 										}), v.options.locations.map((e) => /* @__PURE__ */ d("option", {
 											value: e.id,
-											children: e.name
+											children: e.code?.trim() || e.name
 										}, e.id))]
 									})]
 								}),
@@ -2271,7 +2259,7 @@ function v({ props: v }) {
 											children: "Không chọn"
 										}), v.options.locations.map((e) => /* @__PURE__ */ d("option", {
 											value: e.id,
-											children: e.name
+											children: e.code?.trim() || e.name
 										}, e.id))]
 									})]
 								}),

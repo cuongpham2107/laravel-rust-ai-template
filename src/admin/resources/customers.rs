@@ -17,34 +17,6 @@ pub struct CustomerInput {
     pub default_location_id: Option<u64>,
 }
 
-fn format_location_label(location: &Location) -> String {
-    match &location.code {
-        Some(code) if !code.is_empty() => format!("{code} - {}", location.name),
-        _ => location.name.clone(),
-    }
-}
-
-async fn search_locations(search: String) -> laravel::Result<Vec<(u64, String)>> {
-    let trimmed = search.trim();
-    let mut query = Location::query().filter(Location::is_active.eq(true));
-    if !trimmed.is_empty() {
-        query = query.filter(Location::name.contains(trimmed) | Location::code.contains(trimmed));
-    }
-
-    let locations = query.order_by(Location::name.asc()).limit(50).get().await?;
-    Ok(locations
-        .into_iter()
-        .map(|location| {
-            let label = format_location_label(&location);
-            (location.id, label)
-        })
-        .collect())
-}
-
-async fn label_location(id: u64) -> laravel::Result<Option<String>> {
-    Ok(Location::find(id).await?.map(|loc| format_location_label(&loc)))
-}
-
 async fn sync_default_location(customer_id: u64, default_location_id: Option<u64>) -> laravel::Result<()> {
     let customer_id_i64 = i64::try_from(customer_id)?;
     db::query!(
@@ -120,8 +92,8 @@ impl halogen::ResourceHooks for CustomerResource {
                 Textarea::new(Customer::address).label("Địa chỉ").column_span_full(),
                 Select::new(CustomerInput::default_location_id)
                     .label("Địa điểm mặc định")
-                    .search_results_with(search_locations)
-                    .option_label_with(label_location),
+                    .search_results_with(super::helpers::search_locations)
+                    .option_label_with(super::helpers::label_location),
             )),
             Section::new("Thiết lập giá & trạng thái").columns(2).schema((
                 TextInput::new(Customer::fuel_adjustment_percent)
@@ -155,7 +127,7 @@ impl halogen::ResourceHooks for CustomerResource {
                         .iter()
                         .find(|link| link.is_default)
                         .and_then(|link| link.location.try_loaded())
-                        .map(|location| location.name.clone())
+                        .map(super::helpers::location_code_label)
                         .unwrap_or_default()
                 })
                 .label("Địa điểm mặc định"),
@@ -185,7 +157,7 @@ impl halogen::ResourceHooks for CustomerResource {
                     .iter()
                     .find(|link| link.is_default)
                     .and_then(|link| link.location.try_loaded())
-                    .map(|location| location.name.clone())
+                    .map(super::helpers::location_code_label)
                     .unwrap_or_default()
             })
             .label("Địa điểm mặc định"),

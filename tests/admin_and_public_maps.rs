@@ -142,13 +142,15 @@ async fn google_map_tracking_defaults_to_company_fleet_with_details_and_csp(app:
     let area = Area::factory().create().await?;
     let customer = Customer::factory().create().await?;
     let pickup = create!(Location::factory() {
-        name: "NCTS",
+        code: "NCTS",
+        name: "Kho NCTS Nội Bài",
         address: "Nội Bài",
         lat: Decimal::from(21),
         lng: Decimal::from(105),
     })
     .await?;
     let delivery = create!(Location::factory() {
+        code: None::<String>,
         name: "KCN Yên Bình",
         address: "Phổ Yên",
         lat: Decimal::from(21),
@@ -255,13 +257,15 @@ async fn public_trip_tracking_accepts_zarsrc_hides_finished_position_and_rejects
     let customer_a = Customer::factory().create().await?;
     let customer_b = Customer::factory().create().await?;
     let pickup = create!(Location::factory() {
-        name: "NCTS",
+        code: "NCTS",
+        name: "Kho NCTS Nội Bài",
         address: "Nội Bài",
         lat: Decimal::from(21),
         lng: Decimal::from(105),
     })
     .await?;
     let delivery = create!(Location::factory() {
+        code: None::<String>,
         name: "KCN Yên Bình",
         address: "Phổ Yên",
         lat: Decimal::from(21),

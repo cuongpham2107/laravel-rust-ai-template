@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::actions::pricing_admin::{self, FreightRateTierRow, SaveFreightRate};
 use crate::admin::{AdminNavGroup, db_errors};
 use crate::models::{
-    CargoType, Customer, FreightRate, FreightRatePolicy, FreightRateTier, PricingMethod, User, VehicleType, Zone,
+    CargoType, FreightRate, FreightRatePolicy, FreightRateTier, PricingMethod, User, VehicleType, Zone,
 };
 
 #[derive(Input, Serialize, Deserialize)]
@@ -110,11 +110,11 @@ impl halogen::ResourceHooks for FreightRateResource {
     fn form(form: Form<FreightRate>) -> Form<FreightRate> {
         form.components((
             Section::new("Tuyến & khách hàng").columns(2).schema((
-                Select::relationship(FreightRate::customer_id, Customer::name)
+                Select::new(FreightRate::customer_id)
                     .label("Khách hàng")
                     .required()
-                    .searchable()
-                    .preload(),
+                    .search_results_with(super::helpers::search_customers)
+                    .option_label_with(super::helpers::label_customer),
                 TextInput::new(FreightRateInput::rate_type)
                     .label("Loại giá")
                     .default("Chuẩn")
@@ -186,7 +186,7 @@ impl halogen::ResourceHooks for FreightRateResource {
                 TextColumn::computed("customer_display", |rate: &FreightRate| {
                     rate.customer
                         .try_loaded()
-                        .map_or_else(String::new, |item| item.name.clone())
+                        .map_or_else(String::new, super::helpers::customer_code_label)
                 })
                 .label("Khách hàng"),
                 TextColumn::computed("origin_zone_display", |rate: &FreightRate| {
@@ -328,7 +328,7 @@ impl halogen::ResourceHooks for FreightRateResource {
                 TextEntry::computed("customer_name", |rate: &FreightRate| {
                     rate.customer
                         .try_loaded()
-                        .map_or_else(String::new, |item| item.name.clone())
+                        .map_or_else(String::new, super::helpers::customer_code_label)
                 })
                 .label("Khách hàng"),
                 TextEntry::new(FreightRate::cargo_type)

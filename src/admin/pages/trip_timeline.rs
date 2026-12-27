@@ -111,7 +111,7 @@ impl TableSource<User> for TripTimelineSource {
                 let stop_name = checkpoint.stop.as_ref().and_then(|stop| {
                     stop.location
                         .as_ref()
-                        .map(|location| location.name.clone())
+                        .map(crate::admin::resources::helpers::location_code_label)
                         .or_else(|| stop.address.clone())
                 });
                 TripTimelineRow {

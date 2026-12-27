@@ -1072,7 +1072,7 @@ export default function DispatchBoard({ props }: CustomPageProps<DispatchBoardPr
                         <option value="">Tất cả khách hàng</option>
                         {props.options.customers.map((customer) => (
                             <option key={customer.id} value={customer.id}>
-                                {customer.code} - {customer.name}
+                                {customer.code?.trim() || customer.name}
                             </option>
                         ))}
                     </select>
@@ -1609,7 +1609,7 @@ export default function DispatchBoard({ props }: CustomPageProps<DispatchBoardPr
                                     </option>
                                     {props.options.customers.map((customer) => (
                                         <option key={customer.id} value={customer.id}>
-                                            {customer.code} - {customer.name}
+                                            {customer.code?.trim() || customer.name}
                                         </option>
                                     ))}
                                 </select>
@@ -1629,8 +1629,7 @@ export default function DispatchBoard({ props }: CustomPageProps<DispatchBoardPr
                                     </option>
                                     {props.options.locations.map((location) => (
                                         <option key={location.id} value={location.id}>
-                                            {location.code ? `${location.code} - ` : ''}
-                                            {location.name}
+                                            {location.code?.trim() || location.name}
                                         </option>
                                     ))}
                                 </select>
@@ -1641,8 +1640,7 @@ export default function DispatchBoard({ props }: CustomPageProps<DispatchBoardPr
                                     <option value="">Không chọn</option>
                                     {props.options.locations.map((location) => (
                                         <option key={location.id} value={location.id}>
-                                            {location.code ? `${location.code} - ` : ''}
-                                            {location.name}
+                                            {location.code?.trim() || location.name}
                                         </option>
                                     ))}
                                 </select>
@@ -1750,7 +1748,7 @@ export default function DispatchBoard({ props }: CustomPageProps<DispatchBoardPr
                                 >
                                     {props.options.customers.map((customer) => (
                                         <option key={customer.id} value={customer.id}>
-                                            {customer.code} - {customer.name}
+                                            {customer.code?.trim() || customer.name}
                                         </option>
                                     ))}
                                 </select>
@@ -2619,7 +2617,7 @@ export default function DispatchBoard({ props }: CustomPageProps<DispatchBoardPr
                                             <option value="">Không chọn</option>
                                             {props.options.locations.map((location) => (
                                                 <option key={location.id} value={location.id}>
-                                                    {location.name}
+                                                    {location.code?.trim() || location.name}
                                                 </option>
                                             ))}
                                         </select>
@@ -2638,7 +2636,7 @@ export default function DispatchBoard({ props }: CustomPageProps<DispatchBoardPr
                                             <option value="">Không chọn</option>
                                             {props.options.locations.map((location) => (
                                                 <option key={location.id} value={location.id}>
-                                                    {location.name}
+                                                    {location.code?.trim() || location.name}
                                                 </option>
                                             ))}
                                         </select>

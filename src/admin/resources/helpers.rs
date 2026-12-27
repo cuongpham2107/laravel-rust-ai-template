@@ -101,6 +101,19 @@ pub async fn label_drivers(values: Vec<String>) -> laravel::Result<Vec<(String, 
     Ok(labels)
 }
 
+pub fn customer_code_label(customer: &Customer) -> String {
+    let code = customer.code.trim();
+    if code.is_empty() {
+        customer.name.clone()
+    } else {
+        code.to_owned()
+    }
+}
+
+pub async fn label_customer(id: u64) -> laravel::Result<Option<String>> {
+    Ok(Customer::find(id).await?.map(|customer| customer_code_label(&customer)))
+}
+
 pub async fn label_customers(values: Vec<String>) -> laravel::Result<Vec<(String, String)>> {
     let ids = numeric_ids(&values);
     let rows = if ids.is_empty() {
@@ -113,7 +126,7 @@ pub async fn label_customers(values: Vec<String>) -> laravel::Result<Vec<(String
         .filter_map(|value| {
             let id = value.parse::<u64>().ok()?;
             let row = rows.iter().find(|row| row.id == id)?;
-            Some((value, format!("{} - {}", row.code, row.name)))
+            Some((value, customer_code_label(row)))
         })
         .collect())
 }
@@ -135,6 +148,19 @@ pub async fn label_zones(values: Vec<String>) -> laravel::Result<Vec<(String, St
         .collect())
 }
 
+pub fn location_code_label(location: &Location) -> String {
+    location
+        .code
+        .as_deref()
+        .map(str::trim)
+        .filter(|code| !code.is_empty())
+        .map_or_else(|| location.name.clone(), str::to_owned)
+}
+
+pub async fn label_location(id: u64) -> laravel::Result<Option<String>> {
+    Ok(Location::find(id).await?.map(|location| location_code_label(&location)))
+}
+
 pub async fn label_locations(values: Vec<String>) -> laravel::Result<Vec<(String, String)>> {
     let ids = numeric_ids(&values);
     let rows = if ids.is_empty() {
@@ -147,13 +173,7 @@ pub async fn label_locations(values: Vec<String>) -> laravel::Result<Vec<(String
         .filter_map(|value| {
             let id = value.parse::<u64>().ok()?;
             let row = rows.iter().find(|row| row.id == id)?;
-            Some((
-                value,
-                row.code
-                    .as_deref()
-                    .filter(|code| !code.is_empty())
-                    .map_or_else(|| row.name.clone(), |code| format!("{code} - {}", row.name)),
-            ))
+            Some((value, location_code_label(row)))
         })
         .collect())
 }
@@ -181,10 +201,15 @@ pub async fn search_customers(search: String) -> laravel::Result<Vec<(u64, Strin
     if !trimmed.is_empty() {
         query = query.filter(Customer::code.contains(trimmed) | Customer::name.contains(trimmed));
     }
-    let rows = query.order_by(Customer::name.asc()).limit(50).get().await?;
+    let rows = query
+        .order_by(Customer::code.asc())
+        .order_by(Customer::name.asc())
+        .limit(50)
+        .get()
+        .await?;
     Ok(rows
         .into_iter()
-        .map(|row| (row.id, format!("{} - {}", row.code, row.name)))
+        .map(|row| (row.id, customer_code_label(&row)))
         .collect())
 }
 
@@ -205,18 +230,17 @@ pub async fn search_locations(search: String) -> laravel::Result<Vec<(u64, Strin
     let trimmed = search.trim();
     let mut query = Location::query().filter(Location::is_active.eq(true));
     if !trimmed.is_empty() {
-        query = query.filter(Location::name.contains(trimmed) | Location::code.contains(trimmed));
+        query = query.filter(Location::code.contains(trimmed) | Location::name.contains(trimmed));
     }
-    let rows = query.order_by(Location::name.asc()).limit(50).get().await?;
+    let rows = query
+        .order_by(Location::code.asc())
+        .order_by(Location::name.asc())
+        .limit(50)
+        .get()
+        .await?;
     Ok(rows
         .into_iter()
-        .map(|row| {
-            let label = match &row.code {
-                Some(code) if !code.is_empty() => format!("{code} - {}", row.name),
-                _ => row.name,
-            };
-            (row.id, label)
-        })
+        .map(|row| (row.id, location_code_label(&row)))
         .collect())
 }
 

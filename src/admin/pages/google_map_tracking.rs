@@ -220,7 +220,12 @@ async fn load_route_summaries(trips: &[Trip]) -> laravel::Result<HashMap<u64, St
             .get()
             .await?
             .into_iter()
-            .map(|location| (location.id, location.name))
+            .map(|location| {
+                (
+                    location.id,
+                    crate::admin::resources::helpers::location_code_label(&location),
+                )
+            })
             .collect()
     };
 

@@ -1327,7 +1327,7 @@ impl Widget for TopCustomerBillingWidget {
     async fn content(context: &Context<'_, Self>) -> laravel::Result<ChartWidget> {
         let (from, to) = context.filters().bounds();
         let rows: Vec<CustomerMoneyRow> = db::query!(
-            "SELECT COALESCE(cu.name, 'Khác') AS customer_name,
+            "SELECT COALESCE(NULLIF(TRIM(cu.code), ''), cu.name, 'Khác') AS customer_name,
                     COALESCE(SUM(c.total), 0)::double precision AS total
              FROM trip_charges c
              JOIN trips t ON t.id = c.trip_id
@@ -1337,7 +1337,7 @@ impl Widget for TopCustomerBillingWidget {
                AND o.cancelled_at IS NULL
                AND COALESCE(t.completed_at, t.delivered_at, t.started_at, t.planned_at, o.planned_loading_at, t.created_at) >= {from}
                AND COALESCE(t.completed_at, t.delivered_at, t.started_at, t.planned_at, o.planned_loading_at, t.created_at) < {to}
-             GROUP BY COALESCE(cu.name, 'Khác')
+             GROUP BY COALESCE(NULLIF(TRIM(cu.code), ''), cu.name, 'Khác')
              ORDER BY total DESC
              LIMIT 5"
         )

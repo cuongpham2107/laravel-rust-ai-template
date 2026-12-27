@@ -383,7 +383,7 @@ async fn dispatch_board_groups_company_vehicles_by_station_and_exposes_rented_sh
     assert!(delivering["waitingMinutes"].as_i64().unwrap_or_default() > 60);
     assert!(delivering["pickupName"].as_str().is_some_and(|name| !name.is_empty()));
     assert!(delivering["deliveryName"].as_str().is_some_and(|name| !name.is_empty()));
-    assert_eq!(delivering["customerName"].as_str(), Some("Công ty ASG"));
+    assert_eq!(delivering["customerName"].as_str(), Some("ASG"));
     assert_eq!(delivering["orderTypeLabel"].as_str(), Some("HHHK"));
 
     let arrived = rows
@@ -537,7 +537,7 @@ async fn trip_timeline_edit_swap_transport_and_bdsc_modals_work_end_to_end(app: 
     let first_trip = &trip_json["trips"][0];
     assert_eq!(first_trip["tripCode"].as_str(), Some("TR-PARITY-01"));
     assert_eq!(first_trip["orderCode"].as_str(), Some("TRIP-ORDER-01"));
-    assert_eq!(first_trip["customerName"].as_str(), Some(customer.name.as_str()));
+    assert_eq!(first_trip["customerName"].as_str(), Some(customer.code.as_str()));
 
     let timeline_resp = app
         .post("/admin/vehicle-dispatch-board/trip-timeline-modal")

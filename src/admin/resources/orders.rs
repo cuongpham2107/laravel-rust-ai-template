@@ -15,8 +15,8 @@ use halogen::action::{
     ActionDefinition, ActionResult, Actions, BulkCollectionAction, EditAction, InputField, ResourceAction,
 };
 use halogen::form::{
-    DatePicker, DateTimePicker, FileUpload, Form, FormData, Hidden, Repeater, Select, Tab, TableColumn, Tabs,
-    TextInput, Textarea, Toggle,
+    DatePicker, DateTimePicker, FileUpload, Form, FormData, Repeater, Select, Tab, TableColumn, Tabs, TextInput,
+    Textarea, Toggle,
 };
 use halogen::table::{
     DateFilter, QueryFilter, SelectFilter, SortDirection, Tab as TableTab, Table, TableQuery, TextColumn,
@@ -130,20 +130,11 @@ pub(crate) async fn label_area_values(values: Vec<String>) -> laravel::Result<Ve
 }
 
 pub(crate) async fn search_customers(search: String) -> laravel::Result<Vec<(u64, String)>> {
-    let keyword = search.trim().to_lowercase();
-    let customers = Customer::query().filter(Customer::is_not_deleted()).get().await?;
-    Ok(customers
-        .into_iter()
-        .map(|customer| (customer.id, format!("{} - {}", customer.code, customer.name)))
-        .filter(|(_, label)| keyword.is_empty() || label.to_lowercase().contains(&keyword))
-        .take(50)
-        .collect())
+    super::helpers::search_customers(search).await
 }
 
 pub(crate) async fn label_customer(id: u64) -> laravel::Result<Option<String>> {
-    Ok(Customer::find(id)
-        .await?
-        .map(|customer| format!("{} - {}", customer.code, customer.name)))
+    super::helpers::label_customer(id).await
 }
 
 pub(crate) async fn label_customer_values(values: Vec<String>) -> laravel::Result<Vec<(u64, String)>> {
@@ -157,31 +148,20 @@ pub(crate) async fn label_customer_values(values: Vec<String>) -> laravel::Resul
     let customers = Customer::query().filter(Customer::id.is_in(ids)).get().await?;
     Ok(customers
         .into_iter()
-        .map(|customer| (customer.id, format!("{} - {}", customer.code, customer.name)))
+        .map(|customer| (customer.id, super::helpers::customer_code_label(&customer)))
         .collect())
 }
 
 pub(crate) fn location_label(location: &Location) -> String {
-    match location.code.as_deref() {
-        Some(code) if !code.is_empty() => format!("{code} - {}", location.name),
-        _ => location.name.clone(),
-    }
+    super::helpers::location_code_label(location)
 }
 
 pub(crate) async fn search_locations(search: String) -> laravel::Result<Vec<(u64, String)>> {
-    let keyword = search.trim().to_lowercase();
-    let locations = Location::query().get().await?;
-    Ok(locations
-        .into_iter()
-        .filter(|location| location.is_active)
-        .map(|location| (location.id, location_label(&location)))
-        .filter(|(_, label)| keyword.is_empty() || label.to_lowercase().contains(&keyword))
-        .take(50)
-        .collect())
+    super::helpers::search_locations(search).await
 }
 
 pub(crate) async fn label_location(id: u64) -> laravel::Result<Option<String>> {
-    Ok(Location::find(id).await?.map(|location| location_label(&location)))
+    super::helpers::label_location(id).await
 }
 
 pub(crate) async fn search_vehicles(search: String) -> laravel::Result<Vec<(u64, String)>> {
@@ -1568,14 +1548,9 @@ fn order_delivery_stops_repeater() -> Repeater<Order, OrderDeliveryStopRow> {
         .without_reordering()
         .compact()
         .column_span_full()
-        .table([
-            TableColumn::new("Mã").hidden_header_label(),
-            TableColumn::new("Điểm giao hàng"),
-            TableColumn::new("Địa chỉ"),
-        ])
+        .table([TableColumn::new("Điểm giao hàng"), TableColumn::new("Địa chỉ")])
         .schema(|item: Form<OrderDeliveryStopRow>| {
-            item.columns(3).components((
-                Hidden::new(OrderDeliveryStopRow::ID),
+            item.columns(2).components((
                 Select::new(OrderDeliveryStopRow::LOCATION_ID)
                     .label("Điểm giao hàng")
                     .search_results_with(search_locations)
@@ -1596,16 +1571,43 @@ async fn sync_order_delivery_stops(order_id: u64, rows: &[OrderDeliveryStopRow])
         .await?;
     let existing_by_id: HashMap<u64, RouteStop> = existing.iter().map(|stop| (stop.id, stop.clone())).collect();
     let mut kept_ids = HashSet::new();
-    for row in rows.iter() {
-        if let Some(id) = row.id {
-            if !existing_by_id.contains_key(&id) {
-                return Err(InvalidInput::new()
-                    .with("delivery_stops", "Điểm giao hàng không thuộc đơn này.")
-                    .into());
-            }
-            kept_ids.insert(id);
+    let mut resolved: Vec<(Option<RouteStop>, Option<u64>, Option<String>)> = Vec::with_capacity(rows.len());
+
+    for row in rows {
+        let address = row
+            .address
+            .as_deref()
+            .map(str::trim)
+            .filter(|address| !address.is_empty())
+            .map(str::to_owned);
+        if row.location_id.is_none() && address.is_none() {
+            return Err(InvalidInput::new()
+                .with("delivery_stops", "Mỗi điểm giao hàng phải có địa điểm hoặc địa chỉ.")
+                .into());
         }
+        let matched = if let Some(id) = row.id {
+            let stop = existing_by_id
+                .get(&id)
+                .cloned()
+                .ok_or_else(|| InvalidInput::new().with("delivery_stops", "Điểm giao hàng không thuộc đơn này."))?;
+            kept_ids.insert(id);
+            Some(stop)
+        } else {
+            existing
+                .iter()
+                .find(|stop| {
+                    !kept_ids.contains(&stop.id)
+                        && stop.location_id == row.location_id
+                        && stop.address.as_deref().map(str::trim).filter(|v| !v.is_empty()) == address.as_deref()
+                })
+                .cloned()
+                .inspect(|stop| {
+                    kept_ids.insert(stop.id);
+                })
+        };
+        resolved.push((matched, row.location_id, address));
     }
+
     for (index, stop) in existing.iter().enumerate() {
         if !kept_ids.contains(&stop.id) {
             stop.clone().delete().await?;
@@ -1618,27 +1620,13 @@ async fn sync_order_delivery_stops(order_id: u64, rows: &[OrderDeliveryStopRow])
             .await?;
         }
     }
-    for (index, row) in rows.iter().enumerate() {
+
+    for (index, (matched, location_id, address)) in resolved.into_iter().enumerate() {
         let sequence = i16::try_from(index + 1).map_err(|_| laravel::Error::msg("too many route stops"))?;
-        let address = row
-            .address
-            .as_deref()
-            .map(str::trim)
-            .filter(|address| !address.is_empty())
-            .map(str::to_owned);
-        if row.location_id.is_none() && address.is_none() {
-            return Err(InvalidInput::new()
-                .with("delivery_stops", "Mỗi điểm giao hàng phải có địa điểm hoặc địa chỉ.")
-                .into());
-        }
-        if let Some(id) = row.id {
-            let mut stop = existing_by_id
-                .get(&id)
-                .cloned()
-                .ok_or_else(|| InvalidInput::new().with("delivery_stops", "Điểm giao hàng không thuộc đơn này."))?;
+        if let Some(mut stop) = matched {
             update!(stop {
-                location_id: row.location_id,
-                address: address.clone(),
+                location_id,
+                address,
                 sequence,
             })
             .await?;
@@ -1647,8 +1635,8 @@ async fn sync_order_delivery_stops(order_id: u64, rows: &[OrderDeliveryStopRow])
                 order_id: Some(order_id),
                 kind: StopKind::Delivery,
                 sequence,
-                location_id: row.location_id,
-                address: address.clone(),
+                location_id,
+                address,
                 is_driver_added: false,
             })
             .await?;
@@ -1930,7 +1918,7 @@ impl halogen::ResourceHooks for OrderResource {
                     .badge()
                     .color_with(|order: &Order| Some(order_status_color(order.status()))),
                 TextColumn::computed("vehicle_driver", order_vehicle_driver_text).label("Phương tiện / Lái xe"),
-                TextColumn::relationship(Order::customer, Customer::name)
+                TextColumn::relationship(Order::customer, Customer::code)
                     .label("Khách hàng")
                     .searchable()
                     .description_with(|order: &Order| order.cargo_name.clone()),

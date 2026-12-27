@@ -9,41 +9,12 @@ use serde::{Deserialize, Serialize};
 
 use crate::actions::pricing_admin::{self, FeeRatePlaceRow, SaveFeeRate};
 use crate::admin::{AdminNavGroup, db_errors};
-use crate::models::{
-    Customer, FeeCalcMethod, FeeRate, FeeRatePlace, FeeRatePolicy, FeeType, Location, LocationMatchMode, User, Zone,
-};
+use crate::models::{FeeCalcMethod, FeeRate, FeeRatePlace, FeeRatePolicy, FeeType, LocationMatchMode, User, Zone};
 
 #[derive(Input, Serialize, Deserialize)]
 pub struct FeeRateInput {
     #[serde(default)]
     pub places: Json<Vec<FeeRatePlaceRow>>,
-}
-
-async fn search_locations(search: String) -> laravel::Result<Vec<(u64, String)>> {
-    let trimmed = search.trim();
-    let mut query = Location::query().filter(Location::is_active.eq(true));
-    if !trimmed.is_empty() {
-        query = query.filter(Location::name.contains(trimmed) | Location::code.contains(trimmed));
-    }
-
-    let locations = query.order_by(Location::name.asc()).limit(50).get().await?;
-    Ok(locations
-        .into_iter()
-        .map(|location| {
-            let label = match &location.code {
-                Some(code) if !code.is_empty() => format!("{code} - {}", location.name),
-                _ => location.name,
-            };
-            (location.id, label)
-        })
-        .collect())
-}
-
-async fn label_location(id: u64) -> laravel::Result<Option<String>> {
-    Ok(Location::find(id).await?.map(|location| match &location.code {
-        Some(code) if !code.is_empty() => format!("{code} - {}", location.name),
-        _ => location.name,
-    }))
 }
 
 async fn search_zones(search: String) -> laravel::Result<Vec<(u64, String)>> {
@@ -110,10 +81,10 @@ impl halogen::ResourceHooks for FeeRateResource {
                     .required()
                     .searchable()
                     .preload(),
-                Select::relationship(FeeRate::customer_id, Customer::name)
+                Select::new(FeeRate::customer_id)
                     .label("Khách hàng")
-                    .searchable()
-                    .preload(),
+                    .search_results_with(super::helpers::search_customers)
+                    .option_label_with(super::helpers::label_customer),
                 TextInput::new(FeeRate::label).label("Nhãn áp dụng").max_length(255),
                 Select::new(FeeRate::calc_method)
                     .label("Cách tính phí")
@@ -125,10 +96,10 @@ impl halogen::ResourceHooks for FeeRateResource {
                     .numeric()
                     .min_value(0.0),
                 Toggle::new(FeeRate::auto_apply).label("Tự động áp dụng").default(false),
-                Select::relationship(FeeRate::pickup_location_id, Location::name)
+                Select::new(FeeRate::pickup_location_id)
                     .label("Địa điểm lấy hàng")
-                    .searchable()
-                    .preload(),
+                    .search_results_with(super::helpers::search_locations)
+                    .option_label_with(super::helpers::label_location),
                 Select::relationship(FeeRate::destination_zone_id, Zone::name)
                     .label("Vùng giao hàng")
                     .searchable()
@@ -153,8 +124,8 @@ impl halogen::ResourceHooks for FeeRateResource {
                     item.columns(2).components((
                         Select::new(FeeRatePlaceRow::location_id)
                             .label("Địa điểm")
-                            .search_results_with(search_locations)
-                            .option_label_with(label_location),
+                            .search_results_with(super::helpers::search_locations)
+                            .option_label_with(super::helpers::label_location),
                         Select::new(FeeRatePlaceRow::zone_id)
                             .label("Vùng")
                             .search_results_with(search_zones)
@@ -177,7 +148,7 @@ impl halogen::ResourceHooks for FeeRateResource {
                     rate.customer
                         .try_loaded()
                         .and_then(Option::as_ref)
-                        .map_or_else(|| "Chung".to_owned(), |customer| customer.name.clone())
+                        .map_or_else(|| "Chung".to_owned(), super::helpers::customer_code_label)
                 })
                 .label("Khách hàng"),
                 TextColumn::new(FeeRate::label).label("Nhãn").searchable(),
@@ -276,7 +247,7 @@ impl halogen::ResourceHooks for FeeRateResource {
                             .location
                             .try_loaded()
                             .and_then(Option::as_ref)
-                            .map_or_else(String::new, |item| item.name.clone())
+                            .map_or_else(String::new, super::helpers::location_code_label)
                     })
                     .label("Địa điểm"),
                     TextEntry::computed("zone_name", |place: &FeeRatePlace| {

@@ -973,13 +973,9 @@ function fe({ props: C }) {
 								children: [/* @__PURE__ */ b("option", {
 									value: "",
 									children: "Tất cả khách hàng"
-								}), C.options.customers.map((e) => /* @__PURE__ */ x("option", {
+								}), C.options.customers.map((e) => /* @__PURE__ */ b("option", {
 									value: String(e.id),
-									children: [
-										e.code,
-										" - ",
-										e.name
-									]
+									children: e.code?.trim() || e.name
 								}, e.id))]
 							})] }),
 							/* @__PURE__ */ x("div", { children: [/* @__PURE__ */ b(p, {
@@ -1091,13 +1087,9 @@ function fe({ props: C }) {
 									children: [/* @__PURE__ */ b("option", {
 										value: "",
 										children: "Chọn khách hàng"
-									}), C.options.customers.map((e) => /* @__PURE__ */ x("option", {
+									}), C.options.customers.map((e) => /* @__PURE__ */ b("option", {
 										value: String(e.id),
-										children: [
-											e.code,
-											" - ",
-											e.name
-										]
+										children: e.code?.trim() || e.name
 									}, e.id))]
 								})]
 							}),
@@ -1354,7 +1346,7 @@ function fe({ props: C }) {
 								/* @__PURE__ */ b("td", {
 									className: "max-w-36 truncate px-2 py-1.5 font-medium",
 									title: e.customer_name,
-									children: e.customer_name || "—"
+									children: e.customer_code || e.customer_name || "—"
 								}),
 								/* @__PURE__ */ b("td", {
 									className: "px-2 py-1.5 text-center font-mono text-[11px] whitespace-nowrap",
@@ -1528,11 +1520,11 @@ function fe({ props: C }) {
 							className: "flex items-center gap-3",
 							children: [/* @__PURE__ */ x("span", { children: ["Chi tiết cước chuyến ", N.row.order_code ?? N.row.trip_code] }), ue(N.row.settlement_status)]
 						}), /* @__PURE__ */ x(c, { children: [
-							N.row.customer_name,
-							" • Biển số ",
-							N.row.plate_number ?? "-",
-							" • Tổng:",
+							N.row.customer_code || N.row.customer_name,
+							" • Biển số",
 							" ",
+							N.row.plate_number ?? "-",
+							" • Tổng: ",
 							E(N.row.total)
 						] })] }),
 						/* @__PURE__ */ x("div", {
@@ -2343,13 +2335,9 @@ function fe({ props: C }) {
 							children: [/* @__PURE__ */ b("option", {
 								value: "",
 								children: "Chọn khách hàng"
-							}), C.options.bulk_customers.map((e) => /* @__PURE__ */ x("option", {
+							}), C.options.bulk_customers.map((e) => /* @__PURE__ */ b("option", {
 								value: String(e.id),
-								children: [
-									e.code,
-									" - ",
-									e.name
-								]
+								children: e.code?.trim() || e.name
 							}, e.id))]
 						})] }), /* @__PURE__ */ x(l, { children: [/* @__PURE__ */ b(r, {
 							type: "button",

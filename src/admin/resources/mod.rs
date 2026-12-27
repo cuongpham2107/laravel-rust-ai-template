@@ -7,7 +7,7 @@ mod drivers;
 mod fee_rates;
 mod fee_types;
 mod freight_rates;
-mod helpers;
+pub(crate) mod helpers;
 mod locations;
 mod orders;
 mod overtime_registrations;

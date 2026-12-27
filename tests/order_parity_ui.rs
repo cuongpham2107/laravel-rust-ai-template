@@ -948,7 +948,7 @@ async fn order_table_shows_real_vehicle_driver_route_and_missing_chargeable_weig
     assert!(serialized.contains("20C05328"));
     assert!(serialized.contains("Nguyễn Mạnh Linh"));
     assert!(!serialized.contains("Xe #"));
-    assert!(serialized.contains("NCTS - Kho NCTS → KHA - Kho A"));
+    assert!(serialized.contains("NCTS → KHA"));
     assert!(serialized.contains("Chưa nhập"));
 
     let rows = props["records"]["data"].as_array().expect("records.data array");
@@ -960,7 +960,7 @@ async fn order_table_shows_real_vehicle_driver_route_and_missing_chargeable_weig
         assigned_row["vehicle_driver"].as_str(),
         Some("20C05328 / Nguyễn Mạnh Linh")
     );
-    assert_eq!(assigned_row["route"].as_str(), Some("NCTS - Kho NCTS → KHA - Kho A"));
+    assert_eq!(assigned_row["route"].as_str(), Some("NCTS → KHA"));
     let external_row = rows
         .iter()
         .find(|row| row["id"].as_u64() == Some(external.id))

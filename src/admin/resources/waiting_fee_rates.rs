@@ -8,9 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::actions::pricing_admin::{self, SaveWaitingFeeRate, WaitingFeeTierRow};
 use crate::admin::{AdminNavGroup, db_errors};
-use crate::models::{
-    Customer, Location, User, WaitingFeeRate, WaitingFeeRatePolicy, WaitingFeeTier, WaitingMode, WaitingStops, Zone,
-};
+use crate::models::{User, WaitingFeeRate, WaitingFeeRatePolicy, WaitingFeeTier, WaitingMode, WaitingStops, Zone};
 
 #[derive(Input, Serialize, Deserialize)]
 pub struct WaitingFeeRateInput {
@@ -44,9 +42,9 @@ impl halogen::ResourceHooks for WaitingFeeRateResource {
 
     fn record_title(rate: &WaitingFeeRate) -> String {
         if let Some(customer) = rate.customer.try_loaded().and_then(Option::as_ref) {
-            format!("Phí chờ - {}", customer.name)
+            format!("Phí chờ - {}", super::helpers::customer_code_label(customer))
         } else if let Some(location) = rate.location.try_loaded().and_then(Option::as_ref) {
-            format!("Phí chờ - {}", location.name)
+            format!("Phí chờ - {}", super::helpers::location_code_label(location))
         } else if let Some(zone) = rate.zone.try_loaded().and_then(Option::as_ref) {
             format!("Phí chờ - {}", zone.name)
         } else {
@@ -56,10 +54,10 @@ impl halogen::ResourceHooks for WaitingFeeRateResource {
 
     fn form(form: Form<WaitingFeeRate>) -> Form<WaitingFeeRate> {
         form.components((Section::new("Phí giờ chờ").columns(3).schema((
-            Select::relationship(WaitingFeeRate::customer_id, Customer::name)
+            Select::new(WaitingFeeRate::customer_id)
                 .label("Khách hàng")
-                .searchable()
-                .preload(),
+                .search_results_with(super::helpers::search_customers)
+                .option_label_with(super::helpers::label_customer),
             TextInput::new(WaitingFeeRate::surcharge_type)
                 .label("Loại phụ phí")
                 .max_length(255),
@@ -73,10 +71,10 @@ impl halogen::ResourceHooks for WaitingFeeRateResource {
                 .enum_options()
                 .default(WaitingMode::Normal)
                 .required(),
-            Select::relationship(WaitingFeeRate::location_id, Location::name)
+            Select::new(WaitingFeeRate::location_id)
                 .label("Địa điểm áp dụng")
-                .searchable()
-                .preload(),
+                .search_results_with(super::helpers::search_locations)
+                .option_label_with(super::helpers::label_location),
             Select::relationship(WaitingFeeRate::zone_id, Zone::name)
                 .label("Vùng áp dụng")
                 .searchable()
@@ -137,12 +135,12 @@ impl halogen::ResourceHooks for WaitingFeeRateResource {
                     rate.customer
                         .try_loaded()
                         .and_then(Option::as_ref)
-                        .map_or_else(|| "Chung".to_owned(), |customer| customer.name.clone())
+                        .map_or_else(|| "Chung".to_owned(), super::helpers::customer_code_label)
                 })
                 .label("Khách hàng"),
                 TextColumn::computed("place_display", |rate: &WaitingFeeRate| {
                     if let Some(location) = rate.location.try_loaded().and_then(Option::as_ref) {
-                        format!("Địa điểm: {}", location.name)
+                        format!("Địa điểm: {}", super::helpers::location_code_label(location))
                     } else if let Some(zone) = rate.zone.try_loaded().and_then(Option::as_ref) {
                         format!("Vùng: {}", zone.name)
                     } else {
