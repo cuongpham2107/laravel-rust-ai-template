@@ -345,3 +345,9 @@ table > thead th:first-child {
 [data-slot='tabs-tab']::after {
     display: none !important;
 }
+
+/* Ẩn nhãn múi giờ GMT+7 mặc định của Halogen (ứng dụng dùng cố định giờ Việt Nam) */
+[data-halogen-time-zone],
+span[id$='-time-zone'] {
+    display: none !important;
+}
