@@ -564,7 +564,7 @@ async fn assigning_transport_with_assign_and_send_marks_trip_sent(app: Applicati
         .call_action::<OrderResource, AssignTransportAction>(
             order.id,
             AssignTransportInput {
-                vehicle_id: vehicle.id,
+                vehicle_id: Some(vehicle.id),
                 driver_id: Some(driver.id),
                 chargeable_weight: None,
                 pickup_location_id: None,
@@ -1074,7 +1074,7 @@ async fn viewer_role_gets_403_on_order_operations(app: Application) -> laravel::
         .call_action::<OrderResource, AssignTransportAction>(
             order.id,
             AssignTransportInput {
-                vehicle_id: vehicle.id,
+                vehicle_id: Some(vehicle.id),
                 driver_id: Some(driver.id),
                 chargeable_weight: None,
                 pickup_location_id: None,

@@ -793,7 +793,8 @@ impl ResourceAction<OrderResource> for CreateBulkOrdersAction {
 
 #[derive(halogen::Input, Serialize, Deserialize)]
 pub struct AssignTransportInput {
-    pub vehicle_id: u64,
+    #[serde(default)]
+    pub vehicle_id: Option<u64>,
     #[serde(default)]
     pub driver_id: Option<u64>,
     #[serde(default)]
@@ -803,7 +804,7 @@ pub struct AssignTransportInput {
 }
 
 impl AssignTransportInput {
-    const VEHICLE_ID: InputField<Self, u64> = InputField::new("vehicle_id");
+    const VEHICLE_ID: InputField<Self, Option<u64>> = InputField::new("vehicle_id");
     const DRIVER_ID: InputField<Self, Option<u64>> = InputField::new("driver_id");
     const CHARGEABLE_WEIGHT: InputField<Self, Option<Decimal>> = InputField::new("chargeable_weight");
     const PICKUP_LOCATION_ID: InputField<Self, Option<u64>> = InputField::new("pickup_location_id");
@@ -829,7 +830,7 @@ impl halogen::Action<OrderResource> for AssignTransportAction {
             .fill_with(|order, _: &User| {
                 let trip = order.trip.try_loaded().and_then(Option::as_ref);
                 AssignTransportInput {
-                    vehicle_id: trip.map_or(0, |trip| trip.vehicle_id),
+                    vehicle_id: trip.map(|trip| trip.vehicle_id),
                     driver_id: trip.and_then(|trip| trip.driver_id),
                     chargeable_weight: order.chargeable_weight.clone(),
                     pickup_location_id: None,
@@ -860,6 +861,9 @@ impl halogen::Action<OrderResource> for AssignTransportAction {
     }
 
     async fn handle(order: &mut Order, user: &User, input: AssignTransportInput) -> laravel::Result<ActionResult> {
+        let Some(vehicle_id) = input.vehicle_id else {
+            return Ok(ActionResult::danger("Vui lòng chọn phương tiện."));
+        };
         let pickup = input.pickup_location_id.map(|location_id| NewStop {
             location_id: Some(location_id),
             address: None,
@@ -867,7 +871,7 @@ impl halogen::Action<OrderResource> for AssignTransportAction {
         orders::assign(
             order.id,
             Assignment {
-                vehicle_id: input.vehicle_id,
+                vehicle_id,
                 driver_id: input.driver_id,
                 chargeable_weight: input.chargeable_weight,
                 pickup,
