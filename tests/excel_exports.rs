@@ -3,8 +3,8 @@ use std::io::Cursor;
 use app::actions::timesheet::monthly_timesheet;
 use app::jobs::exports::{BuildTripExcelChunkJob, ExportDriverMonthlyKmExcelJob, finalize_trip_excel_export};
 use app::models::{
-    Area, CheckpointType, Driver, DriverShift, Location, Order, OrderType, RouteStop, RouteTravelTime, ShiftType,
-    StopKind, Trip, TripCheckpoint, TripLeg, TripStatus, User, Vehicle, Zone,
+    Area, CheckpointType, Customer, Driver, DriverShift, Location, Order, OrderType, RouteStop, RouteTravelTime,
+    ShiftType, StopKind, Trip, TripCheckpoint, TripLeg, TripStatus, User, Vehicle, Zone,
 };
 use app::services::exports::{export_driver_monthly_km_xlsx, export_simple_table_xlsx, export_timesheet_xlsx};
 use calamine::{Data, Reader, Xlsx, open_workbook_from_rs};
@@ -44,6 +44,14 @@ fn cell_number(row: &[Data], col: usize) -> f64 {
         Data::Float(value) => *value,
         other => other.to_string().parse().unwrap_or(0.0),
     }
+}
+
+fn find_col(row: &[Data], label: &str) -> usize {
+    row.iter()
+        .enumerate()
+        .find(|(_, cell)| matches!(cell, Data::String(text) if text == label))
+        .map(|(index, _)| index)
+        .unwrap_or_else(|| panic!("missing header {label}"))
 }
 
 async fn create_trip_with_two_drivers() -> laravel::Result<Trip> {
@@ -336,6 +344,366 @@ async fn export_driver_monthly_km_job_dispatches_and_writes_xlsx_to_storage(_app
     assert_eq!(sheet.len(), 2);
     assert_eq!(cell_text(&sheet[1], 0), "Cường");
     assert_eq!(cell_number(&sheet[1], 1), 75.0);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn external_orders_sheet_uses_loading_date_benchmark_warehouse_and_local_time(
+    _app: Application,
+) -> laravel::Result<()> {
+    let customer = create!(Customer::factory() {
+        code: "ASGL".to_owned(),
+        name: "Công ty ASGL".to_owned(),
+    })
+    .await?;
+    let area = Area::factory().create().await?;
+    let pickup_zone = create!(Zone::factory() { area: &area }).await?;
+    let dest_zone = create!(Zone::factory() { area: &area }).await?;
+    let pickup_loc = create!(Location::factory() {
+        zone: &pickup_zone,
+        name: "Kho A".to_owned(),
+    })
+    .await?;
+    let delivery_loc = create!(Location::factory() {
+        zone: &dest_zone,
+        name: "Kho B".to_owned(),
+    })
+    .await?;
+    create!(RouteTravelTime::factory() {
+        from_location: &pickup_loc,
+        to_location: &delivery_loc,
+        standard_minutes: 30_i16,
+    })
+    .await?;
+    let order = create!(Order::factory() {
+        order_code: "ORD-HN-01".to_owned(),
+        order_type: OrderType::External,
+        area: &area,
+        customer: &customer,
+        planned_loading_at: at("2026-09-11T09:00:00+07:00"),
+        total_packages: Some(5),
+        chargeable_weight: Some(Decimal::from(5)),
+    })
+    .await?;
+    let pickup_stop = create!(RouteStop::factory() {
+        order: &order,
+        kind: StopKind::Pickup,
+        sequence: 1_i16,
+        location: &pickup_loc,
+    })
+    .await?;
+    let delivery_stop = create!(RouteStop::factory() {
+        order: &order,
+        kind: StopKind::Delivery,
+        sequence: 1_i16,
+        location: &delivery_loc,
+    })
+    .await?;
+    let vehicle = create!(Vehicle::factory() {
+        plate_number: "20C-04357".to_owned(),
+    })
+    .await?;
+    let trip = create!(Trip::factory() {
+        order: &order,
+        vehicle: &vehicle,
+        status: TripStatus::Completed,
+        started_at: at("2026-09-11T00:30:00+07:00"),
+        delivered_at: at("2026-09-11T02:10:00+07:00"),
+        completed_at: at("2026-09-11T02:10:00+07:00"),
+    })
+    .await?;
+    for (stop, checkpoint_type, time) in [
+        (&pickup_stop, CheckpointType::ArrivedPickup, "2026-09-10T23:50:00+07:00"),
+        (&pickup_stop, CheckpointType::LeftPickup, "2026-09-11T00:30:00+07:00"),
+        (
+            &delivery_stop,
+            CheckpointType::ArrivedDelivery,
+            "2026-09-11T02:00:00+07:00",
+        ),
+        (&delivery_stop, CheckpointType::Completed, "2026-09-11T02:10:00+07:00"),
+    ] {
+        create!(TripCheckpoint::factory() {
+            trip: &trip,
+            stop: stop,
+            checkpoint_type: checkpoint_type,
+            occurred_at: at(time),
+        })
+        .await?;
+    }
+
+    let bytes = app::services::exports::export_trips_xlsx(&[trip.id]).await?;
+    let sheet = read_sheet(&bytes, "DonHangNgoai");
+    let headers = &sheet[1];
+    let data = &sheet[2];
+
+    assert_eq!(cell_text(data, find_col(headers, "Tên khách hàng")), "ASGL");
+    assert_eq!(cell_text(data, find_col(headers, "Mã đơn hàng")), "ORD-HN-01");
+    assert_eq!(cell_text(data, find_col(headers, "Ngày phát sinh")), "10/09/2026");
+    assert_eq!(cell_text(data, find_col(headers, "BSX")), "20C-04357");
+    assert_eq!(cell_text(data, find_col(headers, "Điểm đóng hàng")), "Kho A");
+    assert_eq!(cell_text(data, find_col(headers, "Điểm trả hàng")), "Kho B");
+    assert_eq!(cell_text(data, find_col(headers, "Số Pallet")), "5 Kiện");
+    assert_eq!(cell_text(data, find_col(headers, "Loại hàng")), "GCR");
+    assert_eq!(cell_number(data, find_col(headers, "Trọng tải tính cước")), 5.0);
+    assert_eq!(
+        cell_text(data, find_col(headers, "Thời gian yêu cầu")),
+        "11/09/2026 09:00"
+    );
+    assert_eq!(
+        cell_text(data, find_col(headers, "Thời gian đóng hàng")),
+        "10/09/2026 23:50"
+    );
+    assert_eq!(
+        cell_text(data, find_col(headers, "Thời gian xe chạy")),
+        "11/09/2026 00:30"
+    );
+    assert_eq!(
+        cell_text(data, find_col(headers, "Thời gian di chuyển trung bình")),
+        "11/09/2026 01:00"
+    );
+    assert_eq!(cell_text(data, find_col(headers, "Thời gian đến")), "11/09/2026 02:00");
+    assert_eq!(
+        cell_text(data, find_col(headers, "Thời gian hạ hàng")),
+        "11/09/2026 02:10"
+    );
+    assert_eq!(
+        cell_number(data, find_col(headers, "Thời gian xe đóng hàng (phút)")),
+        40.0
+    );
+    assert_eq!(
+        cell_number(data, find_col(headers, "Thời gian xe di chuyển (phút)")),
+        30.0
+    );
+    assert_eq!(cell_number(data, find_col(headers, "Thời gian vào kho (phút)")), 60.0);
+    assert_eq!(
+        cell_number(data, find_col(headers, "Thời gian xe hạ hàng (phút)")),
+        10.0
+    );
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn external_orders_sheet_splits_multi_point_order_by_delivery_leg(_app: Application) -> laravel::Result<()> {
+    let customer = create!(Customer::factory() { code: "ASGS".to_owned() }).await?;
+    let area = Area::factory().create().await?;
+    let pickup_zone = create!(Zone::factory() { area: &area }).await?;
+    let zone_1 = create!(Zone::factory() { area: &area }).await?;
+    let zone_2 = create!(Zone::factory() { area: &area }).await?;
+    let pickup_loc = create!(Location::factory() {
+        zone: &pickup_zone,
+        name: "Kho lấy".to_owned(),
+    })
+    .await?;
+    let drop_1 = create!(Location::factory() {
+        zone: &zone_1,
+        name: "Điểm 1".to_owned(),
+    })
+    .await?;
+    let drop_2 = create!(Location::factory() {
+        zone: &zone_2,
+        name: "Điểm 2".to_owned(),
+    })
+    .await?;
+    create!(RouteTravelTime::factory() {
+        from_location: &pickup_loc,
+        to_location: &drop_1,
+        standard_minutes: 30_i16,
+    })
+    .await?;
+    create!(RouteTravelTime::factory() {
+        from_location: &drop_1,
+        to_location: &drop_2,
+        standard_minutes: 20_i16,
+    })
+    .await?;
+    let order = create!(Order::factory() {
+        order_code: "ORD-MULTI".to_owned(),
+        order_type: OrderType::External,
+        area: &area,
+        customer: &customer,
+        planned_loading_at: at("2026-09-11T06:00:00+07:00"),
+        total_packages: Some(10),
+        chargeable_weight: Some(Decimal::from(7)),
+    })
+    .await?;
+    let pickup_stop = create!(RouteStop::factory() {
+        order: &order,
+        kind: StopKind::Pickup,
+        sequence: 1_i16,
+        location: &pickup_loc,
+    })
+    .await?;
+    let stop_1 = create!(RouteStop::factory() {
+        order: &order,
+        kind: StopKind::Delivery,
+        sequence: 1_i16,
+        location: &drop_1,
+    })
+    .await?;
+    let stop_2 = create!(RouteStop::factory() {
+        order: &order,
+        kind: StopKind::Delivery,
+        sequence: 2_i16,
+        location: &drop_2,
+    })
+    .await?;
+    let vehicle = create!(Vehicle::factory() {
+        plate_number: "20C-04357".to_owned(),
+    })
+    .await?;
+    let trip = create!(Trip::factory() {
+        order: &order,
+        vehicle: &vehicle,
+        status: TripStatus::Completed,
+        delivered_at: at("2026-09-11T08:10:00+07:00"),
+        completed_at: at("2026-09-11T08:10:00+07:00"),
+    })
+    .await?;
+    for (stop, checkpoint_type, time) in [
+        (&pickup_stop, CheckpointType::ArrivedPickup, "2026-09-11T05:45:00+07:00"),
+        (&pickup_stop, CheckpointType::LeftPickup, "2026-09-11T06:30:00+07:00"),
+        (&stop_1, CheckpointType::ArrivedDelivery, "2026-09-11T07:30:00+07:00"),
+        (&stop_1, CheckpointType::Completed, "2026-09-11T07:40:00+07:00"),
+        (&stop_2, CheckpointType::ArrivedDelivery, "2026-09-11T08:00:00+07:00"),
+        (&stop_2, CheckpointType::Completed, "2026-09-11T08:10:00+07:00"),
+    ] {
+        create!(TripCheckpoint::factory() {
+            trip: &trip,
+            stop: stop,
+            checkpoint_type: checkpoint_type,
+            occurred_at: at(time),
+        })
+        .await?;
+    }
+
+    let bytes = app::services::exports::export_trips_xlsx(&[trip.id]).await?;
+    let sheet = read_sheet(&bytes, "DonHangNgoai");
+    let banner_index = sheet
+        .iter()
+        .position(|row| matches!(row.first(), Some(Data::String(text)) if text.contains("NHIỀU ĐIỂM")))
+        .expect("multi-point banner");
+    let headers = &sheet[banner_index + 1];
+    let row_1 = &sheet[banner_index + 2];
+    let row_2 = &sheet[banner_index + 3];
+
+    assert_eq!(cell_text(row_1, find_col(headers, "Mã đơn hàng")), "ORD-MULTI");
+    assert_eq!(cell_text(row_1, find_col(headers, "Ngày phát sinh")), "11/09/2026");
+    assert_eq!(cell_text(row_1, find_col(headers, "BSX")), "20C-04357");
+    assert_eq!(cell_text(row_1, find_col(headers, "Điểm đóng hàng")), "Kho lấy");
+    assert_eq!(cell_text(row_1, find_col(headers, "Điểm trả hàng")), "Điểm 1");
+    assert_eq!(cell_text(row_1, find_col(headers, "Số Pallet")), "10 Kiện");
+    assert_eq!(cell_number(row_1, find_col(headers, "Trọng tải tính cước")), 7.0);
+    assert_eq!(
+        cell_text(row_1, find_col(headers, "Thời gian di chuyển trung bình")),
+        "11/09/2026 07:00"
+    );
+    assert_eq!(cell_text(row_1, find_col(headers, "Thời gian đến")), "11/09/2026 07:30");
+    assert_eq!(
+        cell_text(row_1, find_col(headers, "Thời gian hạ hàng")),
+        "11/09/2026 07:40"
+    );
+    assert_eq!(
+        cell_number(row_1, find_col(headers, "Thời gian xe đóng hàng (phút)")),
+        45.0
+    );
+    assert_eq!(
+        cell_number(row_1, find_col(headers, "Thời gian xe di chuyển (phút)")),
+        30.0
+    );
+    assert_eq!(cell_number(row_1, find_col(headers, "Thời gian vào kho (phút)")), 30.0);
+    assert_eq!(
+        cell_number(row_1, find_col(headers, "Thời gian xe hạ hàng (phút)")),
+        10.0
+    );
+
+    assert_eq!(cell_text(row_2, find_col(headers, "Mã đơn hàng")), "ORD-MULTI");
+    assert_eq!(cell_text(row_2, find_col(headers, "Ngày phát sinh")), "11/09/2026");
+    assert_eq!(cell_text(row_2, find_col(headers, "BSX")), "");
+    assert_eq!(cell_text(row_2, find_col(headers, "Điểm đóng hàng")), "");
+    assert_eq!(cell_text(row_2, find_col(headers, "Điểm trả hàng")), "Điểm 2");
+    assert_eq!(
+        cell_text(row_2, find_col(headers, "Thời gian di chuyển trung bình")),
+        "11/09/2026 08:00"
+    );
+    assert_eq!(
+        cell_number(row_2, find_col(headers, "Thời gian xe di chuyển (phút)")),
+        20.0
+    );
+    assert_eq!(cell_number(row_2, find_col(headers, "Thời gian vào kho (phút)")), 0.0);
+    assert_eq!(
+        cell_number(row_2, find_col(headers, "Thời gian xe hạ hàng (phút)")),
+        10.0
+    );
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn driver_wait_breakdown_includes_travel_interval(_app: Application) -> laravel::Result<()> {
+    let user = create!(User::factory() { name: "Tài".to_owned() }).await?;
+    let driver = create!(Driver::factory() { user: &user }).await?;
+    let vehicle = create!(Vehicle::factory() {
+        plate_number: "29C-55555".to_owned(),
+    })
+    .await?;
+    let order = Order::factory().create().await?;
+    let pickup_stop = create!(RouteStop::factory() {
+        order: &order,
+        kind: StopKind::Pickup,
+        sequence: 1_i16,
+    })
+    .await?;
+    let delivery_stop = create!(RouteStop::factory() {
+        order: &order,
+        kind: StopKind::Delivery,
+        sequence: 1_i16,
+    })
+    .await?;
+    let trip = create!(Trip::factory() {
+        order: &order,
+        vehicle: &vehicle,
+        status: TripStatus::Completed,
+        delivered_at: at("2026-06-01T10:00:00+07:00"),
+        completed_at: at("2026-06-01T10:00:00+07:00"),
+    })
+    .await?;
+    for (stop, checkpoint_type, time) in [
+        (&pickup_stop, CheckpointType::ArrivedPickup, "2026-06-01T08:00:00+07:00"),
+        (&pickup_stop, CheckpointType::LeftPickup, "2026-06-01T08:30:00+07:00"),
+        (
+            &delivery_stop,
+            CheckpointType::ArrivedDelivery,
+            "2026-06-01T09:30:00+07:00",
+        ),
+        (&delivery_stop, CheckpointType::Completed, "2026-06-01T10:00:00+07:00"),
+    ] {
+        create!(TripCheckpoint::factory() {
+            trip: &trip,
+            stop: stop,
+            checkpoint_type: checkpoint_type,
+            occurred_at: at(time),
+        })
+        .await?;
+    }
+    create!(TripLeg::factory() {
+        trip: &trip,
+        driver: &driver,
+        sequence: 1_i16,
+        start_km: km(1_000),
+        end_km: km(1_050),
+        loaded_km: km(50),
+        started_at: at("2026-06-01T08:00:00+07:00"),
+        ended_at: at("2026-06-01T10:00:00+07:00"),
+    })
+    .await?;
+
+    let bytes = app::services::exports::export_trips_xlsx(&[trip.id]).await?;
+    let sheet = read_sheet(&bytes, "TongHopChuyen");
+    let detail = cell_text(&sheet[1], 9);
+    assert!(detail.contains("Tài: 120'"), "detail was: {detail}");
+    assert!(detail.contains("Di chuyển 08:30–09:30 (60')"), "detail was: {detail}");
 
     Ok(())
 }

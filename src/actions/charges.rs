@@ -91,10 +91,12 @@ pub async fn calculate(trip_id: u64) -> laravel::Result<TripCharge> {
         };
 
         let normalized_rate_type = normalize_rate_type(order.rate_type.as_deref());
-        let chargeable_tonnage = existing_charge
-            .as_ref()
-            .and_then(|charge| charge.chargeable_tonnage.clone())
-            .or_else(|| vehicle.load_capacity.clone());
+        let chargeable_tonnage = sanitize_chargeable_tonnage(
+            existing_charge
+                .as_ref()
+                .and_then(|charge| charge.chargeable_tonnage.as_ref())
+                .or(vehicle.load_capacity.as_ref()),
+        );
         let is_return_load = order.is_return_load;
         let return_load_percent = existing_charge
             .as_ref()
@@ -180,19 +182,31 @@ pub async fn calculate(trip_id: u64) -> laravel::Result<TripCharge> {
         })
         .await?;
 
-        let auto_fees =
-            build_auto_fees(&order, &pickup_stops, &delivery_stops, &locations, base_price.as_ref()).await?;
-
-        let manual_fees_total = match &existing_charge {
+        let manual_fees = match &existing_charge {
             Some(charge) => {
-                let existing_fees = TripChargeFee::query()
+                TripChargeFee::query()
+                    .with(TripChargeFee::fee_type)
                     .filter(TripChargeFee::trip_charge_id.eq(charge.id) & TripChargeFee::is_auto.eq(false))
                     .get()
-                    .await?;
-                existing_fees.into_iter().map(|fee| fee.amount).sum()
+                    .await?
             }
-            None => Decimal::from(0),
+            None => Vec::new(),
         };
+        let manual_fee_codes: HashSet<String> = manual_fees
+            .iter()
+            .filter_map(|fee| fee.fee_type.try_loaded().map(|fee_type| fee_type.code.clone()))
+            .collect();
+        let manual_fees_total: Decimal = manual_fees.into_iter().map(|fee| fee.amount).sum();
+
+        let auto_fees = build_auto_fees(
+            &order,
+            &pickup_stops,
+            &delivery_stops,
+            &locations,
+            base_price.as_ref(),
+            &manual_fee_codes,
+        )
+        .await?;
         let auto_fees_total: Decimal = auto_fees.iter().map(|fee| fee.amount.clone()).sum();
         let other_fees_total = manual_fees_total + auto_fees_total;
 
@@ -342,11 +356,12 @@ pub async fn refresh_waiting(trip_id: u64) -> laravel::Result<bool> {
                 .unwrap_or_else(|| laravel::now().timestamp()),
         );
 
+        let chargeable_tonnage = sanitize_chargeable_tonnage(charge.chargeable_tonnage.as_ref());
         let waiting_plan = build_waiting_plan(WaitingInput {
             order: &order,
             area: &area,
             pricing_method,
-            chargeable_tonnage: charge.chargeable_tonnage.as_ref(),
+            chargeable_tonnage: chargeable_tonnage.as_ref(),
             surcharge_type: charge.surcharge_type.as_deref(),
             notes: &notes,
             pickup_stops: &pickup_stops,
@@ -446,11 +461,12 @@ pub async fn set_waiting_mode(trip_charge_wait_id: u64, mode: WaitingMode) -> la
                 .unwrap_or_else(|| laravel::now().timestamp()),
         );
 
+        let chargeable_tonnage = sanitize_chargeable_tonnage(charge.chargeable_tonnage.as_ref());
         let waiting_plan = build_waiting_plan(WaitingInput {
             order: &order,
             area: &area,
             pricing_method,
-            chargeable_tonnage: charge.chargeable_tonnage.as_ref(),
+            chargeable_tonnage: chargeable_tonnage.as_ref(),
             surcharge_type: charge.surcharge_type.as_deref(),
             notes: &notes,
             pickup_stops: &pickup_stops,
@@ -577,6 +593,55 @@ fn normalize_rate_type(rate_type: Option<&str>) -> String {
     match rate_type.map(str::trim) {
         None | Some("" | "Chuẩn") => String::new(),
         Some(other) => other.to_owned(),
+    }
+}
+
+/// Chặn tràn cột `trip_charges.chargeable_tonnage` (`decimal(5,2)`): chỉ nhận `0..=999.99`, làm tròn 2 chữ số.
+#[must_use]
+pub fn sanitize_chargeable_tonnage(value: Option<&Decimal>) -> Option<Decimal> {
+    let value = value?.round(2);
+    let max: Decimal = "999.99".parse().expect("valid decimal");
+    if value < Decimal::from(0) || value > max {
+        None
+    } else {
+        Some(value)
+    }
+}
+
+fn is_vehicle_waiting_tier(value: &Decimal) -> bool {
+    ["1.25", "2.5", "3.5", "5.0", "8.0"]
+        .iter()
+        .any(|tier| value == &tier.parse::<Decimal>().expect("valid decimal"))
+}
+
+/// Quy đổi trọng lượng tính cước (tấn) của đơn theo khoảng cân sang bậc tải trọng xe để tra phí chờ.
+fn waiting_tonnage_for_by_weight(
+    total_kg_tons: Option<&Decimal>,
+    chargeable_tonnage: Option<&Decimal>,
+) -> Option<Decimal> {
+    let from_weight = total_kg_tons.filter(|weight| **weight > Decimal::from(0));
+    let weight = match from_weight {
+        Some(weight) => weight.clone(),
+        None => {
+            let fallback = chargeable_tonnage?.clone();
+            if fallback <= Decimal::from(0) || is_vehicle_waiting_tier(&fallback) {
+                return (fallback > Decimal::from(0)).then_some(fallback);
+            }
+            fallback
+        }
+    };
+
+    let tier = |text: &str| text.parse::<Decimal>().expect("valid decimal");
+    if weight < Decimal::from(2) {
+        Some(tier("2.5"))
+    } else if weight < Decimal::from(3) {
+        Some(tier("3.5"))
+    } else if weight < Decimal::from(4) {
+        Some(tier("5.0"))
+    } else if weight <= Decimal::from(7) {
+        Some(tier("8.0"))
+    } else {
+        chargeable_tonnage.cloned()
     }
 }
 
@@ -837,6 +902,11 @@ async fn build_waiting_plan(input: WaitingInput<'_>) -> laravel::Result<WaitingP
     };
 
     let trip_surcharge = normalize_opt_str(input.surcharge_type);
+    let waiting_tonnage = match input.pricing_method {
+        PricingMethod::ByWeightRange => waiting_tonnage_for_by_weight(total_kg_tons.as_ref(), input.chargeable_tonnage),
+        PricingMethod::ByVehicle => input.chargeable_tonnage.cloned(),
+    };
+    let waiting_tonnage_ref = waiting_tonnage.as_ref();
 
     #[derive(Hash, PartialEq, Eq)]
     struct GroupKey {
@@ -904,12 +974,7 @@ async fn build_waiting_plan(input: WaitingInput<'_>) -> laravel::Result<WaitingP
 
             let customer_rank = i32::from(rate.customer_id.is_some());
 
-            let Some(tier) = select_waiting_tier(
-                &rate.tiers,
-                input.pricing_method,
-                input.chargeable_tonnage,
-                total_kg_tons.as_ref(),
-            ) else {
+            let Some(tier) = select_waiting_tier(&rate.tiers, input.pricing_method, waiting_tonnage_ref) else {
                 continue;
             };
 
@@ -1038,7 +1103,6 @@ fn select_waiting_tier<'a>(
     tiers: &'a [WaitingFeeTier],
     pricing_method: PricingMethod,
     chargeable_tonnage: Option<&Decimal>,
-    total_kg_tons: Option<&Decimal>,
 ) -> Option<&'a WaitingFeeTier> {
     let fixed_tiers: Vec<&WaitingFeeTier> = tiers.iter().filter(|tier| tier.tonnage.is_some()).collect();
     let range_tiers: Vec<&WaitingFeeTier> = tiers.iter().filter(|tier| tier.from_ton.is_some()).collect();
@@ -1060,17 +1124,9 @@ fn select_waiting_tier<'a>(
     };
 
     match pricing_method {
-        PricingMethod::ByWeightRange => {
-            if let Some(kg_tons) = total_kg_tons {
-                find_range(Some(kg_tons))
-                    .or_else(|| find_fixed(chargeable_tonnage))
-                    .or_else(any_weight)
-            } else {
-                find_fixed(chargeable_tonnage)
-                    .or_else(|| find_range(chargeable_tonnage))
-                    .or_else(any_weight)
-            }
-        }
+        PricingMethod::ByWeightRange => find_fixed(chargeable_tonnage)
+            .or_else(|| find_range(chargeable_tonnage))
+            .or_else(any_weight),
         PricingMethod::ByVehicle => find_fixed(chargeable_tonnage).or_else(any_weight).or_else(|| {
             if fixed_tiers.is_empty() {
                 find_range(chargeable_tonnage)
@@ -1149,6 +1205,7 @@ async fn build_auto_fees(
     delivery_stops: &[&RouteStop],
     locations: &HashMap<u64, Location>,
     base_price: Option<&Decimal>,
+    manual_fee_codes: &HashSet<String>,
 ) -> laravel::Result<Vec<PlannedAutoFee>> {
     let rates = FeeRate::query()
         .with((FeeRate::fee_type, FeeRate::places))
@@ -1174,7 +1231,7 @@ async fn build_auto_fees(
 
     let mut by_fee_type: HashMap<u64, Vec<Candidate<'_>>> = HashMap::new();
     for rate in &rates {
-        if !rate.fee_type.is_active {
+        if !rate.fee_type.is_active || manual_fee_codes.contains(&rate.fee_type.code) {
             continue;
         }
         if rate.pickup_location_id.is_some() && first_pickup_location_id != rate.pickup_location_id {

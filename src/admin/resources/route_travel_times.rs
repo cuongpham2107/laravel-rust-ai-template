@@ -210,7 +210,11 @@ impl halogen::ResourceHooks for RouteTravelTimeResource {
     }
 
     async fn delete_record(record: RouteTravelTime, _user: &User) -> laravel::Result<()> {
-        db_errors::map_delete(record.delete().await)
+        db_errors::map_delete(record.delete().await)?;
+        crate::jobs::charges::RecalculateWaitingAfterBenchmarkChange
+            .dispatch()
+            .await?;
+        Ok(())
     }
 
     fn created_notification(_record: &RouteTravelTime) -> Option<Notification> {

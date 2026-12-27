@@ -5,8 +5,9 @@ use app::actions::settlements::settle;
 use app::admin::pages::TripStatisticsReport;
 use app::admin::pages::trip_statistics::save_timestamps;
 use app::models::{
-    Area, CargoType, CheckpointType, Customer, DriverShift, Location, Order, OrderType, Role, RouteStop, StopKind,
-    Trip, TripCharge, TripCheckpoint, TripLeg, TripSettlement, TripStatus, User, Vehicle, VehicleType, Zone,
+    ActivityLog, Area, CargoType, CheckpointType, Customer, DriverShift, FreightRate, FreightRateTier, Location, Order,
+    OrderType, PricingMethod, Role, RouteStop, StopKind, Trip, TripCharge, TripCheckpoint, TripLeg, TripSettlement,
+    TripStatus, User, Vehicle, VehicleType, Zone,
 };
 use app::seeders;
 use app::testing::{on_own_database, overlap};
@@ -881,6 +882,430 @@ async fn trip_statistics_paginates_full_filtered_dataset_and_clamps_bounds(app: 
     assert_eq!(props_last["pagination"]["from"].as_u64(), Some(101));
     assert_eq!(props_last["pagination"]["to"].as_u64(), Some(120));
     assert_eq!(props_last["rows"].as_array().unwrap().len(), 20);
+    Ok(())
+}
+
+#[laravel::test]
+async fn bulk_update_customer_reprices_external_trip_and_skips_settled(app: Application) -> laravel::Result<()> {
+    Box::pin(async move {
+        let accountant = user_with_role("Nhân viên thanh toán").await?;
+        let old_customer = Customer::factory().create().await?;
+        let new_customer = create!(Customer::factory() {
+            code: "KH-B".to_owned(),
+            name: "Khách hàng B".to_owned(),
+            fuel_adjustment_percent: vnd(5),
+        })
+        .await?;
+        let area = Area::factory().create().await?;
+        let origin_zone = create!(Zone::factory() { area: &area }).await?;
+        let dest_zone = create!(Zone::factory() { area: &area }).await?;
+        let pickup_loc = create!(Location::factory() { zone: &origin_zone }).await?;
+        let delivery_loc = create!(Location::factory() { zone: &dest_zone }).await?;
+        let vehicle = create!(Vehicle::factory() {
+            vehicle_type: VehicleType::Normal,
+            load_capacity: tons("10"),
+        })
+        .await?;
+        let vehicle2 = create!(Vehicle::factory() {
+            vehicle_type: VehicleType::Normal,
+            load_capacity: tons("10"),
+        })
+        .await?;
+        let rate = create!(FreightRate::factory() {
+            customer: &new_customer,
+            origin_zone: &origin_zone,
+            destination_zone: &dest_zone,
+        })
+        .await?;
+        create!(FreightRateTier::factory() {
+            freight_rate: &rate,
+            vehicle_type: Some(VehicleType::Normal),
+            tonnage: tons("10"),
+            price: vnd(1_500_000),
+        })
+        .await?;
+
+        let order1 = create!(Order::factory() {
+            order_code: "EXT-BULK-1".to_owned(),
+            order_type: OrderType::External,
+            area: &area,
+            customer: &old_customer,
+            creator: &accountant,
+            planned_loading_at: at("2026-12-10T08:00:00+07:00"),
+        })
+        .await?;
+        let order2 = create!(Order::factory() {
+            order_code: "EXT-BULK-2".to_owned(),
+            order_type: OrderType::External,
+            area: &area,
+            customer: &old_customer,
+            creator: &accountant,
+            planned_loading_at: at("2026-12-10T08:00:00+07:00"),
+        })
+        .await?;
+        for order in [&order1, &order2] {
+            create!(RouteStop::factory() {
+                order: order,
+                kind: StopKind::Pickup,
+                sequence: 1_i16,
+                location: &pickup_loc,
+            })
+            .await?;
+            create!(RouteStop::factory() {
+                order: order,
+                kind: StopKind::Delivery,
+                sequence: 1_i16,
+                location: &delivery_loc,
+            })
+            .await?;
+        }
+        let trip1 = create!(Trip::factory() {
+            order: &order1,
+            vehicle: &vehicle,
+            status: TripStatus::Delivered,
+            delivered_at: at("2026-12-10T11:00:00+07:00"),
+        })
+        .await?;
+        create!(TripCharge::factory() {
+            trip: &trip1,
+            customer: &old_customer,
+            base_price: vnd(900_000),
+            adjusted_price: vnd(900_000),
+            subtotal: vnd(900_000),
+            total: vnd(900_000),
+        })
+        .await?;
+        let trip2 = create!(Trip::factory() {
+            order: &order2,
+            vehicle: &vehicle2,
+            status: TripStatus::Delivered,
+            delivered_at: at("2026-12-10T11:00:00+07:00"),
+        })
+        .await?;
+        create!(TripCharge::factory() {
+            trip: &trip2,
+            customer: &old_customer,
+            adjusted_price: vnd(900_000),
+            subtotal: vnd(900_000),
+            total: vnd(900_000),
+        })
+        .await?;
+        settle(trip2.id, &accountant).await?;
+
+        let response = app
+            .post("/admin/trip-statistics/bulk-update-customer")
+            .acting_as(&accountant)
+            .json(json!({
+                "customer_id": new_customer.id,
+                "trip_ids": [trip1.id, trip2.id],
+            }))
+            .await;
+        response.assert_ok();
+        let payload: Value = response.json();
+        assert_eq!(payload["updated"].as_u64(), Some(1));
+        assert_eq!(payload["skipped_settled"].as_u64(), Some(1));
+        assert_eq!(payload["missing_price"].as_u64(), Some(0));
+
+        assert_eq!(Order::find_or_fail(order1.id).await?.customer_id, new_customer.id);
+        assert_eq!(Order::find_or_fail(order2.id).await?.customer_id, old_customer.id);
+        let repriced = TripCharge::query()
+            .filter(TripCharge::trip_id.eq(trip1.id))
+            .first_or_fail()
+            .await?;
+        assert_eq!(repriced.customer_id, new_customer.id);
+        assert_eq!(repriced.base_price, Some(vnd(1_500_000)));
+        assert_eq!(repriced.adjusted_price, Some(vnd(1_575_000)));
+        assert_eq!(
+            ActivityLog::query()
+                .filter(ActivityLog::subject_type.eq("order") & ActivityLog::subject_id.eq(order1.id))
+                .count()
+                .await?,
+            1
+        );
+        assert_eq!(
+            ActivityLog::query()
+                .filter(ActivityLog::subject_id.eq(order1.id))
+                .first_or_fail()
+                .await?
+                .actor_id,
+            Some(accountant.id)
+        );
+
+        Ok(())
+    })
+    .await
+}
+
+#[laravel::test]
+async fn bulk_update_customer_reports_missing_price_and_requires_charge_permission_for_external(
+    app: Application,
+) -> laravel::Result<()> {
+    let accountant = user_with_role("Nhân viên thanh toán").await?;
+    let manager = user_with_role("Quản lý điều phối").await?;
+    let old_customer = Customer::factory().create().await?;
+    let new_customer = create!(Customer::factory() { code: "KH-NO-RATE".to_owned() }).await?;
+    let area = Area::factory().create().await?;
+    let vehicle = Vehicle::factory().create().await?;
+    let order = create!(Order::factory() {
+        order_type: OrderType::External,
+        area: &area,
+        customer: &old_customer,
+        creator: &accountant,
+        planned_loading_at: at("2026-12-10T08:00:00+07:00"),
+    })
+    .await?;
+    let trip = create!(Trip::factory() {
+        order: &order,
+        vehicle: &vehicle,
+        status: TripStatus::Delivered,
+        delivered_at: at("2026-12-10T11:00:00+07:00"),
+    })
+    .await?;
+    create!(TripCharge::factory() {
+        trip: &trip,
+        customer: &old_customer,
+        adjusted_price: vnd(900_000),
+        subtotal: vnd(900_000),
+        total: vnd(900_000),
+    })
+    .await?;
+
+    app.post("/admin/trip-statistics/bulk-update-customer")
+        .acting_as(&manager)
+        .json(json!({ "customer_id": new_customer.id, "trip_ids": [trip.id] }))
+        .await
+        .assert_forbidden();
+
+    let response = app
+        .post("/admin/trip-statistics/bulk-update-customer")
+        .acting_as(&accountant)
+        .json(json!({ "customer_id": new_customer.id, "trip_ids": [trip.id] }))
+        .await;
+    response.assert_ok();
+    let payload: Value = response.json();
+    assert_eq!(payload["updated"].as_u64(), Some(1));
+    assert_eq!(payload["missing_price"].as_u64(), Some(1));
+    assert_eq!(Order::find_or_fail(order.id).await?.customer_id, new_customer.id);
+    assert_eq!(
+        TripCharge::query()
+            .filter(TripCharge::trip_id.eq(trip.id))
+            .first_or_fail()
+            .await?
+            .base_price,
+        None
+    );
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn bulk_update_area_updates_unsettled_orders_and_skips_settled(app: Application) -> laravel::Result<()> {
+    let accountant = user_with_role("Nhân viên thanh toán").await?;
+    let customer = Customer::factory().create().await?;
+    let old_area = Area::factory().create().await?;
+    let new_area = create!(Area::factory() { code: "NBA".to_owned(), name: "Nội Bài".to_owned() }).await?;
+    let vehicle = Vehicle::factory().create().await?;
+    let vehicle2 = Vehicle::factory().create().await?;
+
+    let order1 = create!(Order::factory() {
+        area: &old_area,
+        customer: &customer,
+        creator: &accountant,
+    })
+    .await?;
+    let trip1 = create!(Trip::factory() {
+        order: &order1,
+        vehicle: &vehicle,
+    })
+    .await?;
+    let order2 = create!(Order::factory() {
+        area: &old_area,
+        customer: &customer,
+        creator: &accountant,
+    })
+    .await?;
+    let trip2 = create!(Trip::factory() {
+        order: &order2,
+        vehicle: &vehicle2,
+    })
+    .await?;
+    create!(TripSettlement::factory() {
+        trip: &trip2,
+        customer: &customer,
+    })
+    .await?;
+
+    let response = app
+        .post("/admin/trip-statistics/bulk-update-area")
+        .acting_as(&accountant)
+        .json(json!({
+            "area_id": new_area.id,
+            "trip_ids": [trip1.id, trip2.id],
+        }))
+        .await;
+    response.assert_ok();
+    let payload: Value = response.json();
+    assert_eq!(payload["updated"].as_u64(), Some(1));
+    assert_eq!(payload["skipped_settled"].as_u64(), Some(1));
+    assert_eq!(Order::find_or_fail(order1.id).await?.area_id, new_area.id);
+    assert_eq!(Order::find_or_fail(order2.id).await?.area_id, old_area.id);
+    assert_eq!(
+        ActivityLog::query()
+            .filter(ActivityLog::subject_type.eq("order") & ActivityLog::subject_id.eq(order1.id))
+            .count()
+            .await?,
+        1
+    );
+
+    app.post("/admin/trip-statistics/bulk-update-area")
+        .acting_as(&User::factory().create().await?)
+        .json(json!({ "area_id": new_area.id, "trip_ids": [trip1.id] }))
+        .await
+        .assert_forbidden();
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn trip_statistics_customer_filter_only_lists_customers_with_trips_and_exposes_cargo_type(
+    app: Application,
+) -> laravel::Result<()> {
+    let accountant = user_with_role("Nhân viên thanh toán").await?;
+    app.travel_to(at("2026-12-10T10:00:00+07:00"));
+    let customer_a = create!(Customer::factory() { code: "CUS-A".to_owned(), name: "Khách A".to_owned() }).await?;
+    let customer_b = create!(Customer::factory() { code: "CUS-B".to_owned(), name: "Khách B".to_owned() }).await?;
+    let area = Area::factory().create().await?;
+    let vehicle = Vehicle::factory().create().await?;
+    let order_a = create!(Order::factory() {
+        order_type: OrderType::Hhhk,
+        cargo_type: CargoType::Dgr,
+        area: &area,
+        customer: &customer_a,
+        creator: &accountant,
+        planned_loading_at: at("2026-12-10T08:00:00+07:00"),
+    })
+    .await?;
+    create!(Trip::factory() {
+        order: &order_a,
+        vehicle: &vehicle,
+        status: TripStatus::Completed,
+        started_at: at("2026-12-10T08:00:00+07:00"),
+        delivered_at: at("2026-12-10T09:00:00+07:00"),
+        completed_at: at("2026-12-10T09:00:00+07:00"),
+    })
+    .await?;
+    let order_b = create!(Order::factory() {
+        order_type: OrderType::External,
+        area: &area,
+        customer: &customer_b,
+        creator: &accountant,
+        planned_loading_at: at("2026-12-10T08:00:00+07:00"),
+    })
+    .await?;
+    create!(Trip::factory() {
+        order: &order_b,
+        vehicle: &vehicle,
+        status: TripStatus::Completed,
+        started_at: at("2026-12-10T08:00:00+07:00"),
+        delivered_at: at("2026-12-10T09:00:00+07:00"),
+        completed_at: at("2026-12-10T09:00:00+07:00"),
+    })
+    .await?;
+
+    let hhhk_page = app
+        .get("/admin/trip-statistics?preset=this_month&order_type=HHHK&per_page=50")
+        .acting_as(&accountant)
+        .await
+        .assert_ok()
+        .assert_halogen();
+    let hhhk_props = hhhk_page.page().props["props"].clone();
+    let hhhk_customer_ids: Vec<u64> = hhhk_props["options"]["customers"]
+        .as_array()
+        .expect("customers")
+        .iter()
+        .filter_map(|row| row["id"].as_u64())
+        .collect();
+    assert_eq!(hhhk_customer_ids, vec![customer_a.id]);
+    assert_eq!(hhhk_props["rows"][0]["cargo_type"].as_str(), Some("DGR"));
+    assert_eq!(hhhk_props["permissions"]["can_edit_orders"].as_bool(), Some(true));
+
+    let external_page = app
+        .get("/admin/trip-statistics?preset=this_month&order_type=external&per_page=50")
+        .acting_as(&accountant)
+        .await
+        .assert_ok()
+        .assert_halogen();
+    let external_props = external_page.page().props["props"].clone();
+    let external_customer_ids: Vec<u64> = external_props["options"]["customers"]
+        .as_array()
+        .expect("customers")
+        .iter()
+        .filter_map(|row| row["id"].as_u64())
+        .collect();
+    assert_eq!(external_customer_ids, vec![customer_b.id]);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn route_rate_preview_returns_existing_tiers_and_requires_charge_edit_permission(
+    app: Application,
+) -> laravel::Result<()> {
+    let accountant = user_with_role("Nhân viên thanh toán").await?;
+    let manager = user_with_role("Quản lý điều phối").await?;
+    let customer = Customer::factory().create().await?;
+    let area = Area::factory().create().await?;
+    let origin_zone = create!(Zone::factory() { area: &area }).await?;
+    let dest_zone = create!(Zone::factory() { area: &area }).await?;
+    let rate = create!(FreightRate::factory() {
+        customer: &customer,
+        origin_zone: &origin_zone,
+        destination_zone: &dest_zone,
+        cargo_type: CargoType::Gcr,
+        rate_type: String::new(),
+        pricing_method: PricingMethod::ByVehicle,
+    })
+    .await?;
+    create!(FreightRateTier::factory() {
+        freight_rate: &rate,
+        vehicle_type: Some(VehicleType::Normal),
+        tonnage: tons("1.25"),
+        price: vnd(1_500_000),
+    })
+    .await?;
+
+    let url = format!(
+        "/admin/trip-statistics/route-rate-preview?customer_id={}&origin_zone_id={}&destination_zone_id={}&cargo_type=GCR&rate_type=",
+        customer.id, origin_zone.id, dest_zone.id
+    );
+    let response = app.get(&url).acting_as(&accountant).await;
+    response.assert_ok();
+    let payload: Value = response.json();
+    assert_eq!(payload["found"].as_bool(), Some(true));
+    assert_eq!(payload["rate_id"].as_u64(), Some(rate.id));
+    let tiers = payload["tiers"].as_array().expect("tiers");
+    assert_eq!(tiers.len(), 1);
+    let price: Decimal = tiers[0]["price"]
+        .as_str()
+        .expect("price string")
+        .parse()
+        .expect("price");
+    assert_eq!(price, vnd(1_500_000));
+    let tonnage: Decimal = tiers[0]["tonnage"].as_str().expect("tonnage").parse().expect("tonnage");
+    assert_eq!(tonnage, tons("1.25"));
+
+    let missing_url = format!(
+        "/admin/trip-statistics/route-rate-preview?customer_id={}&origin_zone_id={}&destination_zone_id={}&cargo_type=DGR&rate_type=",
+        customer.id, origin_zone.id, dest_zone.id
+    );
+    let missing = app.get(&missing_url).acting_as(&accountant).await;
+    missing.assert_ok();
+    let missing_payload: Value = missing.json();
+    assert_eq!(missing_payload["found"].as_bool(), Some(false));
+    assert_eq!(missing_payload["tiers"].as_array().map(Vec::len), Some(0));
+
+    app.get(&url).acting_as(&manager).await.assert_forbidden();
+
     Ok(())
 }
 
