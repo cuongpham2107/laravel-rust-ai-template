@@ -156,6 +156,7 @@ const ACTION_ABILITIES: &[(&str, &str)] = &[
     ),
     ("HandoverTrip::authorize", "TripPolicy::update"),
     ("AssignReceiver::authorize", "TripPolicy::update"),
+    ("AddTripCheckpoint::authorize", "TripPolicy::update"),
     ("EditTripCheckpoint::authorize", "TripPolicy::update"),
     ("DeleteTripCheckpoint::authorize", "TripPolicy::update"),
     ("CancelRunningTrip::authorize", "TripPolicy::update"),

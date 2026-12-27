@@ -1,3 +1,6 @@
+use app::actions::checkpoint_edits::{
+    CheckpointEdit, CheckpointEditError, CheckpointEdits, apply_checkpoint_edits, validate_checkpoint_sequence,
+};
 use app::actions::checkpoints::{self, CheckpointError, DriverDeliveryStop, RecordCheckpoint};
 use app::actions::handovers::{self, HandOver};
 use app::actions::km_reports::{self, NewKmReport};
@@ -5,7 +8,7 @@ use app::actions::shifts::{self, OpenShift};
 use app::actions::trips::TripStatusError;
 use app::models::{
     CheckpointType, Driver, DriverShift, HandoverReason, Order, RouteStop, ShiftType, StopKind, Trip, TripCheckpoint,
-    TripLeg, TripStatus, User, Vehicle, VehicleOwnership,
+    TripKind, TripLeg, TripStatus, User, Vehicle, VehicleOwnership,
 };
 use app::testing::{on_own_database, overlap};
 use laravel::model::{create, update};
@@ -1526,4 +1529,38 @@ async fn completing_and_cancelling_at_once_with_complete_first_rejects_the_cance
         Ok(())
     })
     .await
+}
+
+#[laravel::test]
+async fn admin_validation_rejects_future_mark_and_missing_predecessors(_app: Application) -> laravel::Result<()> {
+    let setup = setup_cargo_trip(km(10_000)).await?;
+    let admin = User::factory().create().await?;
+    let started = create!(TripCheckpoint::factory() {
+        trip: &setup.trip,
+        checkpoint_type: CheckpointType::Started,
+        occurred_at: at("2026-12-20T08:00:00+07:00"),
+    })
+    .await?;
+
+    let error = apply_checkpoint_edits(
+        setup.trip.id,
+        CheckpointEdits::new().edit(CheckpointEdit::new(started.id).adjusted_at(at("2027-01-01T08:00:00+07:00"))),
+        &admin,
+    )
+    .await
+    .expect_err("future adjusted time must be rejected");
+    assert!(matches!(
+        error.downcast_ref::<CheckpointEditError>(),
+        Some(CheckpointEditError::InvalidChain { .. })
+    ));
+
+    let now = at("2026-12-27T08:00:00+07:00");
+    let started_mark = TripCheckpoint::find_or_fail(started.id).await?;
+    assert!(validate_checkpoint_sequence(TripKind::Cargo, std::slice::from_ref(&started_mark), now).is_ok());
+
+    let mut future_mark = started_mark;
+    future_mark.occurred_at = at("2027-01-01T08:00:00+07:00");
+    assert!(validate_checkpoint_sequence(TripKind::Cargo, &[future_mark], now).is_err());
+
+    Ok(())
 }

@@ -3,11 +3,14 @@ use app::actions::maintenance::{
     create_job_with_trip, sync_from_trip_status, update_planned_trip,
 };
 use app::actions::trips;
+use app::admin::resources::{CreateBdscTripAction, CreateBdscTripInput, TripResource};
 use app::models::{
-    Driver, Location, MaintenanceJobType, MaintenancePriority, MaintenanceStatus, RouteStop, StopKind, Trip, TripKind,
-    TripStatus, User, Vehicle, VehicleAvailability, VehicleMaintenanceJob,
+    Driver, Location, MaintenanceJobType, MaintenancePriority, MaintenanceStatus, Role, RouteStop, StopKind, Trip,
+    TripKind, TripStatus, User, Vehicle, VehicleAvailability, VehicleMaintenanceJob,
 };
+use app::seeders;
 use app::testing::{on_own_database, overlap};
+use halogen::testing::prelude::*;
 use laravel::model::create;
 use laravel::numeric::Decimal;
 use laravel::testing::prelude::*;
@@ -377,6 +380,58 @@ async fn rejects_blank_or_overlong_maintenance_job_title(_app: Application) -> l
         .await;
         assert_maintenance_error(error, MaintenanceError::InvalidTitle);
     }
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn bdsc_created_from_trip_resource_always_links_a_maintenance_job(app: Application) -> laravel::Result<()> {
+    seeders::roles().await?;
+    let admin = create!(User::factory() { is_active: true }).await?;
+    let role = Role::query()
+        .filter(Role::name.eq("Quản lý điều phối"))
+        .first_or_fail()
+        .await?;
+    app::actions::roles::sync_user_roles(admin.id, &[role.id]).await?;
+    let vehicle = create!(Vehicle::factory() { plate_number: "29C-BDSC-01" }).await?;
+    let workshop = create!(Location::factory().workshop() { name: "Xưởng BDSC" }).await?;
+
+    app.halogen()
+        .call_resource_action::<TripResource, CreateBdscTripAction>(CreateBdscTripInput {
+            vehicle_id: vehicle.id,
+            driver_id: None,
+            destination_location_id: Some(workshop.id),
+            planned_at: Some(at("2026-12-28T08:00:00+07:00")),
+            note: Some("Bảo dưỡng phanh".to_owned()),
+            maintenance_types: vec!["repair".to_owned()],
+            mode: "plan".to_owned(),
+        })
+        .acting_as(&admin)
+        .follow_redirects()
+        .await
+        .assert_halogen();
+
+    let trip = Trip::query()
+        .filter(Trip::kind.eq(TripKind::Maintenance))
+        .first_or_fail()
+        .await?;
+    assert_eq!(trip.status, TripStatus::Pending);
+    let job_id = trip
+        .maintenance_job_id
+        .expect("BDSC trip must always link a maintenance job");
+    let job = VehicleMaintenanceJob::find_or_fail(job_id).await?;
+    assert_eq!(job.vehicle_id, vehicle.id);
+    assert_eq!(job.job_type, MaintenanceJobType::Repair);
+    assert_eq!(job.status, MaintenanceStatus::Pending);
+    assert_eq!(job.planned_date.to_string(), "2026-12-28");
+    assert_eq!(job.notes.as_deref(), Some("Bảo dưỡng phanh"));
+    assert_eq!(
+        Trip::query()
+            .filter(Trip::maintenance_job_id.eq(job.id))
+            .count()
+            .await?,
+        1
+    );
 
     Ok(())
 }

@@ -20,6 +20,9 @@ function re(e) {
 		case "maintenance": return "bg-amber-50 text-amber-800";
 		case "off": return "bg-slate-200 text-slate-700";
 		case "planned": return "bg-violet-100 text-violet-800";
+		case "completed": return "bg-emerald-100 text-emerald-800";
+		case "cancelled": return "bg-rose-100 text-rose-700";
+		case "waiting": return "bg-slate-100 text-slate-700";
 		default: return "bg-slate-100 text-slate-700";
 	}
 }
@@ -34,77 +37,77 @@ function ae(e) {
 	return [t ? t[1] : "", n ? `${n[3]}/${n[2]}` : ""].filter(Boolean).join(" ") || e;
 }
 function v({ props: v }) {
-	let [oe, y] = l(!1), [b, x] = l(null), [S, C] = l(null), [w, T] = l(null), [se, ce] = l(!1), [le, E] = l(null), [ue, D] = l(null), [O, de] = l(v.date), [k, fe] = l(v.statusFilter ?? ""), [A, pe] = l(v.filters.areaId ? String(v.filters.areaId) : ""), [me, he] = l(v.filters.vehicleStatus ?? ""), [ge, _e] = l(v.filters.vehicleType ?? ""), [j, ve] = l(v.filters.ownership ?? ""), [M, ye] = l(v.filters.orderType ?? ""), [N, be] = l(v.filters.customerId ? String(v.filters.customerId) : ""), [P, xe] = l(v.filters.shift ?? ""), [F, Se] = l(v.filters.search ?? ""), [I, Ce] = l("control"), [we, Te] = l(30), [Ee, De] = l(!1), L = ne(!1), [R, z] = l(null), [B, V] = l(null), [H, U] = l(null), [W, G] = l(null), [K, q] = l(null), [J, Y] = l(null), [X, Z] = l(null), Q = async () => {
+	let [oe, se] = l(!1), [y, ce] = l(null), [b, x] = l(null), [S, C] = l(null), [le, ue] = l(!1), [de, w] = l(null), [fe, T] = l(null), [E, pe] = l(v.date), [D, me] = l(v.statusFilter ?? ""), [O, he] = l(v.filters.areaId ? String(v.filters.areaId) : ""), [ge, _e] = l(v.filters.vehicleStatus ?? ""), [ve, ye] = l(v.filters.vehicleType ?? ""), [k, be] = l(v.filters.ownership ?? ""), [A, xe] = l(v.filters.orderType ?? ""), [j, Se] = l(v.filters.customerId ? String(v.filters.customerId) : ""), [M, Ce] = l(v.filters.shift ?? ""), [N, we] = l(v.filters.search ?? ""), [P, Te] = l(""), [F, Ee] = l("control"), [De, Oe] = l(30), [ke, Ae] = l(!1), I = ne(!1), [L, R] = l(null), [z, B] = l(null), [V, H] = l(null), [U, W] = l(null), [G, K] = l(null), [q, J] = l(null), [Y, X] = l(null), Z = async () => {
 		c.reload({ only: ["props"] });
-	}, $ = async (t) => {
-		D(null);
+	}, Q = async (t) => {
+		T(null);
 		try {
 			await t();
 		} catch (t) {
-			D(e(t) ?? "Không thực hiện được thao tác.");
+			T(e(t) ?? "Không thực hiện được thao tác.");
 		}
-	}, Oe = () => {
-		L.current || (L.current = !0, De(!0), c.reload({
+	}, je = () => {
+		I.current || (I.current = !0, Ae(!0), c.reload({
 			only: ["props"],
 			onFinish: () => {
-				L.current = !1, De(!1), Te(30);
+				I.current = !1, Ae(!1), Oe(30);
 			}
 		}));
 	};
 	te(() => {
 		let e = window.setInterval(() => {
-			document.hidden || Te((e) => e <= 1 ? (Oe(), 30) : e - 1);
+			document.hidden || Oe((e) => e <= 1 ? (je(), 30) : e - 1);
 		}, 1e3);
 		return () => window.clearInterval(e);
 	}, []);
-	let ke = async (e = O, t = k) => {
+	let Me = async (e = E, t = D) => {
 		let n = {};
-		e && (n.date = e), t && (n.status = t), A && (n.area_id = A), me && (n.vehicle_status = me), ge && (n.vehicle_type = ge), j && (n.ownership = j), M && (n.order_type = M), N && (n.customer_id = N), P && (n.shift = P), F.trim() && (n.search = F.trim()), c.get(window.location.pathname, n, {
+		e && (n.date = e), t && (n.status = t), O && (n.area_id = O), ge && (n.vehicle_status = ge), ve && (n.vehicle_type = ve), k && (n.ownership = k), A && (n.order_type = A), j && (n.customer_id = j), M && (n.shift = M), N.trim() && (n.search = N.trim()), c.get(window.location.pathname, n, {
 			only: ["props"],
 			preserveState: !0,
 			preserveScroll: !0
 		});
-	}, Ae = async (e) => {
-		await $(async () => {
+	}, Ne = async (e) => {
+		await Q(async () => {
 			let n = await t({
 				method: "post",
 				url: v.handlers.vehicleTripModal,
 				data: { vehicle_id: e.id }
 			});
-			V({
+			B({
 				vehicle: e,
 				data: n
 			});
 		});
-	}, je = async (e) => {
-		await $(async () => {
+	}, Pe = async (e) => {
+		await Q(async () => {
 			let n = await t({
 				method: "post",
 				url: v.handlers.vehicleGpsModal,
 				data: { vehicle_id: e.id }
 			});
-			z({
+			R({
 				vehicle: e,
 				data: n
 			});
 		});
-	}, Me = async (e) => {
-		e.tripId ? await $(async () => {
+	}, Fe = async (e) => {
+		e.tripId ? await Q(async () => {
 			let n = await t({
 				method: "post",
 				url: v.handlers.tripTimelineModal,
 				data: { trip_id: e.tripId }
 			});
-			U(n);
-		}) : D("Xe chưa có chuyến để xem hành trình.");
-	}, Ne = async (e) => {
-		e.tripId ? await $(async () => {
+			H(n);
+		}) : T("Xe chưa có chuyến để xem hành trình.");
+	}, Ie = async (e) => {
+		e.tripId ? await Q(async () => {
 			let n = await t({
 				method: "post",
 				url: v.handlers.tripTimelineModal,
 				data: { trip_id: e.tripId }
 			});
-			G({
+			W({
 				tripId: n.tripId,
 				note: n.note ?? "",
 				plannedAt: n.plannedAt ?? "",
@@ -115,51 +118,51 @@ function v({ props: v }) {
 					kmReading: e.kmReading ?? ""
 				}))
 			});
-		}) : D("Xe chưa có chuyến để sửa.");
-	}, Pe = async (e) => {
-		e.preventDefault(), W && await $(async () => {
+		}) : T("Xe chưa có chuyến để sửa.");
+	}, Le = async (e) => {
+		e.preventDefault(), U && await Q(async () => {
 			await t({
 				method: "post",
 				url: v.handlers.editTripModal,
 				data: {
-					trip_id: W.tripId,
-					note: W.note,
-					planned_at: W.plannedAt.trim() || null,
-					checkpoints: W.checkpoints.filter((e) => e.adjustedAt.trim() || e.kmReading.trim()).map((e) => ({
+					trip_id: U.tripId,
+					note: U.note,
+					planned_at: U.plannedAt.trim() || null,
+					checkpoints: U.checkpoints.filter((e) => e.adjustedAt.trim() || e.kmReading.trim()).map((e) => ({
 						checkpoint_id: e.checkpointId,
 						adjusted_at: e.adjustedAt.trim() || null,
 						km_reading: e.kmReading.trim() || null
 					}))
 				}
-			}), G(null), E("Đã cập nhật chuyến và mốc."), await Q();
+			}), W(null), w("Đã cập nhật chuyến và mốc."), await Z();
 		});
-	}, Fe = async (e) => {
-		e.preventDefault(), K && K.vehicle.tripId && await $(async () => {
+	}, Re = async (e) => {
+		e.preventDefault(), G && G.vehicle.tripId && await Q(async () => {
 			await t({
 				method: "post",
 				url: v.handlers.driverSwapModal,
 				data: {
-					trip_id: K.vehicle.tripId,
-					new_driver_id: Number(K.driverId)
+					trip_id: G.vehicle.tripId,
+					new_driver_id: Number(G.driverId)
 				}
-			}), q(null), E("Đã đảo lái chuyến."), await Q();
+			}), K(null), w("Đã đảo lái chuyến."), await Z();
 		});
-	}, Ie = async (e) => {
-		e.preventDefault(), J && await $(async () => {
+	}, ze = async (e) => {
+		e.preventDefault(), q && await Q(async () => {
 			await t({
 				method: "post",
 				url: v.handlers.assignTransportModal,
 				data: {
-					order_id: J.orderId,
-					vehicle_id: Number(J.vehicleId),
-					driver_id: J.driverId ? Number(J.driverId) : null,
+					order_id: q.orderId,
+					vehicle_id: Number(q.vehicleId),
+					driver_id: q.driverId ? Number(q.driverId) : null,
 					send: !0
 				}
-			}), Y(null), E("Đã gán xe và gửi lệnh."), await Q();
+			}), J(null), w("Đã gán xe và gửi lệnh."), await Z();
 		});
-	}, Le = (e) => {
+	}, Be = (e) => {
 		let t = e.maintenanceTypes[0] ?? "maintenance", n = t === "repair" ? "repair" : t === "inspection" ? "inspection" : "periodic_maintenance";
-		Z({
+		X({
 			mode: "edit",
 			tripId: e.tripId,
 			vehicleId: e.vehicleId ? String(e.vehicleId) : "",
@@ -170,28 +173,28 @@ function v({ props: v }) {
 			startLocationId: "",
 			endLocationId: ""
 		});
-	}, Re = async (e) => {
-		if (e.preventDefault(), !X) return;
-		let n = X.mode;
-		await $(async () => {
+	}, Ve = async (e) => {
+		if (e.preventDefault(), !Y) return;
+		let n = Y.mode;
+		await Q(async () => {
 			let e = {
 				mode: n,
-				trip_id: X.tripId,
-				vehicle_id: X.vehicleId ? Number(X.vehicleId) : null,
-				driver_id: X.driverId ? Number(X.driverId) : null,
-				job_type: X.jobType,
-				planned_date: X.plannedDate || null,
-				note: X.note || null,
-				start_location_id: X.startLocationId ? Number(X.startLocationId) : null,
-				end_location_id: X.endLocationId ? Number(X.endLocationId) : null
+				trip_id: Y.tripId,
+				vehicle_id: Y.vehicleId ? Number(Y.vehicleId) : null,
+				driver_id: Y.driverId ? Number(Y.driverId) : null,
+				job_type: Y.jobType,
+				planned_date: Y.plannedDate || null,
+				note: Y.note || null,
+				start_location_id: Y.startLocationId ? Number(Y.startLocationId) : null,
+				end_location_id: Y.endLocationId ? Number(Y.endLocationId) : null
 			};
 			await t({
 				method: "post",
 				url: v.handlers.bdscTripModal,
 				data: e
-			}), Z(null), E(n === "create" ? "Đã tạo chuyến BDSC." : n === "edit" ? "Đã cập nhật chuyến BDSC." : "Đã gán lái chuyến BDSC."), await Q();
+			}), X(null), w(n === "create" ? "Đã tạo chuyến BDSC." : n === "edit" ? "Đã cập nhật chuyến BDSC." : "Đã gán lái chuyến BDSC."), await Z();
 		});
-	}, ze = async (e) => {
+	}, He = async (e) => {
 		e.preventDefault();
 		let n = new FormData(e.currentTarget), r = {
 			area_id: Number(n.get("areaId")),
@@ -204,45 +207,45 @@ function v({ props: v }) {
 			pickup_location_id: n.get("pickupLocationId") ? Number(n.get("pickupLocationId")) : null,
 			delivery_location_id: n.get("deliveryLocationId") ? Number(n.get("deliveryLocationId")) : null
 		};
-		await $(async () => {
+		await Q(async () => {
 			await t({
 				method: "post",
 				url: v.handlers.createOrder,
 				data: r
-			}), E("Đã tạo đơn hàng."), y(!1), await Q();
+			}), w("Đã tạo đơn hàng."), se(!1), await Z();
 		});
-	}, Be = async (e) => {
+	}, Ue = async (e) => {
+		if (e.preventDefault(), !y) return;
+		let n = new FormData(e.currentTarget), r = {
+			order_id: y.id,
+			vehicle_id: Number(n.get("vehicleId")),
+			driver_id: n.get("driverId") ? Number(n.get("driverId")) : null
+		};
+		await Q(async () => {
+			await t({
+				method: "post",
+				url: v.handlers.assignOrder,
+				data: r
+			}), w("Đã gán xe cho đơn."), ce(null), await Z();
+		});
+	}, We = async (e) => {
 		if (e.preventDefault(), !b) return;
 		let n = new FormData(e.currentTarget), r = {
 			order_id: b.id,
 			vehicle_id: Number(n.get("vehicleId")),
 			driver_id: n.get("driverId") ? Number(n.get("driverId")) : null
 		};
-		await $(async () => {
-			await t({
-				method: "post",
-				url: v.handlers.assignOrder,
-				data: r
-			}), E("Đã gán xe cho đơn."), x(null), await Q();
-		});
-	}, Ve = async (e) => {
-		if (e.preventDefault(), !S) return;
-		let n = new FormData(e.currentTarget), r = {
-			order_id: S.id,
-			vehicle_id: Number(n.get("vehicleId")),
-			driver_id: n.get("driverId") ? Number(n.get("driverId")) : null
-		};
-		await $(async () => {
+		await Q(async () => {
 			await t({
 				method: "post",
 				url: v.handlers.reassignOrder,
 				data: r
-			}), E("Đã đổi xe và giữ nguyên mã chuyến."), C(null), await Q();
+			}), w("Đã đổi xe và giữ nguyên mã chuyến."), x(null), await Z();
 		});
-	}, He = async (e) => {
-		if (e.preventDefault(), !w) return;
+	}, Ge = async (e) => {
+		if (e.preventDefault(), !S) return;
 		let n = new FormData(e.currentTarget), r = {
-			order_id: w.id,
+			order_id: S.id,
 			area_id: Number(n.get("areaId")),
 			customer_id: Number(n.get("customerId")),
 			order_type: g(n, "orderType") || "HHHK",
@@ -251,31 +254,31 @@ function v({ props: v }) {
 			total_weight: g(n, "totalWeight") || null,
 			notes: g(n, "notes") || null
 		};
-		await $(async () => {
+		await Q(async () => {
 			await t({
 				method: "post",
 				url: v.handlers.updateOrder,
 				data: r
-			}), E("Đã cập nhật đơn hàng."), T(null), await Q();
+			}), w("Đã cập nhật đơn hàng."), C(null), await Z();
 		});
-	}, Ue = async (e) => {
-		await $(async () => {
+	}, Ke = async (e) => {
+		await Q(async () => {
 			await t({
 				method: "post",
 				url: v.handlers.sendOrder,
 				data: { order_id: e.id }
-			}), E("Đã gửi lệnh chuyến."), await Q();
+			}), w("Đã gửi lệnh chuyến."), await Z();
 		});
-	}, We = async (e) => {
-		await $(async () => {
+	}, qe = async (e) => {
+		await Q(async () => {
 			await t({
 				method: "post",
 				url: v.handlers.recallOrder,
 				data: { order_id: e.id }
-			}), E("Đã thu hồi chuyến về nháp."), await Q();
+			}), w("Đã thu hồi chuyến về nháp."), await Z();
 		});
-	}, Ge = async (e) => {
-		await $(async () => {
+	}, Je = async (e) => {
+		await Q(async () => {
 			await t({
 				method: "post",
 				url: v.handlers.cancelOrder,
@@ -283,25 +286,25 @@ function v({ props: v }) {
 					order_id: e.id,
 					reason: "Hủy từ bảng điều phối"
 				}
-			}), E("Đã hủy đơn."), await Q();
+			}), w("Đã hủy đơn."), await Z();
 		});
-	}, Ke = async (e) => {
-		await $(async () => {
+	}, Ye = async (e) => {
+		await Q(async () => {
 			await t({
 				method: "post",
 				url: v.handlers.deleteDraft,
 				data: { order_id: e.id }
-			}), E("Đã xóa đơn nháp."), await Q();
+			}), w("Đã xóa đơn nháp."), await Z();
 		});
-	}, qe = async (e) => {
-		await $(async () => {
+	}, Xe = async (e) => {
+		await Q(async () => {
 			await t({
 				method: "post",
 				url: v.handlers.replicateOrder,
 				data: { order_id: e.id }
-			}), E("Đã sao chép đơn."), await Q();
+			}), w("Đã sao chép đơn."), await Z();
 		});
-	}, Je = async (e) => {
+	}, Ze = async (e) => {
 		e.preventDefault();
 		let n = new FormData(e.currentTarget), r = {
 			vehicle_id: Number(n.get("vehicleId")),
@@ -310,14 +313,31 @@ function v({ props: v }) {
 			end_location_id: n.get("endLocationId") ? Number(n.get("endLocationId")) : null,
 			note: g(n, "note") || null
 		};
-		await $(async () => {
+		await Q(async () => {
 			await t({
 				method: "post",
 				url: v.handlers.createEmptyTrip,
 				data: r
-			}), E("Đã tạo chuyến rỗng."), ce(!1), await Q();
+			}), w("Đã tạo chuyến rỗng."), ue(!1), await Z();
 		});
-	}, Ye = [
+	}, Qe = P.trim().toLowerCase(), $e = v.shiftSummary.rows.filter((e) => !Qe || [
+		e.driverName,
+		e.vehiclePlate ?? "",
+		e.station ?? "",
+		e.shiftTypeLabel,
+		e.workDate,
+		e.startedAt,
+		e.endedAt ?? ""
+	].join(" ").toLowerCase().includes(Qe)), $ = [];
+	for (let e of v.rentedVehicles) {
+		let t = e.stationLabel ?? "Chưa phân ga", n = e.stationCode ?? t, r = $[$.length - 1];
+		r && r.key === n ? r.rows.push(e) : $.push({
+			key: n,
+			label: t,
+			rows: [e]
+		});
+	}
+	let et = [
 		{
 			key: "control",
 			label: "Kiểm soát tình trạng xe",
@@ -343,40 +363,40 @@ function v({ props: v }) {
 			label: "Kế hoạch BDSC",
 			count: v.tabCounts.maintenance
 		}
-	], Xe = (e) => /* @__PURE__ */ f("div", {
+	], tt = (e) => /* @__PURE__ */ f("div", {
 		className: "flex flex-wrap gap-1",
 		children: [
 			/* @__PURE__ */ d("button", {
 				className: _,
 				type: "button",
-				onClick: () => void Ae(e),
+				onClick: () => void Ne(e),
 				children: "Chuyến"
 			}),
 			/* @__PURE__ */ d("button", {
 				className: _,
 				type: "button",
-				onClick: () => void je(e),
+				onClick: () => void Pe(e),
 				children: "GPS"
 			}),
 			/* @__PURE__ */ d("button", {
 				className: _,
 				type: "button",
 				disabled: !e.tripId,
-				onClick: () => void Me(e),
+				onClick: () => void Fe(e),
 				children: "Timeline"
 			}),
 			/* @__PURE__ */ d("button", {
 				className: _,
 				type: "button",
 				disabled: !e.tripId,
-				onClick: () => void Ne(e),
+				onClick: () => void Ie(e),
 				children: "Sửa chuyến"
 			}),
 			/* @__PURE__ */ d("button", {
 				className: _,
 				type: "button",
 				disabled: !e.tripId,
-				onClick: () => q({
+				onClick: () => K({
 					vehicle: e,
 					driverId: ""
 				}),
@@ -387,27 +407,27 @@ function v({ props: v }) {
 	return /* @__PURE__ */ f("div", {
 		className: "space-y-5",
 		children: [
-			le && /* @__PURE__ */ d("div", {
+			de && /* @__PURE__ */ d("div", {
 				className: "rounded-md border border-emerald-300 bg-emerald-50 p-3 text-sm",
-				children: le
+				children: de
 			}),
-			ue && /* @__PURE__ */ d("div", {
+			fe && /* @__PURE__ */ d("div", {
 				className: "rounded-md border border-red-300 bg-red-50 p-3 text-sm",
-				children: ue
+				children: fe
 			}),
 			/* @__PURE__ */ f("div", {
 				className: "flex flex-wrap items-center justify-between gap-2",
 				children: [/* @__PURE__ */ d("div", {
 					className: "inline-flex flex-wrap items-center gap-1 rounded-xl bg-muted/60 p-1 ring-1 ring-border",
-					children: Ye.map((e) => /* @__PURE__ */ f("button", {
+					children: et.map((e) => /* @__PURE__ */ f("button", {
 						type: "button",
-						onClick: () => Ce(e.key),
-						className: `inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${I === e.key ? e.key === "maintenance" ? "bg-amber-600 text-white shadow-xs" : "bg-primary text-primary-foreground shadow-xs" : e.key === "maintenance" ? "text-amber-700 hover:bg-amber-50" : "text-muted-foreground hover:text-foreground"}`,
+						onClick: () => Ee(e.key),
+						className: `inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${F === e.key ? e.key === "maintenance" ? "bg-amber-600 text-white shadow-xs" : "bg-primary text-primary-foreground shadow-xs" : e.key === "maintenance" ? "text-amber-700 hover:bg-amber-50" : "text-muted-foreground hover:text-foreground"}`,
 						children: [/* @__PURE__ */ d("span", { children: e.label }), e.key === "maintenance" ? e.count > 0 && /* @__PURE__ */ d("span", {
-							className: `inline-flex min-w-4 items-center justify-center rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none ${I === "maintenance" ? "bg-white text-amber-700" : "bg-amber-100 text-amber-800"}`,
+							className: `inline-flex min-w-4 items-center justify-center rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none ${F === "maintenance" ? "bg-white text-amber-700" : "bg-amber-100 text-amber-800"}`,
 							children: e.count
 						}) : /* @__PURE__ */ d("span", {
-							className: `rounded-full px-1.5 py-0.5 text-[10px] leading-none ${I === e.key ? "bg-white/20" : "bg-background text-muted-foreground"}`,
+							className: `rounded-full px-1.5 py-0.5 text-[10px] leading-none ${F === e.key ? "bg-white/20" : "bg-background text-muted-foreground"}`,
 							children: e.count
 						})]
 					}, e.key))
@@ -416,7 +436,7 @@ function v({ props: v }) {
 					children: [/* @__PURE__ */ d("button", {
 						className: _,
 						type: "button",
-						onClick: () => Z({
+						onClick: () => X({
 							mode: "create",
 							tripId: null,
 							vehicleId: "",
@@ -431,10 +451,10 @@ function v({ props: v }) {
 					}), /* @__PURE__ */ d("button", {
 						className: "inline-flex items-center gap-1.5 rounded-full border bg-background px-3 py-1.5 text-xs font-medium hover:bg-accent disabled:opacity-50",
 						type: "button",
-						disabled: Ee,
+						disabled: ke,
 						title: "Bấm để làm mới ngay",
-						onClick: Oe,
-						children: Ee ? "Đang làm mới…" : `Làm mới sau ${we}s`
+						onClick: je,
+						children: ke ? "Đang làm mới…" : `Làm mới sau ${De}s`
 					})]
 				})]
 			}),
@@ -447,21 +467,21 @@ function v({ props: v }) {
 							"aria-label": "Tìm kiếm",
 							className: "h-8 min-w-48 flex-1 rounded-md border border-input bg-background px-2.5 text-xs",
 							placeholder: "Tìm BSX, lái xe, khách hàng, điểm...",
-							value: F,
-							onChange: (e) => Se(e.target.value)
+							value: N,
+							onChange: (e) => we(e.target.value)
 						}),
 						/* @__PURE__ */ d("input", {
 							"aria-label": "Ngày",
 							type: "date",
 							className: "h-8 rounded-md border border-input bg-background px-2 text-xs",
-							value: O,
-							onChange: (e) => de(e.target.value)
+							value: E,
+							onChange: (e) => pe(e.target.value)
 						}),
 						/* @__PURE__ */ f("select", {
 							"aria-label": "Ga / địa điểm",
 							className: "h-8 rounded-md border border-input bg-background px-2 text-xs",
-							value: A,
-							onChange: (e) => pe(e.target.value),
+							value: O,
+							onChange: (e) => he(e.target.value),
 							children: [/* @__PURE__ */ d("option", {
 								value: "",
 								children: "Tất cả ga / điểm"
@@ -478,8 +498,8 @@ function v({ props: v }) {
 						/* @__PURE__ */ f("select", {
 							"aria-label": "Loại đơn",
 							className: "h-8 rounded-md border border-input bg-background px-2 text-xs",
-							value: M,
-							onChange: (e) => ye(e.target.value),
+							value: A,
+							onChange: (e) => xe(e.target.value),
 							children: [
 								/* @__PURE__ */ d("option", {
 									value: "",
@@ -498,8 +518,8 @@ function v({ props: v }) {
 						/* @__PURE__ */ f("select", {
 							"aria-label": "Trạng thái đơn",
 							className: "h-8 rounded-md border border-input bg-background px-2 text-xs",
-							value: k,
-							onChange: (e) => fe(e.target.value),
+							value: D,
+							onChange: (e) => me(e.target.value),
 							children: [/* @__PURE__ */ d("option", {
 								value: "",
 								children: "Tất cả trạng thái"
@@ -511,8 +531,8 @@ function v({ props: v }) {
 						/* @__PURE__ */ f("select", {
 							"aria-label": "Khách hàng",
 							className: "h-8 max-w-44 rounded-md border border-input bg-background px-2 text-xs",
-							value: N,
-							onChange: (e) => be(e.target.value),
+							value: j,
+							onChange: (e) => Se(e.target.value),
 							children: [/* @__PURE__ */ d("option", {
 								value: "",
 								children: "Tất cả khách hàng"
@@ -528,8 +548,8 @@ function v({ props: v }) {
 						/* @__PURE__ */ f("select", {
 							"aria-label": "Trực",
 							className: "h-8 rounded-md border border-input bg-background px-2 text-xs",
-							value: P,
-							onChange: (e) => xe(e.target.value),
+							value: M,
+							onChange: (e) => Ce(e.target.value),
 							children: [
 								/* @__PURE__ */ d("option", {
 									value: "",
@@ -548,8 +568,8 @@ function v({ props: v }) {
 						/* @__PURE__ */ f("select", {
 							"aria-label": "Trạng thái xe",
 							className: "h-8 rounded-md border border-input bg-background px-2 text-xs",
-							value: me,
-							onChange: (e) => he(e.target.value),
+							value: ge,
+							onChange: (e) => _e(e.target.value),
 							children: [/* @__PURE__ */ d("option", {
 								value: "",
 								children: "Tất cả xe"
@@ -561,8 +581,8 @@ function v({ props: v }) {
 						/* @__PURE__ */ f("select", {
 							"aria-label": "Loại xe",
 							className: "h-8 rounded-md border border-input bg-background px-2 text-xs",
-							value: ge,
-							onChange: (e) => _e(e.target.value),
+							value: ve,
+							onChange: (e) => ye(e.target.value),
 							children: [/* @__PURE__ */ d("option", {
 								value: "",
 								children: "Tất cả loại xe"
@@ -574,8 +594,8 @@ function v({ props: v }) {
 						/* @__PURE__ */ f("select", {
 							"aria-label": "Đơn vị xe",
 							className: "h-8 rounded-md border border-input bg-background px-2 text-xs",
-							value: j,
-							onChange: (e) => ve(e.target.value),
+							value: k,
+							onChange: (e) => be(e.target.value),
 							children: [/* @__PURE__ */ d("option", {
 								value: "",
 								children: "Tất cả đơn vị"
@@ -587,14 +607,14 @@ function v({ props: v }) {
 						/* @__PURE__ */ d("button", {
 							className: "h-8 rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground",
 							type: "button",
-							onClick: () => void ke(O, k),
+							onClick: () => void Me(E, D),
 							children: "Lọc"
 						}),
 						/* @__PURE__ */ d("button", {
 							className: "h-8 rounded-md border border-border bg-background px-3 text-xs font-medium hover:bg-accent",
 							type: "button",
 							onClick: () => {
-								de(v.today), fe(""), pe(""), he(""), _e(""), ve(""), ye(""), be(""), xe(""), Se(""), ke(v.today, "");
+								pe(v.today), me(""), he(""), _e(""), ye(""), be(""), xe(""), Se(""), Ce(""), we(""), Me(v.today, "");
 							},
 							children: "Hôm nay"
 						}),
@@ -605,7 +625,7 @@ function v({ props: v }) {
 					]
 				})
 			}),
-			I === "control" && /* @__PURE__ */ f("section", {
+			F === "control" && /* @__PURE__ */ f("section", {
 				className: "space-y-3 rounded-lg border bg-card p-4",
 				children: [/* @__PURE__ */ f("div", {
 					className: "flex flex-wrap items-center justify-between gap-2",
@@ -632,6 +652,7 @@ function v({ props: v }) {
 								"TRỰC",
 								"TRẠNG THÁI",
 								"TỔNG THỜI GIAN",
+								"CHỜ LÁI XE",
 								"XE CHỜ",
 								"ĐIỂM ĐI",
 								"ĐIỂM ĐẾN",
@@ -639,7 +660,7 @@ function v({ props: v }) {
 								"LOẠI ĐƠN",
 								"THAO TÁC"
 							].map((e) => /* @__PURE__ */ d("th", {
-								className: "whitespace-nowrap px-2 py-2 font-semibold",
+								className: `whitespace-nowrap px-2 py-2 font-semibold ${e === "BSX" ? "sticky left-0 z-20 bg-slate-800" : ""}`,
 								children: e
 							}, e))
 						}) }), /* @__PURE__ */ f("tbody", {
@@ -647,7 +668,7 @@ function v({ props: v }) {
 							children: [v.stationGroups.map((e) => /* @__PURE__ */ f(ee, { children: [/* @__PURE__ */ d("tr", {
 								className: "bg-muted/60",
 								children: /* @__PURE__ */ f("td", {
-									colSpan: 12,
+									colSpan: 13,
 									className: "px-2 py-1.5 text-xs font-bold text-foreground",
 									children: [e.label, /* @__PURE__ */ f("span", {
 										className: "ml-1.5 font-normal text-muted-foreground",
@@ -666,7 +687,7 @@ function v({ props: v }) {
 										children: t.stationLabel ?? e.label
 									}),
 									/* @__PURE__ */ f("td", {
-										className: "whitespace-nowrap px-2 py-1.5",
+										className: "sticky left-0 z-10 whitespace-nowrap bg-card px-2 py-1.5",
 										children: [/* @__PURE__ */ d("div", {
 											className: "font-bold text-primary",
 											children: t.plateNumber
@@ -679,9 +700,12 @@ function v({ props: v }) {
 										className: "whitespace-nowrap px-2 py-1.5",
 										children: /* @__PURE__ */ f("div", {
 											className: "flex items-center gap-1.5",
-											children: [(t.stationCode ?? t.driverStation) && /* @__PURE__ */ d("span", {
-												className: "inline-flex rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700 ring-1 ring-inset ring-slate-200",
-												children: t.stationCode ?? t.driverStation
+											children: [/* @__PURE__ */ d("span", {
+												className: "inline-flex w-9 shrink-0 justify-center",
+												children: (t.stationCode ?? t.driverStation) && /* @__PURE__ */ d("span", {
+													className: "inline-flex w-full justify-center rounded bg-slate-100 px-1 py-0.5 text-[10px] font-semibold text-slate-700 ring-1 ring-inset ring-slate-200",
+													children: t.stationCode ?? t.driverStation
+												})
 											}), /* @__PURE__ */ d("span", {
 												className: "font-medium",
 												children: t.driverName ?? "—"
@@ -699,6 +723,10 @@ function v({ props: v }) {
 									/* @__PURE__ */ d("td", {
 										className: "whitespace-nowrap px-2 py-1.5 text-center font-medium",
 										children: t.totalTimeLabel ?? "—"
+									}),
+									/* @__PURE__ */ d("td", {
+										className: `whitespace-nowrap px-2 py-1.5 text-center font-medium ${t.driverWaitMinutes != null && t.driverWaitMinutes > 60 ? "font-bold text-red-600" : ""}`,
+										children: t.driverWaitLabel ?? "—"
 									}),
 									/* @__PURE__ */ d("td", {
 										className: `whitespace-nowrap px-2 py-1.5 text-center font-medium ${t.waitingAlert ? "font-bold text-red-600" : ""}`,
@@ -727,11 +755,11 @@ function v({ props: v }) {
 									}),
 									/* @__PURE__ */ d("td", {
 										className: "px-2 py-1.5",
-										children: Xe(t)
+										children: tt(t)
 									})
 								]
 							}, t.id))] }, e.key)), v.stationGroups.length === 0 && /* @__PURE__ */ d("tr", { children: /* @__PURE__ */ d("td", {
-								colSpan: 12,
+								colSpan: 13,
 								className: "p-4 text-center text-muted-foreground",
 								children: "Không có xe công ty khớp bộ lọc."
 							}) })]
@@ -739,7 +767,7 @@ function v({ props: v }) {
 					})
 				})]
 			}),
-			I === "rented" && /* @__PURE__ */ f("section", {
+			F === "rented" && /* @__PURE__ */ f("section", {
 				className: "space-y-3 rounded-lg border bg-card p-4",
 				children: [/* @__PURE__ */ f("div", {
 					className: "flex items-center justify-between",
@@ -752,7 +780,7 @@ function v({ props: v }) {
 						]
 					}), /* @__PURE__ */ d("span", {
 						className: "text-xs text-muted-foreground",
-						children: "Danh sách xe thuê ngoài"
+						children: "Danh sách xe thuê ngoài, mỗi chuyến một dòng"
 					})]
 				}), /* @__PURE__ */ d("div", {
 					className: "overflow-x-auto",
@@ -768,19 +796,35 @@ function v({ props: v }) {
 								"ĐIỂM ĐI",
 								"ĐIỂM ĐẾN",
 								"KHÁCH HÀNG",
+								"THỜI GIAN DỰ KIẾN",
+								"GHI CHÚ",
 								"XE CHỜ",
 								"THAO TÁC"
 							].map((e) => /* @__PURE__ */ d("th", {
-								className: "whitespace-nowrap px-2 py-2 font-semibold",
+								className: `whitespace-nowrap px-2 py-2 font-semibold ${e === "BSX" ? "sticky left-0 z-20 bg-slate-800" : ""}`,
 								children: e
 							}, e))
 						}) }), /* @__PURE__ */ f("tbody", {
 							className: "divide-y divide-border",
-							children: [v.rentedVehicles.map((e) => /* @__PURE__ */ f("tr", {
+							children: [$.map((e) => /* @__PURE__ */ f(ee, { children: [/* @__PURE__ */ d("tr", {
+								className: "bg-muted/60",
+								children: /* @__PURE__ */ f("td", {
+									colSpan: 11,
+									className: "px-2 py-1.5 text-xs font-bold text-foreground",
+									children: [e.label, /* @__PURE__ */ f("span", {
+										className: "ml-1.5 font-normal text-muted-foreground",
+										children: [
+											"(",
+											e.rows.length,
+											" chuyến)"
+										]
+									})]
+								})
+							}), e.rows.map((e) => /* @__PURE__ */ f("tr", {
 								className: "hover:bg-muted/20",
 								children: [
 									/* @__PURE__ */ d("td", {
-										className: "whitespace-nowrap px-2 py-1.5 font-bold text-primary",
+										className: "sticky left-0 z-10 whitespace-nowrap bg-card px-2 py-1.5 font-bold text-primary",
 										children: e.plateNumber
 									}),
 									/* @__PURE__ */ d("td", {
@@ -810,16 +854,25 @@ function v({ props: v }) {
 										children: e.customerName ?? "—"
 									}),
 									/* @__PURE__ */ d("td", {
+										className: "whitespace-nowrap px-2 py-1.5 text-center",
+										children: ae(e.plannedLoadingAt)
+									}),
+									/* @__PURE__ */ d("td", {
+										className: "max-w-48 truncate px-2 py-1.5",
+										title: e.note ?? "",
+										children: e.note ?? "—"
+									}),
+									/* @__PURE__ */ d("td", {
 										className: `whitespace-nowrap px-2 py-1.5 text-center ${e.waitingAlert ? "font-bold text-red-600" : ""}`,
 										children: e.waitingLabel ?? "—"
 									}),
 									/* @__PURE__ */ d("td", {
 										className: "px-2 py-1.5",
-										children: Xe(e)
+										children: tt(e)
 									})
 								]
-							}, e.id)), v.rentedVehicles.length === 0 && /* @__PURE__ */ d("tr", { children: /* @__PURE__ */ d("td", {
-								colSpan: 9,
+							}, e.rowKey))] }, `rent-group-${e.key}`)), v.rentedVehicles.length === 0 && /* @__PURE__ */ d("tr", { children: /* @__PURE__ */ d("td", {
+								colSpan: 11,
 								className: "p-4 text-center text-muted-foreground",
 								children: "Không có xe thuê nào khớp bộ lọc."
 							}) })]
@@ -827,7 +880,7 @@ function v({ props: v }) {
 					})
 				})]
 			}),
-			I === "shifts" && /* @__PURE__ */ f("section", {
+			F === "shifts" && /* @__PURE__ */ f("section", {
 				className: "space-y-3 rounded-lg border bg-card p-4",
 				children: [/* @__PURE__ */ f("div", {
 					className: "flex flex-wrap items-center justify-between gap-2",
@@ -843,13 +896,22 @@ function v({ props: v }) {
 							" ca trong ngày"
 						]
 					})] }), /* @__PURE__ */ f("div", {
-						className: "flex gap-2 text-xs",
-						children: [/* @__PURE__ */ f("span", {
-							className: "rounded-md bg-emerald-50 px-2 py-1 font-semibold text-emerald-700",
-							children: ["Đang trực: ", v.shiftSummary.activeShifts]
-						}), /* @__PURE__ */ f("span", {
-							className: "rounded-md bg-slate-100 px-2 py-1 font-semibold text-slate-700",
-							children: ["Tổng ca: ", v.shiftSummary.totalShifts]
+						className: "flex flex-wrap items-center gap-2",
+						children: [/* @__PURE__ */ d("input", {
+							"aria-label": "Tìm kiếm ca trực",
+							className: "h-8 w-64 rounded-md border border-input bg-background px-2.5 text-xs",
+							placeholder: "Tìm tên lái xe, BSX, SĐT...",
+							value: P,
+							onChange: (e) => Te(e.target.value)
+						}), /* @__PURE__ */ f("div", {
+							className: "flex gap-2 text-xs",
+							children: [/* @__PURE__ */ f("span", {
+								className: "rounded-md bg-emerald-50 px-2 py-1 font-semibold text-emerald-700",
+								children: ["Đang trực: ", v.shiftSummary.activeShifts]
+							}), /* @__PURE__ */ f("span", {
+								className: "rounded-md bg-slate-100 px-2 py-1 font-semibold text-slate-700",
+								children: ["Tổng ca: ", v.shiftSummary.totalShifts]
+							})]
 						})]
 					})]
 				}), /* @__PURE__ */ d("div", {
@@ -867,6 +929,7 @@ function v({ props: v }) {
 								"NGÀY",
 								"XE",
 								"SỐ CHUYẾN",
+								"CHỜ LÁI XE",
 								"TRẠNG THÁI"
 							].map((e) => /* @__PURE__ */ d("th", {
 								className: "whitespace-nowrap px-2 py-2 font-semibold",
@@ -874,7 +937,7 @@ function v({ props: v }) {
 							}, e))
 						}) }), /* @__PURE__ */ f("tbody", {
 							className: "divide-y divide-border",
-							children: [v.shiftSummary.rows.map((e) => /* @__PURE__ */ f("tr", {
+							children: [$e.map((e) => /* @__PURE__ */ f("tr", {
 								className: "hover:bg-muted/20",
 								children: [
 									/* @__PURE__ */ d("td", {
@@ -913,6 +976,10 @@ function v({ props: v }) {
 										children: e.tripCount
 									}),
 									/* @__PURE__ */ d("td", {
+										className: `whitespace-nowrap px-2 py-1.5 text-center font-medium ${e.driverWaitMinutes != null && e.driverWaitMinutes > 60 ? "font-bold text-red-600" : ""}`,
+										children: e.driverWaitLabel ?? "—"
+									}),
+									/* @__PURE__ */ d("td", {
 										className: "px-2 py-1.5",
 										children: /* @__PURE__ */ d("span", {
 											className: `inline-flex rounded px-1.5 py-0.5 text-[10px] font-semibold ${e.isActive ? "bg-emerald-100 text-emerald-700" : "bg-slate-100 text-slate-600"}`,
@@ -920,16 +987,16 @@ function v({ props: v }) {
 										})
 									})
 								]
-							}, e.id)), v.shiftSummary.rows.length === 0 && /* @__PURE__ */ d("tr", { children: /* @__PURE__ */ d("td", {
-								colSpan: 9,
+							}, e.id)), $e.length === 0 && /* @__PURE__ */ d("tr", { children: /* @__PURE__ */ d("td", {
+								colSpan: 10,
 								className: "p-4 text-center text-muted-foreground",
-								children: "Chưa có ca trực nào trong ngày."
+								children: P.trim() === "" ? "Chưa có ca trực nào trong ngày." : "Không tìm thấy lái xe phù hợp với từ khóa."
 							}) })]
 						})]
 					})
 				})]
 			}),
-			I === "plan" && /* @__PURE__ */ f("section", {
+			F === "plan" && /* @__PURE__ */ f("section", {
 				className: "space-y-3 rounded-lg border bg-card p-4",
 				children: [
 					/* @__PURE__ */ f("div", {
@@ -943,19 +1010,19 @@ function v({ props: v }) {
 								/* @__PURE__ */ d("button", {
 									className: m,
 									type: "button",
-									onClick: () => y(!oe),
+									onClick: () => se(!oe),
 									children: "Tạo đơn"
 								}),
 								/* @__PURE__ */ d("button", {
 									className: p,
 									type: "button",
-									onClick: () => ce(!se),
+									onClick: () => ue(!le),
 									children: "Tạo chuyến rỗng"
 								}),
 								/* @__PURE__ */ d("button", {
 									className: m,
 									type: "button",
-									onClick: () => Z({
+									onClick: () => X({
 										mode: "create",
 										tripId: null,
 										vehicleId: "",
@@ -973,7 +1040,7 @@ function v({ props: v }) {
 					}),
 					oe && /* @__PURE__ */ f("form", {
 						className: "grid grid-cols-1 gap-3 rounded-md border p-3 md:grid-cols-3",
-						onSubmit: ze,
+						onSubmit: He,
 						children: [
 							/* @__PURE__ */ f("label", {
 								className: "flex flex-col gap-1 text-sm",
@@ -1106,15 +1173,15 @@ function v({ props: v }) {
 								}), /* @__PURE__ */ d("button", {
 									className: p,
 									type: "button",
-									onClick: () => y(!1),
+									onClick: () => se(!1),
 									children: "Đóng"
 								})]
 							})
 						]
 					}),
-					se && /* @__PURE__ */ f("form", {
+					le && /* @__PURE__ */ f("form", {
 						className: "grid grid-cols-1 gap-3 rounded-md border p-3 md:grid-cols-3",
-						onSubmit: Je,
+						onSubmit: Ze,
 						children: [
 							/* @__PURE__ */ f("label", {
 								className: "flex flex-col gap-1 text-sm",
@@ -1165,20 +1232,20 @@ function v({ props: v }) {
 							})
 						]
 					}),
-					w && /* @__PURE__ */ f("form", {
+					S && /* @__PURE__ */ f("form", {
 						className: "grid grid-cols-1 gap-3 rounded-md border p-3 md:grid-cols-3",
-						onSubmit: He,
+						onSubmit: Ge,
 						children: [
 							/* @__PURE__ */ f("h3", {
 								className: "font-medium md:col-span-3",
-								children: ["Sửa đơn ", w.orderCode]
+								children: ["Sửa đơn ", S.orderCode]
 							}),
 							/* @__PURE__ */ f("label", {
 								className: "flex flex-col gap-1 text-sm",
 								children: [/* @__PURE__ */ d("span", { children: "Khu vực" }), /* @__PURE__ */ d("select", {
 									className: h,
 									name: "areaId",
-									defaultValue: w.areaId,
+									defaultValue: S.areaId,
 									required: !0,
 									children: v.options.areas.map((e) => /* @__PURE__ */ f("option", {
 										value: e.id,
@@ -1195,7 +1262,7 @@ function v({ props: v }) {
 								children: [/* @__PURE__ */ d("span", { children: "Khách hàng" }), /* @__PURE__ */ d("select", {
 									className: h,
 									name: "customerId",
-									defaultValue: w.customerId,
+									defaultValue: S.customerId,
 									required: !0,
 									children: v.options.customers.map((e) => /* @__PURE__ */ f("option", {
 										value: e.id,
@@ -1212,7 +1279,7 @@ function v({ props: v }) {
 								children: [/* @__PURE__ */ d("span", { children: "Loại đơn" }), /* @__PURE__ */ f("select", {
 									className: h,
 									name: "orderType",
-									defaultValue: w.orderType,
+									defaultValue: S.orderType,
 									children: [/* @__PURE__ */ d("option", {
 										value: "HHHK",
 										children: "HHHK"
@@ -1227,7 +1294,7 @@ function v({ props: v }) {
 								children: [/* @__PURE__ */ d("span", { children: "Tên hàng" }), /* @__PURE__ */ d("input", {
 									className: h,
 									name: "cargoName",
-									defaultValue: w.cargoName ?? ""
+									defaultValue: S.cargoName ?? ""
 								})]
 							}),
 							/* @__PURE__ */ f("label", {
@@ -1236,7 +1303,7 @@ function v({ props: v }) {
 									className: h,
 									name: "totalPackages",
 									type: "number",
-									defaultValue: w.totalPackages ?? ""
+									defaultValue: S.totalPackages ?? ""
 								})]
 							}),
 							/* @__PURE__ */ f("label", {
@@ -1246,7 +1313,7 @@ function v({ props: v }) {
 									name: "totalWeight",
 									type: "number",
 									step: "0.01",
-									defaultValue: w.totalWeight ?? ""
+									defaultValue: S.totalWeight ?? ""
 								})]
 							}),
 							/* @__PURE__ */ f("label", {
@@ -1254,7 +1321,7 @@ function v({ props: v }) {
 								children: [/* @__PURE__ */ d("span", { children: "Ghi chú" }), /* @__PURE__ */ d("input", {
 									className: h,
 									name: "notes",
-									defaultValue: w.notes ?? ""
+									defaultValue: S.notes ?? ""
 								})]
 							}),
 							/* @__PURE__ */ f("div", {
@@ -1266,19 +1333,19 @@ function v({ props: v }) {
 								}), /* @__PURE__ */ d("button", {
 									className: p,
 									type: "button",
-									onClick: () => T(null),
+									onClick: () => C(null),
 									children: "Đóng"
 								})]
 							})
 						]
 					}),
-					b && /* @__PURE__ */ f("form", {
+					y && /* @__PURE__ */ f("form", {
 						className: "flex flex-wrap items-end gap-3 rounded-md border p-3",
-						onSubmit: Be,
+						onSubmit: Ue,
 						children: [
 							/* @__PURE__ */ f("h3", {
 								className: "w-full font-medium",
-								children: ["Gán xe cho đơn ", b.orderCode]
+								children: ["Gán xe cho đơn ", y.orderCode]
 							}),
 							/* @__PURE__ */ f("label", {
 								className: "flex flex-col gap-1 text-sm",
@@ -1322,23 +1389,23 @@ function v({ props: v }) {
 							/* @__PURE__ */ d("button", {
 								className: p,
 								type: "button",
-								onClick: () => x(null),
+								onClick: () => ce(null),
 								children: "Hủy bỏ"
 							})
 						]
 					}),
-					S && /* @__PURE__ */ f("form", {
+					b && /* @__PURE__ */ f("form", {
 						className: "flex flex-wrap items-end gap-3 rounded-md border p-3",
-						onSubmit: Ve,
+						onSubmit: We,
 						children: [
 							/* @__PURE__ */ f("h3", {
 								className: "w-full font-medium",
 								children: [
 									"Đổi xe giữ mã chuyến ",
-									S.tripCode ?? "",
+									b.tripCode ?? "",
 									" cho đơn",
 									" ",
-									S.orderCode
+									b.orderCode
 								]
 							}),
 							/* @__PURE__ */ f("label", {
@@ -1383,7 +1450,7 @@ function v({ props: v }) {
 							/* @__PURE__ */ d("button", {
 								className: p,
 								type: "button",
-								onClick: () => C(null),
+								onClick: () => x(null),
 								children: "Hủy bỏ"
 							})
 						]
@@ -1459,12 +1526,12 @@ function v({ props: v }) {
 												e.status === "draft" && /* @__PURE__ */ f(u, { children: [/* @__PURE__ */ d("button", {
 													className: p,
 													type: "button",
-													onClick: () => x(e),
+													onClick: () => ce(e),
 													children: "Gán xe"
 												}), /* @__PURE__ */ d("button", {
 													className: p,
 													type: "button",
-													onClick: () => Y({
+													onClick: () => J({
 														orderId: e.id,
 														orderCode: e.orderCode,
 														vehicleId: "",
@@ -1475,42 +1542,42 @@ function v({ props: v }) {
 												e.status === "assigned" && /* @__PURE__ */ d("button", {
 													className: m,
 													type: "button",
-													onClick: () => void Ue(e),
+													onClick: () => void Ke(e),
 													children: "Gửi lệnh"
 												}),
 												(e.status === "assigned" || e.status === "sent") && /* @__PURE__ */ f(u, { children: [/* @__PURE__ */ d("button", {
 													className: p,
 													type: "button",
-													onClick: () => C(e),
+													onClick: () => x(e),
 													children: "Đổi xe"
 												}), /* @__PURE__ */ d("button", {
 													className: p,
 													type: "button",
-													onClick: () => void We(e),
+													onClick: () => void qe(e),
 													children: "Thu hồi"
 												})] }),
 												!["completed", "cancelled"].includes(e.status) && /* @__PURE__ */ d("button", {
 													className: p,
 													type: "button",
-													onClick: () => void Ge(e),
+													onClick: () => void Je(e),
 													children: "Hủy"
 												}),
 												!["completed", "cancelled"].includes(e.status) && /* @__PURE__ */ d("button", {
 													className: p,
 													type: "button",
-													onClick: () => T(e),
+													onClick: () => C(e),
 													children: "Sửa"
 												}),
 												e.status === "draft" && /* @__PURE__ */ d("button", {
 													className: p,
 													type: "button",
-													onClick: () => void Ke(e),
+													onClick: () => void Ye(e),
 													children: "Xóa nháp"
 												}),
 												/* @__PURE__ */ d("button", {
 													className: p,
 													type: "button",
-													onClick: () => void qe(e),
+													onClick: () => void Xe(e),
 													children: "Sao chép"
 												})
 											]
@@ -1526,7 +1593,7 @@ function v({ props: v }) {
 					})
 				]
 			}),
-			I === "maintenance" && /* @__PURE__ */ f("section", {
+			F === "maintenance" && /* @__PURE__ */ f("section", {
 				className: "space-y-3 rounded-lg border bg-card p-4",
 				children: [/* @__PURE__ */ f("div", {
 					className: "flex flex-wrap items-center justify-between gap-2",
@@ -1543,7 +1610,7 @@ function v({ props: v }) {
 					})] }), /* @__PURE__ */ d("button", {
 						className: "rounded-md bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-700",
 						type: "button",
-						onClick: () => Z({
+						onClick: () => X({
 							mode: "create",
 							tripId: null,
 							vehicleId: "",
@@ -1610,12 +1677,12 @@ function v({ props: v }) {
 										children: [/* @__PURE__ */ d("button", {
 											className: p,
 											type: "button",
-											onClick: () => Le(e),
+											onClick: () => Be(e),
 											children: "Sửa"
 										}), /* @__PURE__ */ d("button", {
 											className: m,
 											type: "button",
-											onClick: () => Z({
+											onClick: () => X({
 												mode: "assign_driver",
 												tripId: e.tripId,
 												vehicleId: e.vehicleId ? String(e.vehicleId) : "",
@@ -1717,13 +1784,13 @@ function v({ props: v }) {
 				})]
 			}),
 			/* @__PURE__ */ d(n, {
-				open: B !== null,
-				onOpenChange: (e) => !e && V(null),
+				open: z !== null,
+				onOpenChange: (e) => !e && B(null),
 				children: /* @__PURE__ */ f(r, {
 					className: "max-h-[90vh] max-w-4xl overflow-y-auto",
 					children: [
-						/* @__PURE__ */ f(o, { children: [/* @__PURE__ */ f(s, { children: ["Chuyến của xe ", B?.vehicle.plateNumber ?? ""] }), /* @__PURE__ */ d(i, { children: "Danh sách chuyến của xe trong ngày." })] }),
-						B && /* @__PURE__ */ d("div", {
+						/* @__PURE__ */ f(o, { children: [/* @__PURE__ */ f(s, { children: ["Chuyến của xe ", z?.vehicle.plateNumber ?? ""] }), /* @__PURE__ */ d(i, { children: "Danh sách chuyến của xe trong ngày." })] }),
+						z && /* @__PURE__ */ d("div", {
 							className: "overflow-x-auto rounded-md border",
 							children: /* @__PURE__ */ f("table", {
 								className: "w-full text-left text-sm",
@@ -1755,7 +1822,7 @@ function v({ props: v }) {
 											children: "Ghi chú"
 										})
 									]
-								}) }), /* @__PURE__ */ f("tbody", { children: [B.data.trips.map((e) => /* @__PURE__ */ f("tr", {
+								}) }), /* @__PURE__ */ f("tbody", { children: [z.data.trips.map((e) => /* @__PURE__ */ f("tr", {
 									className: "border-b",
 									children: [
 										/* @__PURE__ */ d("td", {
@@ -1783,7 +1850,7 @@ function v({ props: v }) {
 											children: e.note ?? "—"
 										})
 									]
-								}, e.id)), B.data.trips.length === 0 && /* @__PURE__ */ d("tr", { children: /* @__PURE__ */ d("td", {
+								}, e.id)), z.data.trips.length === 0 && /* @__PURE__ */ d("tr", { children: /* @__PURE__ */ d("td", {
 									className: "p-3 text-muted-foreground",
 									colSpan: 6,
 									children: "Xe chưa có chuyến nào."
@@ -1793,30 +1860,30 @@ function v({ props: v }) {
 						/* @__PURE__ */ d(a, { children: /* @__PURE__ */ d("button", {
 							className: p,
 							type: "button",
-							onClick: () => V(null),
+							onClick: () => B(null),
 							children: "Đóng"
 						}) })
 					]
 				})
 			}),
 			/* @__PURE__ */ d(n, {
-				open: R !== null,
-				onOpenChange: (e) => !e && z(null),
+				open: L !== null,
+				onOpenChange: (e) => !e && R(null),
 				children: /* @__PURE__ */ f(r, {
 					className: "max-w-xl",
 					children: [
-						/* @__PURE__ */ f(o, { children: [/* @__PURE__ */ f(s, { children: ["Vị trí GPS xe ", R?.vehicle.plateNumber ?? ""] }), /* @__PURE__ */ d(i, { children: "Vị trí mới nhất do thiết bị GPS gửi về." })] }),
-						R && /* @__PURE__ */ f("div", {
+						/* @__PURE__ */ f(o, { children: [/* @__PURE__ */ f(s, { children: ["Vị trí GPS xe ", L?.vehicle.plateNumber ?? ""] }), /* @__PURE__ */ d(i, { children: "Vị trí mới nhất do thiết bị GPS gửi về." })] }),
+						L && /* @__PURE__ */ f("div", {
 							className: "space-y-2 text-sm",
 							children: [
 								/* @__PURE__ */ f("div", { children: [
 									"Tọa độ:",
 									" ",
-									R.data.lat != null && R.data.lng != null ? `${R.data.lat.toFixed(6)}, ${R.data.lng.toFixed(6)}` : "Chưa có vị trí"
+									L.data.lat != null && L.data.lng != null ? `${L.data.lat.toFixed(6)}, ${L.data.lng.toFixed(6)}` : "Chưa có vị trí"
 								] }),
-								/* @__PURE__ */ f("div", { children: ["Tốc độ: ", R.data.speed_kmh == null ? "—" : `${R.data.speed_kmh} km/h`] }),
-								/* @__PURE__ */ f("div", { children: ["Thời điểm ghi nhận: ", R.data.recorded_at ?? "—"] }),
-								R.data.is_stale && /* @__PURE__ */ f("div", {
+								/* @__PURE__ */ f("div", { children: ["Tốc độ: ", L.data.speed_kmh == null ? "—" : `${L.data.speed_kmh} km/h`] }),
+								/* @__PURE__ */ f("div", { children: ["Thời điểm ghi nhận: ", L.data.recorded_at ?? "—"] }),
+								L.data.is_stale && /* @__PURE__ */ f("div", {
 									className: "rounded-md border border-amber-300 bg-amber-50 p-2 text-amber-800",
 									children: [
 										"Tín hiệu GPS cũ (> ",
@@ -1829,32 +1896,32 @@ function v({ props: v }) {
 						/* @__PURE__ */ d(a, { children: /* @__PURE__ */ d("button", {
 							className: p,
 							type: "button",
-							onClick: () => z(null),
+							onClick: () => R(null),
 							children: "Đóng"
 						}) })
 					]
 				})
 			}),
 			/* @__PURE__ */ d(n, {
-				open: H !== null,
-				onOpenChange: (e) => !e && U(null),
+				open: V !== null,
+				onOpenChange: (e) => !e && H(null),
 				children: /* @__PURE__ */ f(r, {
 					className: "max-h-[90vh] max-w-4xl overflow-y-auto",
 					children: [
-						/* @__PURE__ */ f(o, { children: [/* @__PURE__ */ f(s, { children: ["Hành trình chuyến ", H?.tripCode ?? ""] }), /* @__PURE__ */ d(i, { children: "Các mốc hành trình và thời gian điều chỉnh của chuyến." })] }),
-						H && /* @__PURE__ */ f("div", {
+						/* @__PURE__ */ f(o, { children: [/* @__PURE__ */ f(s, { children: ["Hành trình chuyến ", V?.tripCode ?? ""] }), /* @__PURE__ */ d(i, { children: "Các mốc hành trình và thời gian điều chỉnh của chuyến." })] }),
+						V && /* @__PURE__ */ f("div", {
 							className: "space-y-3 text-sm",
 							children: [/* @__PURE__ */ f("div", { children: [
 								"Xe ",
-								H.vehiclePlate ?? "—",
+								V.vehiclePlate ?? "—",
 								" • Lái xe ",
-								H.driverName ?? "—",
+								V.driverName ?? "—",
 								" •",
 								" ",
-								H.statusLabel
+								V.statusLabel
 							] }), /* @__PURE__ */ f("ul", {
 								className: "space-y-2",
-								children: [H.checkpoints.map((e) => /* @__PURE__ */ f("li", {
+								children: [V.checkpoints.map((e) => /* @__PURE__ */ f("li", {
 									className: "rounded-md border p-2",
 									children: [
 										/* @__PURE__ */ f("div", {
@@ -1873,7 +1940,7 @@ function v({ props: v }) {
 										] }),
 										e.note && /* @__PURE__ */ f("div", { children: ["Ghi chú: ", e.note] })
 									]
-								}, e.id)), H.checkpoints.length === 0 && /* @__PURE__ */ d("li", {
+								}, e.id)), V.checkpoints.length === 0 && /* @__PURE__ */ d("li", {
 									className: "text-muted-foreground",
 									children: "Chưa có mốc hành trình."
 								})]
@@ -1882,19 +1949,19 @@ function v({ props: v }) {
 						/* @__PURE__ */ d(a, { children: /* @__PURE__ */ d("button", {
 							className: p,
 							type: "button",
-							onClick: () => U(null),
+							onClick: () => H(null),
 							children: "Đóng"
 						}) })
 					]
 				})
 			}),
 			/* @__PURE__ */ d(n, {
-				open: W !== null,
-				onOpenChange: (e) => !e && G(null),
+				open: U !== null,
+				onOpenChange: (e) => !e && W(null),
 				children: /* @__PURE__ */ f(r, {
 					className: "max-h-[90vh] max-w-3xl overflow-y-auto",
-					children: [/* @__PURE__ */ f(o, { children: [/* @__PURE__ */ d(s, { children: "Sửa chuyến và mốc" }), /* @__PURE__ */ d(i, { children: "Cập nhật ghi chú, giờ dự kiến và giờ điều chỉnh các mốc." })] }), W && /* @__PURE__ */ f("form", {
-						onSubmit: Pe,
+					children: [/* @__PURE__ */ f(o, { children: [/* @__PURE__ */ d(s, { children: "Sửa chuyến và mốc" }), /* @__PURE__ */ d(i, { children: "Cập nhật ghi chú, giờ dự kiến và giờ điều chỉnh các mốc." })] }), U && /* @__PURE__ */ f("form", {
+						onSubmit: Le,
 						className: "space-y-3",
 						children: [
 							/* @__PURE__ */ f("label", {
@@ -1902,8 +1969,8 @@ function v({ props: v }) {
 								children: [/* @__PURE__ */ d("span", { children: "Giờ dự kiến" }), /* @__PURE__ */ d("input", {
 									className: h,
 									placeholder: "2026-12-26T08:00:00+07:00",
-									value: W.plannedAt,
-									onChange: (e) => G((t) => t && {
+									value: U.plannedAt,
+									onChange: (e) => W((t) => t && {
 										...t,
 										plannedAt: e.target.value
 									})
@@ -1913,8 +1980,8 @@ function v({ props: v }) {
 								className: "flex flex-col gap-1 text-sm",
 								children: [/* @__PURE__ */ d("span", { children: "Ghi chú chuyến" }), /* @__PURE__ */ d("input", {
 									className: h,
-									value: W.note,
-									onChange: (e) => G((t) => t && {
+									value: U.note,
+									onChange: (e) => W((t) => t && {
 										...t,
 										note: e.target.value
 									})
@@ -1925,7 +1992,7 @@ function v({ props: v }) {
 								children: [/* @__PURE__ */ d("div", {
 									className: "text-sm font-medium",
 									children: "Mốc hành trình"
-								}), W.checkpoints.map((e) => /* @__PURE__ */ f("div", {
+								}), U.checkpoints.map((e) => /* @__PURE__ */ f("div", {
 									className: "grid gap-2 rounded-md border p-2 sm:grid-cols-2",
 									children: [
 										/* @__PURE__ */ d("div", {
@@ -1937,7 +2004,7 @@ function v({ props: v }) {
 											placeholder: "Giờ điều chỉnh",
 											"aria-label": `Giờ điều chỉnh ${e.label}`,
 											value: e.adjustedAt,
-											onChange: (t) => G((n) => n && {
+											onChange: (t) => W((n) => n && {
 												...n,
 												checkpoints: n.checkpoints.map((n) => n.checkpointId === e.checkpointId ? {
 													...n,
@@ -1950,7 +2017,7 @@ function v({ props: v }) {
 											placeholder: "Số km",
 											"aria-label": `Số km ${e.label}`,
 											value: e.kmReading,
-											onChange: (t) => G((n) => n && {
+											onChange: (t) => W((n) => n && {
 												...n,
 												checkpoints: n.checkpoints.map((n) => n.checkpointId === e.checkpointId ? {
 													...n,
@@ -1964,7 +2031,7 @@ function v({ props: v }) {
 							/* @__PURE__ */ f(a, { children: [/* @__PURE__ */ d("button", {
 								className: p,
 								type: "button",
-								onClick: () => G(null),
+								onClick: () => W(null),
 								children: "Đóng"
 							}), /* @__PURE__ */ d("button", {
 								className: m,
@@ -1976,20 +2043,20 @@ function v({ props: v }) {
 				})
 			}),
 			/* @__PURE__ */ d(n, {
-				open: K !== null,
-				onOpenChange: (e) => !e && q(null),
+				open: G !== null,
+				onOpenChange: (e) => !e && K(null),
 				children: /* @__PURE__ */ f(r, {
 					className: "max-w-lg",
-					children: [/* @__PURE__ */ f(o, { children: [/* @__PURE__ */ f(s, { children: ["Đảo lái ", K?.vehicle.plateNumber ?? ""] }), /* @__PURE__ */ d(i, { children: "Chọn tài xế mới cho chuyến đang chờ đổi lái." })] }), K && /* @__PURE__ */ f("form", {
-						onSubmit: Fe,
+					children: [/* @__PURE__ */ f(o, { children: [/* @__PURE__ */ f(s, { children: ["Đảo lái ", G?.vehicle.plateNumber ?? ""] }), /* @__PURE__ */ d(i, { children: "Chọn tài xế mới cho chuyến đang chờ đổi lái." })] }), G && /* @__PURE__ */ f("form", {
+						onSubmit: Re,
 						className: "space-y-3",
 						children: [/* @__PURE__ */ f("label", {
 							className: "flex flex-col gap-1 text-sm",
 							children: [/* @__PURE__ */ d("span", { children: "Lái xe mới" }), /* @__PURE__ */ f("select", {
 								className: h,
 								required: !0,
-								value: K.driverId,
-								onChange: (e) => q((t) => t && {
+								value: G.driverId,
+								onChange: (e) => K((t) => t && {
 									...t,
 									driverId: e.target.value
 								}),
@@ -2004,7 +2071,7 @@ function v({ props: v }) {
 						}), /* @__PURE__ */ f(a, { children: [/* @__PURE__ */ d("button", {
 							className: p,
 							type: "button",
-							onClick: () => q(null),
+							onClick: () => K(null),
 							children: "Hủy"
 						}), /* @__PURE__ */ d("button", {
 							className: m,
@@ -2015,16 +2082,16 @@ function v({ props: v }) {
 				})
 			}),
 			/* @__PURE__ */ d(n, {
-				open: J !== null,
-				onOpenChange: (e) => !e && Y(null),
+				open: q !== null,
+				onOpenChange: (e) => !e && J(null),
 				children: /* @__PURE__ */ f(r, {
 					className: "max-w-lg",
 					children: [/* @__PURE__ */ f(o, { children: [/* @__PURE__ */ d(s, { children: "Gán xe & lái" }), /* @__PURE__ */ f(i, { children: [
 						"Gán phương tiện và lái xe cho đơn ",
-						J?.orderCode ?? "",
+						q?.orderCode ?? "",
 						"."
-					] })] }), J && /* @__PURE__ */ f("form", {
-						onSubmit: Ie,
+					] })] }), q && /* @__PURE__ */ f("form", {
+						onSubmit: ze,
 						className: "space-y-3",
 						children: [
 							/* @__PURE__ */ f("label", {
@@ -2032,8 +2099,8 @@ function v({ props: v }) {
 								children: [/* @__PURE__ */ d("span", { children: "Xe" }), /* @__PURE__ */ f("select", {
 									className: h,
 									required: !0,
-									value: J.vehicleId,
-									onChange: (e) => Y((t) => t && {
+									value: q.vehicleId,
+									onChange: (e) => J((t) => t && {
 										...t,
 										vehicleId: e.target.value
 									}),
@@ -2051,8 +2118,8 @@ function v({ props: v }) {
 								children: [/* @__PURE__ */ d("span", { children: "Lái xe" }), /* @__PURE__ */ f("select", {
 									className: h,
 									required: !0,
-									value: J.driverId,
-									onChange: (e) => Y((t) => t && {
+									value: q.driverId,
+									onChange: (e) => J((t) => t && {
 										...t,
 										driverId: e.target.value
 									}),
@@ -2068,7 +2135,7 @@ function v({ props: v }) {
 							/* @__PURE__ */ f(a, { children: [/* @__PURE__ */ d("button", {
 								className: p,
 								type: "button",
-								onClick: () => Y(null),
+								onClick: () => J(null),
 								children: "Hủy"
 							}), /* @__PURE__ */ d("button", {
 								className: m,
@@ -2080,21 +2147,21 @@ function v({ props: v }) {
 				})
 			}),
 			/* @__PURE__ */ d(n, {
-				open: X !== null,
-				onOpenChange: (e) => !e && Z(null),
+				open: Y !== null,
+				onOpenChange: (e) => !e && X(null),
 				children: /* @__PURE__ */ f(r, {
 					className: "max-h-[90vh] max-w-2xl overflow-y-auto",
-					children: [/* @__PURE__ */ f(o, { children: [/* @__PURE__ */ d(s, { children: X?.mode === "create" ? "Tạo chuyến BDSC" : X?.mode === "edit" ? "Sửa chuyến BDSC" : "Gán lái chuyến BDSC" }), /* @__PURE__ */ d(i, { children: "Lập kế hoạch đưa xe đi bảo dưỡng, sửa chữa hoặc đăng kiểm." })] }), X && /* @__PURE__ */ f("form", {
-						onSubmit: Re,
+					children: [/* @__PURE__ */ f(o, { children: [/* @__PURE__ */ d(s, { children: Y?.mode === "create" ? "Tạo chuyến BDSC" : Y?.mode === "edit" ? "Sửa chuyến BDSC" : "Gán lái chuyến BDSC" }), /* @__PURE__ */ d(i, { children: "Lập kế hoạch đưa xe đi bảo dưỡng, sửa chữa hoặc đăng kiểm." })] }), Y && /* @__PURE__ */ f("form", {
+						onSubmit: Ve,
 						className: "grid gap-3 sm:grid-cols-2",
 						children: [
-							X.mode !== "assign_driver" && /* @__PURE__ */ f("label", {
+							Y.mode !== "assign_driver" && /* @__PURE__ */ f("label", {
 								className: "flex flex-col gap-1 text-sm",
 								children: [/* @__PURE__ */ d("span", { children: "Xe" }), /* @__PURE__ */ f("select", {
 									className: h,
 									required: !0,
-									value: X.vehicleId,
-									onChange: (e) => Z((t) => t && {
+									value: Y.vehicleId,
+									onChange: (e) => X((t) => t && {
 										...t,
 										vehicleId: e.target.value
 									}),
@@ -2107,12 +2174,12 @@ function v({ props: v }) {
 									}, e.id))]
 								})]
 							}),
-							X.mode !== "assign_driver" && /* @__PURE__ */ f("label", {
+							Y.mode !== "assign_driver" && /* @__PURE__ */ f("label", {
 								className: "flex flex-col gap-1 text-sm",
 								children: [/* @__PURE__ */ d("span", { children: "Loại bảo dưỡng" }), /* @__PURE__ */ f("select", {
 									className: h,
-									value: X.jobType,
-									onChange: (e) => Z((t) => t && {
+									value: Y.jobType,
+									onChange: (e) => X((t) => t && {
 										...t,
 										jobType: e.target.value
 									}),
@@ -2140,13 +2207,13 @@ function v({ props: v }) {
 									]
 								})]
 							}),
-							X.mode !== "assign_driver" && /* @__PURE__ */ f("label", {
+							Y.mode !== "assign_driver" && /* @__PURE__ */ f("label", {
 								className: "flex flex-col gap-1 text-sm",
 								children: [/* @__PURE__ */ d("span", { children: "Ngày dự kiến" }), /* @__PURE__ */ d("input", {
 									className: h,
 									type: "date",
-									value: X.plannedDate,
-									onChange: (e) => Z((t) => t && {
+									value: Y.plannedDate,
+									onChange: (e) => X((t) => t && {
 										...t,
 										plannedDate: e.target.value
 									})
@@ -2156,28 +2223,28 @@ function v({ props: v }) {
 								className: "flex flex-col gap-1 text-sm",
 								children: [/* @__PURE__ */ d("span", { children: "Lái xe" }), /* @__PURE__ */ f("select", {
 									className: h,
-									required: X.mode === "assign_driver",
-									value: X.driverId,
-									onChange: (e) => Z((t) => t && {
+									required: Y.mode === "assign_driver",
+									value: Y.driverId,
+									onChange: (e) => X((t) => t && {
 										...t,
 										driverId: e.target.value
 									}),
 									children: [/* @__PURE__ */ d("option", {
 										value: "",
-										children: X.mode === "assign_driver" ? "Chọn lái xe" : "Không chọn"
+										children: Y.mode === "assign_driver" ? "Chọn lái xe" : "Không chọn"
 									}), v.options.drivers.filter((e) => e.isActive).map((e) => /* @__PURE__ */ d("option", {
 										value: e.id,
 										children: e.name
 									}, e.id))]
 								})]
 							}),
-							X.mode !== "assign_driver" && /* @__PURE__ */ f(u, { children: [
+							Y.mode !== "assign_driver" && /* @__PURE__ */ f(u, { children: [
 								/* @__PURE__ */ f("label", {
 									className: "flex flex-col gap-1 text-sm",
 									children: [/* @__PURE__ */ d("span", { children: "Điểm đầu" }), /* @__PURE__ */ f("select", {
 										className: h,
-										value: X.startLocationId,
-										onChange: (e) => Z((t) => t && {
+										value: Y.startLocationId,
+										onChange: (e) => X((t) => t && {
 											...t,
 											startLocationId: e.target.value
 										}),
@@ -2194,8 +2261,8 @@ function v({ props: v }) {
 									className: "flex flex-col gap-1 text-sm",
 									children: [/* @__PURE__ */ d("span", { children: "Điểm cuối" }), /* @__PURE__ */ f("select", {
 										className: h,
-										value: X.endLocationId,
-										onChange: (e) => Z((t) => t && {
+										value: Y.endLocationId,
+										onChange: (e) => X((t) => t && {
 											...t,
 											endLocationId: e.target.value
 										}),
@@ -2212,8 +2279,8 @@ function v({ props: v }) {
 									className: "flex flex-col gap-1 text-sm sm:col-span-2",
 									children: [/* @__PURE__ */ d("span", { children: "Ghi chú" }), /* @__PURE__ */ d("input", {
 										className: h,
-										value: X.note,
-										onChange: (e) => Z((t) => t && {
+										value: Y.note,
+										onChange: (e) => X((t) => t && {
 											...t,
 											note: e.target.value
 										})
@@ -2225,12 +2292,12 @@ function v({ props: v }) {
 								children: [/* @__PURE__ */ d("button", {
 									className: p,
 									type: "button",
-									onClick: () => Z(null),
+									onClick: () => X(null),
 									children: "Hủy"
 								}), /* @__PURE__ */ d("button", {
 									className: m,
 									type: "submit",
-									children: X.mode === "create" ? "Lưu kế hoạch BDSC" : X.mode === "edit" ? "Lưu thay đổi" : "Gán lái và gửi lệnh"
+									children: Y.mode === "create" ? "Lưu kế hoạch BDSC" : Y.mode === "edit" ? "Lưu thay đổi" : "Gán lái và gửi lệnh"
 								})]
 							})
 						]

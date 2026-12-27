@@ -161,6 +161,13 @@ interface VehicleBoardRow {
     waitingMinutes: number | null;
     waitingLabel: string | null;
     waitingAlert: boolean;
+    elapsedMinutes: number | null;
+    driverWaitMinutes: number | null;
+    driverWaitLabel: string | null;
+    rowKey: string;
+    note: string | null;
+    plannedLoadingAt: string | null;
+    isCompleted: boolean;
     pickupName: string | null;
     deliveryName: string | null;
     customerName: string | null;
@@ -188,6 +195,8 @@ interface ShiftRow {
     vehiclePlate: string | null;
     tripCount: number;
     isActive: boolean;
+    driverWaitMinutes: number | null;
+    driverWaitLabel: string | null;
 }
 
 interface ShiftSummary {
@@ -392,6 +401,12 @@ function boardStatusClass(status: string): string {
             return 'bg-slate-200 text-slate-700';
         case 'planned':
             return 'bg-violet-100 text-violet-800';
+        case 'completed':
+            return 'bg-emerald-100 text-emerald-800';
+        case 'cancelled':
+            return 'bg-rose-100 text-rose-700';
+        case 'waiting':
+            return 'bg-slate-100 text-slate-700';
         default:
             return 'bg-slate-100 text-slate-700';
     }
@@ -431,6 +446,7 @@ export default function DispatchBoard({ props }: CustomPageProps<DispatchBoardPr
     const [customerId, setCustomerId] = useState(props.filters.customerId ? String(props.filters.customerId) : '');
     const [shift, setShift] = useState(props.filters.shift ?? '');
     const [search, setSearch] = useState(props.filters.search ?? '');
+    const [shiftSearch, setShiftSearch] = useState('');
     const [activeTab, setActiveTab] = useState<'control' | 'rented' | 'shifts' | 'plan' | 'maintenance'>('control');
     const [secondsLeft, setSecondsLeft] = useState(30);
     const [refreshing, setRefreshing] = useState(false);
@@ -845,6 +861,34 @@ export default function DispatchBoard({ props }: CustomPageProps<DispatchBoardPr
         });
     };
 
+    const shiftNeedle = shiftSearch.trim().toLowerCase();
+    const filteredShifts = props.shiftSummary.rows.filter((shift) => {
+        if (!shiftNeedle) return true;
+        return [
+            shift.driverName,
+            shift.vehiclePlate ?? '',
+            shift.station ?? '',
+            shift.shiftTypeLabel,
+            shift.workDate,
+            shift.startedAt,
+            shift.endedAt ?? '',
+        ]
+            .join(' ')
+            .toLowerCase()
+            .includes(shiftNeedle);
+    });
+    const rentedGroups: Array<{ key: string; label: string; rows: VehicleBoardRow[] }> = [];
+    for (const row of props.rentedVehicles) {
+        const label = row.stationLabel ?? 'Chưa phân ga';
+        const key = row.stationCode ?? label;
+        const last = rentedGroups[rentedGroups.length - 1];
+        if (last && last.key === key) {
+            last.rows.push(row);
+        } else {
+            rentedGroups.push({ key, label, rows: [row] });
+        }
+    }
+
     const tabDefinitions: Array<{ key: typeof activeTab; label: string; count: number }> = [
         { key: 'control', label: 'Kiểm soát tình trạng xe', count: props.tabCounts.control },
         { key: 'rented', label: 'Xe thuê', count: props.tabCounts.rented },
@@ -1135,6 +1179,7 @@ export default function DispatchBoard({ props }: CustomPageProps<DispatchBoardPr
                                         'TRỰC',
                                         'TRẠNG THÁI',
                                         'TỔNG THỜI GIAN',
+                                        'CHỜ LÁI XE',
                                         'XE CHỜ',
                                         'ĐIỂM ĐI',
                                         'ĐIỂM ĐẾN',
@@ -1142,7 +1187,12 @@ export default function DispatchBoard({ props }: CustomPageProps<DispatchBoardPr
                                         'LOẠI ĐƠN',
                                         'THAO TÁC',
                                     ].map((heading) => (
-                                        <th key={heading} className="whitespace-nowrap px-2 py-2 font-semibold">
+                                        <th
+                                            key={heading}
+                                            className={`whitespace-nowrap px-2 py-2 font-semibold ${
+                                                heading === 'BSX' ? 'sticky left-0 z-20 bg-slate-800' : ''
+                                            }`}
+                                        >
                                             {heading}
                                         </th>
                                     ))}
@@ -1152,7 +1202,7 @@ export default function DispatchBoard({ props }: CustomPageProps<DispatchBoardPr
                                 {props.stationGroups.map((group) => (
                                     <Fragment key={group.key}>
                                         <tr className="bg-muted/60">
-                                            <td colSpan={12} className="px-2 py-1.5 text-xs font-bold text-foreground">
+                                            <td colSpan={13} className="px-2 py-1.5 text-xs font-bold text-foreground">
                                                 {group.label}
                                                 <span className="ml-1.5 font-normal text-muted-foreground">
                                                     ({group.vehicles.length} xe)
@@ -1164,7 +1214,7 @@ export default function DispatchBoard({ props }: CustomPageProps<DispatchBoardPr
                                                 <td className="whitespace-nowrap px-2 py-1.5 text-muted-foreground">
                                                     {vehicle.stationLabel ?? group.label}
                                                 </td>
-                                                <td className="whitespace-nowrap px-2 py-1.5">
+                                                <td className="sticky left-0 z-10 whitespace-nowrap bg-card px-2 py-1.5">
                                                     <div className="font-bold text-primary">{vehicle.plateNumber}</div>
                                                     <div className="text-[11px] text-muted-foreground">
                                                         {[
@@ -1177,11 +1227,13 @@ export default function DispatchBoard({ props }: CustomPageProps<DispatchBoardPr
                                                 </td>
                                                 <td className="whitespace-nowrap px-2 py-1.5">
                                                     <div className="flex items-center gap-1.5">
-                                                        {(vehicle.stationCode ?? vehicle.driverStation) && (
-                                                            <span className="inline-flex rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700 ring-1 ring-inset ring-slate-200">
-                                                                {vehicle.stationCode ?? vehicle.driverStation}
-                                                            </span>
-                                                        )}
+                                                        <span className="inline-flex w-9 shrink-0 justify-center">
+                                                            {(vehicle.stationCode ?? vehicle.driverStation) && (
+                                                                <span className="inline-flex w-full justify-center rounded bg-slate-100 px-1 py-0.5 text-[10px] font-semibold text-slate-700 ring-1 ring-inset ring-slate-200">
+                                                                    {vehicle.stationCode ?? vehicle.driverStation}
+                                                                </span>
+                                                            )}
+                                                        </span>
                                                         <span className="font-medium">{vehicle.driverName ?? '—'}</span>
                                                     </div>
                                                 </td>
@@ -1197,6 +1249,16 @@ export default function DispatchBoard({ props }: CustomPageProps<DispatchBoardPr
                                                 </td>
                                                 <td className="whitespace-nowrap px-2 py-1.5 text-center font-medium">
                                                     {vehicle.totalTimeLabel ?? '—'}
+                                                </td>
+                                                <td
+                                                    className={`whitespace-nowrap px-2 py-1.5 text-center font-medium ${
+                                                        vehicle.driverWaitMinutes != null &&
+                                                        vehicle.driverWaitMinutes > 60
+                                                            ? 'font-bold text-red-600'
+                                                            : ''
+                                                    }`}
+                                                >
+                                                    {vehicle.driverWaitLabel ?? '—'}
                                                 </td>
                                                 <td
                                                     className={`whitespace-nowrap px-2 py-1.5 text-center font-medium ${
@@ -1242,7 +1304,7 @@ export default function DispatchBoard({ props }: CustomPageProps<DispatchBoardPr
                                 ))}
                                 {props.stationGroups.length === 0 && (
                                     <tr>
-                                        <td colSpan={12} className="p-4 text-center text-muted-foreground">
+                                        <td colSpan={13} className="p-4 text-center text-muted-foreground">
                                             Không có xe công ty khớp bộ lọc.
                                         </td>
                                     </tr>
@@ -1257,7 +1319,9 @@ export default function DispatchBoard({ props }: CustomPageProps<DispatchBoardPr
                 <section className="space-y-3 rounded-lg border bg-card p-4">
                     <div className="flex items-center justify-between">
                         <h2 className="text-lg font-semibold">Xe thuê ({props.rentedVehicles.length})</h2>
-                        <span className="text-xs text-muted-foreground">Danh sách xe thuê ngoài</span>
+                        <span className="text-xs text-muted-foreground">
+                            Danh sách xe thuê ngoài, mỗi chuyến một dòng
+                        </span>
                     </div>
                     <div className="overflow-x-auto">
                         <table className="w-full border-collapse text-left text-xs">
@@ -1271,61 +1335,91 @@ export default function DispatchBoard({ props }: CustomPageProps<DispatchBoardPr
                                         'ĐIỂM ĐI',
                                         'ĐIỂM ĐẾN',
                                         'KHÁCH HÀNG',
+                                        'THỜI GIAN DỰ KIẾN',
+                                        'GHI CHÚ',
                                         'XE CHỜ',
                                         'THAO TÁC',
                                     ].map((heading) => (
-                                        <th key={heading} className="whitespace-nowrap px-2 py-2 font-semibold">
+                                        <th
+                                            key={heading}
+                                            className={`whitespace-nowrap px-2 py-2 font-semibold ${
+                                                heading === 'BSX' ? 'sticky left-0 z-20 bg-slate-800' : ''
+                                            }`}
+                                        >
                                             {heading}
                                         </th>
                                     ))}
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-border">
-                                {props.rentedVehicles.map((vehicle) => (
-                                    <tr key={vehicle.id} className="hover:bg-muted/20">
-                                        <td className="whitespace-nowrap px-2 py-1.5 font-bold text-primary">
-                                            {vehicle.plateNumber}
-                                        </td>
-                                        <td className="whitespace-nowrap px-2 py-1.5">{vehicle.driverName ?? '—'}</td>
-                                        <td
-                                            className={`px-2 py-1.5 text-center text-[11px] font-bold whitespace-nowrap ${boardStatusClass(
-                                                vehicle.boardStatus,
-                                            )}`}
-                                        >
-                                            {vehicle.boardStatusLabel}
-                                        </td>
-                                        <td className="whitespace-nowrap px-2 py-1.5">
-                                            {vehicle.tripCode ?? '—'}
-                                            {vehicle.tripStatusLabel ? ` · ${vehicle.tripStatusLabel}` : ''}
-                                        </td>
-                                        <td className="whitespace-nowrap px-2 py-1.5 text-center">
-                                            {vehicle.pickupName ?? '—'}
-                                        </td>
-                                        <td
-                                            className="max-w-40 truncate px-2 py-1.5"
-                                            title={vehicle.deliveryName ?? ''}
-                                        >
-                                            {vehicle.deliveryName ?? '—'}
-                                        </td>
-                                        <td
-                                            className="max-w-40 truncate px-2 py-1.5"
-                                            title={vehicle.customerName ?? ''}
-                                        >
-                                            {vehicle.customerName ?? '—'}
-                                        </td>
-                                        <td
-                                            className={`whitespace-nowrap px-2 py-1.5 text-center ${
-                                                vehicle.waitingAlert ? 'font-bold text-red-600' : ''
-                                            }`}
-                                        >
-                                            {vehicle.waitingLabel ?? '—'}
-                                        </td>
-                                        <td className="px-2 py-1.5">{renderVehicleActions(vehicle)}</td>
-                                    </tr>
+                                {rentedGroups.map((group) => (
+                                    <Fragment key={`rent-group-${group.key}`}>
+                                        <tr className="bg-muted/60">
+                                            <td colSpan={11} className="px-2 py-1.5 text-xs font-bold text-foreground">
+                                                {group.label}
+                                                <span className="ml-1.5 font-normal text-muted-foreground">
+                                                    ({group.rows.length} chuyến)
+                                                </span>
+                                            </td>
+                                        </tr>
+                                        {group.rows.map((vehicle) => (
+                                            <tr key={vehicle.rowKey} className="hover:bg-muted/20">
+                                                <td className="sticky left-0 z-10 whitespace-nowrap bg-card px-2 py-1.5 font-bold text-primary">
+                                                    {vehicle.plateNumber}
+                                                </td>
+                                                <td className="whitespace-nowrap px-2 py-1.5">
+                                                    {vehicle.driverName ?? '—'}
+                                                </td>
+                                                <td
+                                                    className={`px-2 py-1.5 text-center text-[11px] font-bold whitespace-nowrap ${boardStatusClass(
+                                                        vehicle.boardStatus,
+                                                    )}`}
+                                                >
+                                                    {vehicle.boardStatusLabel}
+                                                </td>
+                                                <td className="whitespace-nowrap px-2 py-1.5">
+                                                    {vehicle.tripCode ?? '—'}
+                                                    {vehicle.tripStatusLabel ? ` · ${vehicle.tripStatusLabel}` : ''}
+                                                </td>
+                                                <td className="whitespace-nowrap px-2 py-1.5 text-center">
+                                                    {vehicle.pickupName ?? '—'}
+                                                </td>
+                                                <td
+                                                    className="max-w-40 truncate px-2 py-1.5"
+                                                    title={vehicle.deliveryName ?? ''}
+                                                >
+                                                    {vehicle.deliveryName ?? '—'}
+                                                </td>
+                                                <td
+                                                    className="max-w-40 truncate px-2 py-1.5"
+                                                    title={vehicle.customerName ?? ''}
+                                                >
+                                                    {vehicle.customerName ?? '—'}
+                                                </td>
+                                                <td className="whitespace-nowrap px-2 py-1.5 text-center">
+                                                    {shortDateTime(vehicle.plannedLoadingAt)}
+                                                </td>
+                                                <td
+                                                    className="max-w-48 truncate px-2 py-1.5"
+                                                    title={vehicle.note ?? ''}
+                                                >
+                                                    {vehicle.note ?? '—'}
+                                                </td>
+                                                <td
+                                                    className={`whitespace-nowrap px-2 py-1.5 text-center ${
+                                                        vehicle.waitingAlert ? 'font-bold text-red-600' : ''
+                                                    }`}
+                                                >
+                                                    {vehicle.waitingLabel ?? '—'}
+                                                </td>
+                                                <td className="px-2 py-1.5">{renderVehicleActions(vehicle)}</td>
+                                            </tr>
+                                        ))}
+                                    </Fragment>
                                 ))}
                                 {props.rentedVehicles.length === 0 && (
                                     <tr>
-                                        <td colSpan={9} className="p-4 text-center text-muted-foreground">
+                                        <td colSpan={11} className="p-4 text-center text-muted-foreground">
                                             Không có xe thuê nào khớp bộ lọc.
                                         </td>
                                     </tr>
@@ -1346,13 +1440,22 @@ export default function DispatchBoard({ props }: CustomPageProps<DispatchBoardPr
                                 ngày
                             </p>
                         </div>
-                        <div className="flex gap-2 text-xs">
-                            <span className="rounded-md bg-emerald-50 px-2 py-1 font-semibold text-emerald-700">
-                                Đang trực: {props.shiftSummary.activeShifts}
-                            </span>
-                            <span className="rounded-md bg-slate-100 px-2 py-1 font-semibold text-slate-700">
-                                Tổng ca: {props.shiftSummary.totalShifts}
-                            </span>
+                        <div className="flex flex-wrap items-center gap-2">
+                            <input
+                                aria-label="Tìm kiếm ca trực"
+                                className="h-8 w-64 rounded-md border border-input bg-background px-2.5 text-xs"
+                                placeholder="Tìm tên lái xe, BSX, SĐT..."
+                                value={shiftSearch}
+                                onChange={(event) => setShiftSearch(event.target.value)}
+                            />
+                            <div className="flex gap-2 text-xs">
+                                <span className="rounded-md bg-emerald-50 px-2 py-1 font-semibold text-emerald-700">
+                                    Đang trực: {props.shiftSummary.activeShifts}
+                                </span>
+                                <span className="rounded-md bg-slate-100 px-2 py-1 font-semibold text-slate-700">
+                                    Tổng ca: {props.shiftSummary.totalShifts}
+                                </span>
+                            </div>
                         </div>
                     </div>
                     <div className="overflow-x-auto">
@@ -1368,6 +1471,7 @@ export default function DispatchBoard({ props }: CustomPageProps<DispatchBoardPr
                                         'NGÀY',
                                         'XE',
                                         'SỐ CHUYẾN',
+                                        'CHỜ LÁI XE',
                                         'TRẠNG THÁI',
                                     ].map((heading) => (
                                         <th key={heading} className="whitespace-nowrap px-2 py-2 font-semibold">
@@ -1377,7 +1481,7 @@ export default function DispatchBoard({ props }: CustomPageProps<DispatchBoardPr
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-border">
-                                {props.shiftSummary.rows.map((shift) => (
+                                {filteredShifts.map((shift) => (
                                     <tr key={shift.id} className="hover:bg-muted/20">
                                         <td className="whitespace-nowrap px-2 py-1.5 font-medium">
                                             {shift.driverName}
@@ -1401,6 +1505,15 @@ export default function DispatchBoard({ props }: CustomPageProps<DispatchBoardPr
                                         <td className="whitespace-nowrap px-2 py-1.5">{shift.workDate}</td>
                                         <td className="whitespace-nowrap px-2 py-1.5">{shift.vehiclePlate ?? '—'}</td>
                                         <td className="px-2 py-1.5 text-center font-semibold">{shift.tripCount}</td>
+                                        <td
+                                            className={`whitespace-nowrap px-2 py-1.5 text-center font-medium ${
+                                                shift.driverWaitMinutes != null && shift.driverWaitMinutes > 60
+                                                    ? 'font-bold text-red-600'
+                                                    : ''
+                                            }`}
+                                        >
+                                            {shift.driverWaitLabel ?? '—'}
+                                        </td>
                                         <td className="px-2 py-1.5">
                                             <span
                                                 className={`inline-flex rounded px-1.5 py-0.5 text-[10px] font-semibold ${
@@ -1414,10 +1527,12 @@ export default function DispatchBoard({ props }: CustomPageProps<DispatchBoardPr
                                         </td>
                                     </tr>
                                 ))}
-                                {props.shiftSummary.rows.length === 0 && (
+                                {filteredShifts.length === 0 && (
                                     <tr>
-                                        <td colSpan={9} className="p-4 text-center text-muted-foreground">
-                                            Chưa có ca trực nào trong ngày.
+                                        <td colSpan={10} className="p-4 text-center text-muted-foreground">
+                                            {shiftSearch.trim() !== ''
+                                                ? 'Không tìm thấy lái xe phù hợp với từ khóa.'
+                                                : 'Chưa có ca trực nào trong ngày.'}
                                         </td>
                                     </tr>
                                 )}

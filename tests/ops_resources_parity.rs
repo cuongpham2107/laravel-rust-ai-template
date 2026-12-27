@@ -1,8 +1,9 @@
+use app::actions::maintenance::{self, NewMaintenanceJob};
 use app::actions::{overtime, roles};
 use app::admin::resources::{
     ActivityLogResource, CompleteMaintenanceJobAction, CompleteMaintenanceJobInput, ConfirmOvertime,
-    DriverShiftResource, EndShiftAction, EndShiftOnBehalf, EndShiftOnBehalfInput, OvertimeRegistrationResource,
-    RejectOvertime, VehicleMaintenanceJobResource, ViewActivityLogDetail,
+    CreateMaintenanceJobWithTrip, DriverShiftResource, EndShiftAction, EndShiftOnBehalf, EndShiftOnBehalfInput,
+    OvertimeRegistrationResource, RejectOvertime, VehicleMaintenanceJobResource, ViewActivityLogDetail,
 };
 use app::models::{
     ActivityLog, Driver, DriverShift, MaintenanceJobType, MaintenancePriority, MaintenanceStatus, OvertimeRegistration,
@@ -13,7 +14,7 @@ use app::testing::overlap;
 use halogen::Status;
 use halogen::testing::{EntryName, prelude::*};
 use laravel::http::StatusCode;
-use laravel::model::create;
+use laravel::model::{create, update};
 use laravel::numeric::Decimal;
 use laravel::testing::prelude::*;
 use laravel::time::Timestamp;
@@ -432,66 +433,40 @@ async fn maintenance_job_form_infolist_complete_modal_and_filters(app: Applicati
     let admin = admin("Quản lý điều phối").await?;
     let vehicle = create!(Vehicle::factory() { availability: VehicleAvailability::Available }).await?;
 
-    app.halogen()
-        .store::<VehicleMaintenanceJobResource>(
-            FormData::new()
-                .set(VehicleMaintenanceJob::vehicle_id, vehicle.id)
-                .set(VehicleMaintenanceJob::job_type, MaintenanceJobType::PeriodicMaintenance)
-                .set(VehicleMaintenanceJob::priority, MaintenancePriority::High)
-                .set(VehicleMaintenanceJob::title, "Bảo dưỡng định kỳ 85.000 km")
-                .set(
-                    VehicleMaintenanceJob::description,
-                    Some("Thay dầu và kiểm tra phanh".to_owned()),
-                )
-                .set(VehicleMaintenanceJob::planned_date, date(2026, 12, 28))
-                .set(VehicleMaintenanceJob::remind_before_days, 3_i16)
-                .set(VehicleMaintenanceJob::estimated_cost, Some(Decimal::from(4_000_000)))
-                .set(VehicleMaintenanceJob::actual_cost, Some(Decimal::from(4_500_000)))
-                .set(VehicleMaintenanceJob::garage, Some("Gara Mỹ Đình".to_owned()))
-                .set(VehicleMaintenanceJob::technician, Some("Nguyễn Văn Thợ".to_owned()))
-                .set(VehicleMaintenanceJob::km_at_service, Some(Decimal::from(85_000)))
-                .set(VehicleMaintenanceJob::next_service_date, Some(date(2027, 3, 28)))
-                .set(VehicleMaintenanceJob::notes, Some("Ghi chú tạo phiếu".to_owned())),
-        )
-        .acting_as(&admin)
-        .follow_redirects()
-        .await
-        .assert_halogen()
-        .assert_notified(Status::Success, "Đã tạo phiếu bảo dưỡng");
-
-    let job = VehicleMaintenanceJob::query()
-        .filter(VehicleMaintenanceJob::title.eq("Bảo dưỡng định kỳ 85.000 km"))
-        .first_or_fail()
-        .await?;
+    let trip = maintenance::create_job_with_trip(
+        NewMaintenanceJob {
+            vehicle_id: vehicle.id,
+            driver_id: None,
+            job_type: MaintenanceJobType::PeriodicMaintenance,
+            priority: Some(MaintenancePriority::High),
+            title: "Bảo dưỡng định kỳ 85.000 km".to_owned(),
+            description: Some("Thay dầu và kiểm tra phanh".to_owned()),
+            planned_date: date(2026, 12, 28),
+            planned_at: None,
+            remind_before_days: Some(3_i16),
+            estimated_cost: Some(Decimal::from(4_000_000)),
+            garage: Some("Gara Mỹ Đình".to_owned()),
+            technician: Some("Nguyễn Văn Thợ".to_owned()),
+            notes: Some("Ghi chú tạo phiếu".to_owned()),
+            destination_location_id: None,
+            destination_address: None,
+        },
+        &admin,
+    )
+    .await?;
+    let mut job = VehicleMaintenanceJob::find_or_fail(trip.maintenance_job_id.expect("job link")).await?;
+    update!(job {
+        actual_cost: Some(Decimal::from(4_500_000)),
+        km_at_service: Some(Decimal::from(85_000)),
+        next_service_date: Some(date(2027, 3, 28)),
+    })
+    .await?;
     assert_eq!(job.actual_cost, Some(Decimal::from(4_500_000).with_scale(2)));
     assert_eq!(job.km_at_service, Some(Decimal::from(85_000).with_scale(1)));
     assert_eq!(job.garage.as_deref(), Some("Gara Mỹ Đình"));
     assert_eq!(job.technician.as_deref(), Some("Nguyễn Văn Thợ"));
     assert_eq!(job.next_service_date, Some(date(2027, 3, 28)));
-
-    let form_page = app
-        .halogen()
-        .create::<VehicleMaintenanceJobResource>()
-        .acting_as(&admin)
-        .await
-        .assert_halogen();
-    form_page
-        .resource::<VehicleMaintenanceJobResource>()
-        .assert_form_field_exists(VehicleMaintenanceJob::vehicle_id)
-        .assert_form_field_exists(VehicleMaintenanceJob::job_type)
-        .assert_form_field_exists(VehicleMaintenanceJob::priority)
-        .assert_form_field_exists(VehicleMaintenanceJob::title)
-        .assert_form_field_exists(VehicleMaintenanceJob::description)
-        .assert_form_field_exists(VehicleMaintenanceJob::planned_date)
-        .assert_form_field_exists(VehicleMaintenanceJob::remind_before_days)
-        .assert_form_field_exists(VehicleMaintenanceJob::estimated_cost)
-        .assert_form_field_exists(VehicleMaintenanceJob::actual_cost)
-        .assert_form_field_exists(VehicleMaintenanceJob::garage)
-        .assert_form_field_exists(VehicleMaintenanceJob::technician)
-        .assert_form_field_exists(VehicleMaintenanceJob::km_at_service)
-        .assert_form_field_exists(VehicleMaintenanceJob::next_service_date)
-        .assert_form_field_exists(VehicleMaintenanceJob::notes)
-        .assert_form_field_exists(VehicleMaintenanceJob::completed_at);
+    assert_eq!(trip.kind, app::models::TripKind::Maintenance);
 
     let show = app
         .halogen()
@@ -555,6 +530,8 @@ async fn maintenance_job_form_infolist_complete_modal_and_filters(app: Applicati
         .await
         .assert_halogen();
     page.resource::<VehicleMaintenanceJobResource>()
+        .assert_header_action_hidden::<CreateMaintenanceJobWithTrip>()
+        .assert_computed_column_exists("bdsc_trip_code")
         .assert_table_filter_exists("search")
         .assert_table_filter_exists("status")
         .assert_table_filter_exists("job_type")

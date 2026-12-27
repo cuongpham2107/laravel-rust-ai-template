@@ -2,13 +2,13 @@ use app::actions::orders::{self, Assignment, DispatchError};
 use app::admin::pages::VehicleDispatchBoard;
 use app::models::{
     Area, Customer, Driver, DriverShift, Location, MaintenanceJobType, MaintenanceType, Order, Permission, Role,
-    RouteStop, ShiftType, StopKind, Trip, TripCheckpoint, TripKind, TripStatus, User, Vehicle, VehicleAvailability,
-    VehicleOwnership, VehiclePosition, VehicleType,
+    RouteStop, ShiftType, ShiftVehicle, StopKind, Trip, TripCheckpoint, TripKind, TripStatus, User, Vehicle,
+    VehicleAvailability, VehicleOwnership, VehiclePosition, VehicleType,
 };
 use app::seeders;
 use app::testing::{on_own_database, overlap};
 use halogen::testing::prelude::*;
-use laravel::model::create;
+use laravel::model::{create, update};
 use laravel::numeric::Decimal;
 use laravel::testing::prelude::*;
 use laravel::time::Timestamp;
@@ -888,4 +888,326 @@ async fn two_dispatchers_assigning_same_vehicle_at_once_allow_only_first(_app: A
         Ok(())
     })
     .await
+}
+
+#[laravel::test]
+async fn pending_sent_orders_stay_on_plan_and_open_shift_controls_driver_and_ready_state(
+    app: Application,
+) -> laravel::Result<()> {
+    app.travel_to(at("2026-12-26T09:00:00+07:00"));
+    let manager = user_with_role("Quản lý điều phối").await?;
+    let area = create!(Area::factory() { code: "NB", name: "Nội Bài" }).await?;
+    let customer = create!(Customer::factory() { code: "ASG", name: "Công ty ASG" }).await?;
+    let order = create!(Order::factory() {
+        order_code: "SENT-PENDING-01",
+        area: &area,
+        customer: &customer,
+        planned_loading_at: at("2026-12-26T08:30:00+07:00"),
+        creator: &manager,
+    })
+    .await?;
+    let sent_vehicle = create!(Vehicle::factory() {
+        plate_number: "29C-SENT",
+        ownership: VehicleOwnership::Company,
+        availability: VehicleAvailability::Available,
+    })
+    .await?;
+    let sent_trip = create!(Trip::factory() {
+        order: &order,
+        vehicle: &sent_vehicle,
+        status: TripStatus::Pending,
+        sent_at: at("2026-12-26T08:00:00+07:00"),
+        planned_at: at("2026-12-26T08:30:00+07:00"),
+    })
+    .await?;
+
+    let shift_vehicle = create!(Vehicle::factory() {
+        plate_number: "29C-SHIFT",
+        ownership: VehicleOwnership::Company,
+        availability: VehicleAvailability::Available,
+    })
+    .await?;
+    let elapsed_vehicle = create!(Vehicle::factory() {
+        plate_number: "29C-ELAPSED",
+        ownership: VehicleOwnership::Company,
+        availability: VehicleAvailability::Available,
+    })
+    .await?;
+    let driver = create!(Driver::factory() {
+        user: &create!(User::factory() { name: "Lái xe ca mở".to_owned() }).await?,
+        station: Some("NB".to_owned()),
+    })
+    .await?;
+    let el_driver = create!(Driver::factory() {
+        user: &create!(User::factory() { name: "Lái xe thời gian".to_owned() }).await?,
+        station: Some("NB".to_owned()),
+    })
+    .await?;
+    let shift = create!(DriverShift::factory() {
+        driver: &driver,
+        shift_type: ShiftType::Full,
+        started_at: at("2026-12-26T07:30:00+07:00"),
+    })
+    .await?;
+    create!(ShiftVehicle::factory() {
+        shift: &shift,
+        vehicle: &shift_vehicle,
+        started_at: at("2026-12-26T07:30:00+07:00"),
+    })
+    .await?;
+    let el_shift = create!(DriverShift::factory() {
+        driver: &el_driver,
+        shift_type: ShiftType::Full,
+        started_at: at("2026-12-26T07:30:00+07:00"),
+    })
+    .await?;
+    create!(ShiftVehicle::factory() {
+        shift: &el_shift,
+        vehicle: &elapsed_vehicle,
+        started_at: at("2026-12-26T07:30:00+07:00"),
+    })
+    .await?;
+    let el_order = create!(Order::factory() {
+        order_code: "ELAPSED-01",
+        area: &area,
+        customer: &customer,
+        planned_loading_at: at("2026-12-26T08:00:00+07:00"),
+        creator: &manager,
+    })
+    .await?;
+    let el_pickup = create!(RouteStop::factory() {
+        order: &el_order,
+        kind: StopKind::Pickup,
+        sequence: 1_i16,
+    })
+    .await?;
+    let el_trip = create!(Trip::factory() {
+        order: &el_order,
+        vehicle: &elapsed_vehicle,
+        driver: &el_driver,
+        status: TripStatus::Delivering,
+        started_at: at("2026-12-26T08:00:00+07:00"),
+    })
+    .await?;
+    create!(TripCheckpoint::factory() {
+        trip: &el_trip,
+        stop: &el_pickup,
+        checkpoint_type: app::models::CheckpointType::ArrivedPickup,
+        driver_id: Some(el_driver.id),
+        occurred_at: at("2026-12-26T08:10:00+07:00"),
+    })
+    .await?;
+    create!(TripCheckpoint::factory() {
+        trip: &el_trip,
+        stop: &el_pickup,
+        checkpoint_type: app::models::CheckpointType::LeftPickup,
+        driver_id: Some(el_driver.id),
+        occurred_at: at("2026-12-26T08:20:00+07:00"),
+    })
+    .await?;
+
+    let page = app
+        .halogen()
+        .page::<VehicleDispatchBoard>()
+        .acting_as(&manager)
+        .await
+        .assert_ok()
+        .assert_halogen();
+    let props = page.page().props["props"].clone();
+
+    let plan = props["plans"]
+        .as_array()
+        .expect("plans array")
+        .iter()
+        .find(|row| row["orderCode"].as_str() == Some("SENT-PENDING-01"))
+        .expect("sent but pending order remains on Plan tab");
+    assert_eq!(plan["tripId"].as_u64(), Some(sent_trip.id));
+    assert_eq!(plan["kindLabel"].as_str(), Some("Đã gán · chờ chạy"));
+
+    let rows = props["vehicles"].as_array().expect("vehicles array");
+    let shift_row = rows
+        .iter()
+        .find(|row| row["plateNumber"].as_str() == Some("29C-SHIFT"))
+        .expect("shift-selected vehicle row");
+    assert_eq!(shift_row["driverName"].as_str(), Some("Lái xe ca mở"));
+    assert_eq!(shift_row["boardStatus"].as_str(), Some("ready"));
+    assert_eq!(shift_row["boardStatusLabel"].as_str(), Some("Sẵn sàng"));
+    assert_eq!(shift_row["onDuty"].as_bool(), Some(true));
+
+    let elapsed_row = rows
+        .iter()
+        .find(|row| row["plateNumber"].as_str() == Some("29C-ELAPSED"))
+        .expect("elapsed vehicle row");
+    assert_eq!(elapsed_row["elapsedMinutes"].as_i64(), Some(50));
+    assert_eq!(elapsed_row["driverWaitMinutes"].as_i64(), Some(40));
+    let shift_summary = &props["shiftSummary"];
+    let summary_row = shift_summary["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["driverId"].as_u64() == Some(el_driver.id))
+        .expect("elapsed driver shift row");
+    assert_eq!(summary_row["driverWaitMinutes"].as_i64(), Some(40));
+    assert_eq!(summary_row["driverWaitLabel"].as_str(), Some("40p"));
+
+    let mut ended_shift = DriverShift::find_or_fail(shift.id).await?;
+    update!(ended_shift {
+        ended_at: Some(at("2026-12-26T08:50:00+07:00"))
+    })
+    .await?;
+    let page = app
+        .halogen()
+        .page::<VehicleDispatchBoard>()
+        .acting_as(&manager)
+        .await
+        .assert_ok()
+        .assert_halogen();
+    let props = page.page().props["props"].clone();
+    let ended_row = props["vehicles"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["plateNumber"].as_str() == Some("29C-SHIFT"))
+        .cloned()
+        .expect("ended shift vehicle row");
+    assert_eq!(ended_row["driverName"].as_str(), None);
+    assert_eq!(ended_row["boardStatus"].as_str(), Some("waiting"));
+    assert_eq!(ended_row["boardStatusLabel"].as_str(), Some("Chờ chạy"));
+    assert_eq!(ended_row["onDuty"].as_bool(), Some(false));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn rented_sheet_lists_one_row_per_trip_with_notes_and_completed_last(app: Application) -> laravel::Result<()> {
+    app.travel_to(at("2026-12-26T09:00:00+07:00"));
+    let manager = user_with_role("Quản lý điều phối").await?;
+    let area = create!(Area::factory() { code: "NB", name: "Nội Bài" }).await?;
+    let customer = create!(Customer::factory() { code: "ASG", name: "Công ty ASG" }).await?;
+    let rent = create!(Vehicle::factory() {
+        plate_number: "29H-RENT-01",
+        ownership: VehicleOwnership::Rent,
+        availability: VehicleAvailability::Available,
+    })
+    .await?;
+    let make_order = |code: &'static str, planned: &'static str| {
+        let area = area.clone();
+        let customer = customer.clone();
+        let manager = manager.clone();
+        async move {
+            create!(Order::factory() {
+                order_code: code.to_owned(),
+                area: &area,
+                customer: &customer,
+                planned_loading_at: Some(at(planned)),
+                creator: &manager,
+            })
+            .await
+        }
+    };
+    let completed_order = make_order("RENT-DONE", "2026-12-26T08:00:00+07:00").await?;
+    let delivered_order = make_order("RENT-RUN", "2026-12-26T10:00:00+07:00").await?;
+    let pending_order = make_order("RENT-WAIT", "2026-12-26T09:00:00+07:00").await?;
+    let completed = create!(Trip::factory() {
+        trip_code: "TR-RENT-DONE".to_owned(),
+        order: &completed_order,
+        vehicle: &rent,
+        status: TripStatus::Completed,
+        note: Some("Bàn giao ca sáng".to_owned()),
+        started_at: at("2026-12-26T08:00:00+07:00"),
+        delivered_at: Some(at("2026-12-26T08:30:00+07:00")),
+        completed_at: Some(at("2026-12-26T08:30:00+07:00")),
+    })
+    .await?;
+    let delivering = create!(Trip::factory() {
+        trip_code: "TR-RENT-RUN".to_owned(),
+        order: &delivered_order,
+        vehicle: &rent,
+        status: TripStatus::Delivering,
+        started_at: at("2026-12-26T10:00:00+07:00"),
+    })
+    .await?;
+    let pending = create!(Trip::factory() {
+        trip_code: "TR-RENT-WAIT".to_owned(),
+        order: &pending_order,
+        vehicle: &rent,
+        status: TripStatus::Pending,
+        planned_at: at("2026-12-26T09:00:00+07:00"),
+    })
+    .await?;
+    assert!(delivering.id != pending.id);
+    let _ = &completed;
+
+    let page = app
+        .halogen()
+        .page::<VehicleDispatchBoard>()
+        .acting_as(&manager)
+        .await
+        .assert_ok()
+        .assert_halogen();
+    let props = page.page().props["props"].clone();
+    let rented = props["rentedVehicles"].as_array().expect("rentedVehicles array");
+    assert_eq!(rented.len(), 3);
+    let trip_ids: Vec<u64> = rented.iter().filter_map(|row| row["tripId"].as_u64()).collect();
+    assert_eq!(trip_ids, vec![pending.id, delivering.id, completed.id]);
+    let pending_key = format!("trip-{}", pending.id);
+    assert_eq!(rented[0]["rowKey"].as_str(), Some(pending_key.as_str()));
+    assert_eq!(rented[2]["isCompleted"].as_bool(), Some(true));
+    assert_eq!(rented[2]["note"].as_str(), Some("Bàn giao ca sáng"));
+    assert_eq!(rented[1]["plannedLoadingAt"].as_str(), Some("2026-12-26T03:00:00Z"));
+    assert_eq!(props["tabCounts"]["rented"].as_u64(), Some(3));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn vehicle_trip_modal_sorts_trips_chronologically_ascending(app: Application) -> laravel::Result<()> {
+    app.travel_to(at("2026-12-26T09:00:00+07:00"));
+    let manager = user_with_role("Quản lý điều phối").await?;
+    let vehicle = create!(Vehicle::factory() {
+        plate_number: "29C-MODAL",
+        ownership: VehicleOwnership::Company,
+    })
+    .await?;
+    let done = create!(Trip::factory() {
+        trip_code: "TRIP-MORNING-DONE".to_owned(),
+        vehicle: &vehicle,
+        status: TripStatus::Completed,
+        started_at: at("2026-12-26T08:00:00+07:00"),
+        delivered_at: Some(at("2026-12-26T08:30:00+07:00")),
+        completed_at: Some(at("2026-12-26T08:30:00+07:00")),
+    })
+    .await?;
+    let running = create!(Trip::factory() {
+        trip_code: "TRIP-MID-RUN".to_owned(),
+        vehicle: &vehicle,
+        status: TripStatus::Delivering,
+        started_at: at("2026-12-26T08:40:00+07:00"),
+    })
+    .await?;
+    let waiting = create!(Trip::factory() {
+        trip_code: "TRIP-LATE-PENDING".to_owned(),
+        vehicle: &vehicle,
+        status: TripStatus::Pending,
+        planned_at: at("2026-12-26T11:00:00+07:00"),
+    })
+    .await?;
+    let _ = (done.id, running.id, waiting.id);
+
+    let response = app
+        .post("/admin/vehicle-dispatch-board/vehicle-trip-modal")
+        .acting_as(&manager)
+        .json(json!({ "vehicle_id": vehicle.id }))
+        .await;
+    response.assert_ok();
+    let body: Value = response.json();
+    let codes: Vec<&str> = body["trips"]
+        .as_array()
+        .expect("trips array")
+        .iter()
+        .filter_map(|trip| trip["tripCode"].as_str())
+        .collect();
+    assert_eq!(codes, vec!["TRIP-MORNING-DONE", "TRIP-MID-RUN", "TRIP-LATE-PENDING"]);
+
+    Ok(())
 }

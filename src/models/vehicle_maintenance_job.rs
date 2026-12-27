@@ -1,13 +1,13 @@
 use laravel::auth::policy;
 use laravel::db::Condition;
-use laravel::model::{BelongsTo, Faker, IntoCreate, create, factory, model};
+use laravel::model::{BelongsTo, Faker, HasOne, IntoCreate, create, factory, model};
 use laravel::numeric::Decimal;
 use laravel::prelude::*;
 use laravel::time::Timestamp;
 use laravel::time::civil::Date;
 use serde::{Deserialize, Serialize};
 
-use crate::models::{User, Vehicle};
+use crate::models::{Trip, User, Vehicle};
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Enum, halogen::HasLabel, halogen::HasOptions)]
 #[serde(rename_all = "snake_case")]
@@ -79,6 +79,8 @@ pub struct VehicleMaintenanceJob {
     pub vehicle: BelongsTo<Vehicle>,
     #[belongs_to(foreign_key = "created_by")]
     pub creator: BelongsTo<User>,
+    #[has_one(foreign_key = "maintenance_job_id")]
+    pub trip: HasOne<Option<Trip>>,
 }
 
 impl VehicleMaintenanceJob {
