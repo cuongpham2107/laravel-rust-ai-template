@@ -1,10 +1,13 @@
 use app::actions::km_cycles::{cycle_bounds_for, record_cycle_end};
-use app::models::{Vehicle, VehicleKmCycle, VehicleOwner};
+use app::actions::roles;
+use app::models::{Role, User, Vehicle, VehicleKmCycle, VehicleOwner};
+use app::seeders;
 use app::testing::{on_own_database, race};
 use laravel::model::create;
 use laravel::numeric::Decimal;
 use laravel::testing::prelude::*;
 use laravel::time::Timestamp;
+use serde_json::json;
 
 fn at(time: &str) -> Timestamp {
     time.parse().expect("valid timestamp")
@@ -141,6 +144,73 @@ async fn opening_a_second_cycle_for_the_same_vehicle_at_once_makes_one_cycle(_ap
     .await?;
 
     assert_eq!(constraint, "vehicle_km_cycles_one_open_unique");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn vehicle_km_cycle_report_filters_rows_by_selected_year_and_month(app: Application) -> laravel::Result<()> {
+    seeders::roles().await?;
+    let admin = create!(User::factory() { is_active: true }).await?;
+    let role = Role::query()
+        .filter(Role::name.eq("super_admin"))
+        .first_or_fail()
+        .await?;
+    roles::sync_user_roles(admin.id, &[role.id]).await?;
+    let owner = create!(VehicleOwner::factory() { tracks_km_over: true }).await?;
+    let november_vehicle = create!(Vehicle::factory() {
+        plate_number: "29C-11011",
+        owner: &owner,
+        km_limit: 3_000_i32,
+    })
+    .await?;
+    let december_vehicle = create!(Vehicle::factory() {
+        plate_number: "29C-12012",
+        owner: &owner,
+        km_limit: 3_000_i32,
+    })
+    .await?;
+    create!(VehicleKmCycle::factory() {
+        vehicle: &november_vehicle,
+        cycle_start: at("2026-11-23T12:00:00+07:00"),
+        cycle_end: Some(at("2026-12-23T12:00:00+07:00")),
+        tracks_km_over: true,
+        km_limit: 3_000_i32,
+    })
+    .await?;
+    create!(VehicleKmCycle::factory() {
+        vehicle: &december_vehicle,
+        cycle_start: at("2026-12-23T12:00:00+07:00"),
+        cycle_end: Some(at("2027-01-23T12:00:00+07:00")),
+        tracks_km_over: true,
+        km_limit: 3_000_i32,
+    })
+    .await?;
+
+    let november = app
+        .get("/admin/vehicle-km-cycle-reports?year=2026&month=11")
+        .acting_as(&admin)
+        .await
+        .assert_ok()
+        .assert_inertia();
+    november
+        .component("Admin/VehicleKmCycleReport")
+        .equals("year", 2026)
+        .equals("month", 11);
+    let rows = november.page().props["rows"].as_array().expect("rows array");
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0]["plate_number"], json!("29C-11011"));
+    assert_eq!(rows[0]["vehicle_id"], json!(november_vehicle.id));
+
+    let december = app
+        .get("/admin/vehicle-km-cycle-reports?year=2026&month=12")
+        .acting_as(&admin)
+        .await
+        .assert_ok()
+        .assert_inertia();
+    let rows = december.page().props["rows"].as_array().expect("rows array");
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0]["plate_number"], json!("29C-12012"));
 
     Ok(())
 }

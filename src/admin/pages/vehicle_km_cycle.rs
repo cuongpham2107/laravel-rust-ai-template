@@ -54,11 +54,12 @@ pub struct EditKmLimitInput {
 pub async fn show(Authenticated(user): Authenticated<User>, Query(query): Query<ReportQuery>) -> laravel::Result<Page> {
     require_permission(&user, "View:VehicleKmCycle").await?;
     let (year, month) = period(query.year, query.month);
+    let (from, to) = crate::admin::widgets::month_bounds(year, month);
     let cycles = VehicleKmCycle::query()
         .with(VehicleKmCycle::vehicle)
+        .filter(VehicleKmCycle::cycle_start.ge(from) & VehicleKmCycle::cycle_start.lt(to))
         .order_by(VehicleKmCycle::cycle_start.desc())
         .order_by(VehicleKmCycle::id.desc())
-        .limit(200)
         .get()
         .await?;
 

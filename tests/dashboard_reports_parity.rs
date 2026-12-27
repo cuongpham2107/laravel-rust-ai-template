@@ -710,3 +710,173 @@ async fn report_actions_and_live_map_return_403_without_permission(app: Applicat
 
     Ok(())
 }
+
+#[laravel::test]
+async fn operations_kpi_groups_0730_vn_trip_into_previous_shift_day_and_converts_hhhk_units(
+    app: Application,
+) -> laravel::Result<()> {
+    seeders::roles().await?;
+    let admin = super_admin().await?;
+    app.travel_to(at("2026-12-15T12:00:00+07:00"));
+
+    let area = Area::factory().create().await?;
+    let customer = Customer::factory().create().await?;
+    let vehicle = create!(Vehicle::factory() {
+        plate_number: "29K-10001",
+        ownership: VehicleOwnership::Company,
+    })
+    .await?;
+    let order = create!(Order::factory() {
+        area: &area,
+        customer: &customer,
+        order_type: OrderType::Hhhk,
+        total_weight: Some(dec("10000")),
+        planned_loading_at: Some(at("2026-12-15T07:30:00+07:00")),
+    })
+    .await?;
+    let trip = create!(Trip::factory() {
+        order: &order,
+        vehicle: &vehicle,
+        status: TripStatus::Completed,
+        started_at: at("2026-12-15T07:30:00+07:00"),
+        delivered_at: at("2026-12-15T09:30:00+07:00"),
+        completed_at: at("2026-12-15T09:30:00+07:00"),
+    })
+    .await?;
+    create!(TripLeg::factory() {
+        trip: &trip,
+        start_km: Some(dec("1000")),
+        end_km: Some(dec("1050")),
+        loaded_km: Decimal::from(50),
+    })
+    .await?;
+    create!(TripCheckpoint::factory() {
+        trip: &trip,
+        checkpoint_type: CheckpointType::Started,
+        occurred_at: at("2026-12-15T07:30:00+07:00"),
+    })
+    .await?;
+    let delivery_stop = create!(app::models::RouteStop::factory() {
+        order: &order,
+        kind: app::models::StopKind::Delivery,
+    })
+    .await?;
+    create!(TripCheckpoint::factory() {
+        trip: &trip,
+        stop: &delivery_stop,
+        checkpoint_type: CheckpointType::Completed,
+        occurred_at: at("2026-12-15T09:30:00+07:00"),
+    })
+    .await?;
+
+    let page = app.get("/admin").acting_as(&admin).await.assert_ok().assert_halogen();
+    let chart = serde_json::to_value(page.widget_data::<OperationsKpiTrendChartWidget>().await)?;
+
+    assert_eq!(chart["labels"], json!(["2026-12-14"]));
+    assert_eq!(chart["datasets"][0]["data"], json!([2.0]));
+    assert_eq!(chart["datasets"][1]["data"], json!([0.0]));
+    assert_eq!(chart["datasets"][2]["data"], json!([10.0]));
+    assert_eq!(chart["datasets"][3]["data"], json!([0.0]));
+    assert_eq!(chart["datasets"][4]["data"], json!([50.0]));
+    assert_eq!(chart["datasets"][5]["data"], json!([0.1]));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn order_type_and_cargo_volume_trends_use_shift_days_and_hhhk_tonnes(app: Application) -> laravel::Result<()> {
+    seeders::roles().await?;
+    let admin = super_admin().await?;
+    app.travel_to(at("2026-12-15T12:00:00+07:00"));
+    let area = Area::factory().create().await?;
+    let customer = Customer::factory().create().await?;
+
+    create!(Order::factory() {
+        area: &area,
+        customer: &customer,
+        order_type: OrderType::Hhhk,
+        total_weight: Some(dec("10000")),
+        planned_loading_at: Some(at("2026-12-15T07:30:00+07:00")),
+    })
+    .await?;
+    create!(Order::factory() {
+        area: &area,
+        customer: &customer,
+        order_type: OrderType::External,
+        planned_loading_at: Some(at("2026-12-15T09:30:00+07:00")),
+    })
+    .await?;
+
+    let page = app.get("/admin").acting_as(&admin).await.assert_ok().assert_halogen();
+    let order_types = serde_json::to_value(page.widget_data::<OrderTypeChartWidget>().await)?;
+    assert_eq!(order_types["labels"], json!(["2026-12-14", "2026-12-15"]));
+    assert_eq!(order_types["datasets"][0]["label"], json!("HHHK"));
+    assert_eq!(order_types["datasets"][0]["data"], json!([1.0, 0.0]));
+    assert_eq!(order_types["datasets"][1]["label"], json!("Hàng ngoài"));
+    assert_eq!(order_types["datasets"][1]["data"], json!([0.0, 1.0]));
+
+    let cargo = serde_json::to_value(page.widget_data::<CargoVolumeChartWidget>().await)?;
+    assert_eq!(cargo["labels"], json!(["2026-12-14"]));
+    assert_eq!(cargo["datasets"][0]["data"], json!([10.0]));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn over_cost_trend_returns_null_for_missing_months_and_marks_open_cycle(app: Application) -> laravel::Result<()> {
+    seeders::roles().await?;
+    let admin = super_admin().await?;
+    app.travel_to(at("2026-12-25T10:00:00+07:00"));
+
+    for (start, end, fee, tracked) in [
+        (
+            "2026-10-23T12:00:00+07:00",
+            "2026-11-23T12:00:00+07:00",
+            "5000000",
+            true,
+        ),
+        (
+            "2026-10-23T12:00:00+07:00",
+            "2026-11-23T12:00:00+07:00",
+            "2000000",
+            true,
+        ),
+        (
+            "2026-10-23T12:00:00+07:00",
+            "2026-11-23T12:00:00+07:00",
+            "9000000",
+            false,
+        ),
+        ("2026-11-23T12:00:00+07:00", "2026-12-23T12:00:00+07:00", "0", true),
+        ("2026-12-23T12:00:00+07:00", "2027-01-23T12:00:00+07:00", "300000", true),
+    ] {
+        create!(VehicleKmCycle::factory() {
+            cycle_start: at(start),
+            cycle_end: Some(at(end)),
+            tracks_km_over: tracked,
+            over_fee: dec(fee),
+        })
+        .await?;
+    }
+
+    let page = app.get("/admin").acting_as(&admin).await.assert_ok().assert_halogen();
+    let chart = serde_json::to_value(page.widget_data::<VehicleKmOverCostTrendChartWidget>().await)?;
+
+    assert_eq!(
+        chart["labels"],
+        json!([
+            "T08/2026",
+            "T09/2026",
+            "T10/2026",
+            "T11/2026",
+            "T12/2026",
+            "T01/2027 (tạm tính)"
+        ])
+    );
+    assert_eq!(
+        chart["datasets"][0]["data"],
+        json!([null, null, null, 7_000_000.0, 0.0, 300_000.0])
+    );
+
+    Ok(())
+}

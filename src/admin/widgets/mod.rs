@@ -1,12 +1,12 @@
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
-use halogen::widgets::{ChartWidget, Context, Dataset, Stat, StatsOverviewWidget, Widget};
+use halogen::widgets::{ChartWidget, Context, CustomWidget, Dataset, Stat, StatsOverviewWidget, Widget};
 use laravel::db;
 use laravel::numeric::Decimal;
 use laravel::prelude::*;
 use laravel::time::civil::{Date, date};
 use laravel::time::{Timestamp, ToSpan};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::admin::pages::dashboard::DashboardPeriodFilter;
 use crate::models::{
@@ -112,6 +112,100 @@ struct PeriodMoneyRow {
     total: f64,
 }
 
+#[derive(db::FromRow)]
+struct KpiTripRow {
+    kind: String,
+    ownership: String,
+    vehicle_type: String,
+    began_at: Timestamp,
+    finished_at: Option<Timestamp>,
+    trip_km: Option<f64>,
+    order_type: Option<String>,
+    order_active: bool,
+    total_weight: f64,
+}
+
+#[derive(db::FromRow)]
+struct ShiftOrderCountRow {
+    day: String,
+    order_type: String,
+    total: i64,
+}
+
+#[derive(db::FromRow)]
+struct CycleFeeRow {
+    cycle_start: Timestamp,
+    total: f64,
+}
+
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Enum, halogen::HasLabel, halogen::HasOptions,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum VehicleKmCycleWindow {
+    #[default]
+    #[label("6 tháng gần nhất")]
+    #[serde(rename = "6")]
+    SixMonths,
+    #[label("3 tháng gần nhất")]
+    #[serde(rename = "3")]
+    ThreeMonths,
+    #[label("1 năm gần nhất")]
+    #[serde(rename = "12")]
+    TwelveMonths,
+}
+
+impl VehicleKmCycleWindow {
+    fn months(self) -> usize {
+        match self {
+            Self::ThreeMonths => 3,
+            Self::SixMonths => 6,
+            Self::TwelveMonths => 12,
+        }
+    }
+
+    fn value(self) -> &'static str {
+        match self {
+            Self::ThreeMonths => "3",
+            Self::SixMonths => "6",
+            Self::TwelveMonths => "12",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct NullableChart {
+    #[serde(rename = "type")]
+    pub chart_type: String,
+    pub labels: Vec<String>,
+    pub datasets: Vec<NullableDataset>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub filter: Option<NullableChartFilter>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct NullableDataset {
+    pub label: String,
+    pub data: Vec<Option<f64>>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct NullableChartFilter {
+    pub value: String,
+    pub options: Vec<NullableChartFilterOption>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct NullableChartFilterOption {
+    pub value: String,
+    pub label: String,
+}
+
+impl CustomWidget for NullableChart {
+    const COMPONENT: &'static str = "ChartWidget";
+    const WHEN_VISIBLE: bool = true;
+}
+
 fn vn_now() -> (Date, Date) {
     let local = laravel::now()
         .in_tz(VIETNAM_TZ)
@@ -125,6 +219,31 @@ fn vn_midnight(day: Date) -> Timestamp {
         .in_tz(VIETNAM_TZ)
         .expect("Asia/Ho_Chi_Minh is a valid timezone")
         .timestamp()
+}
+
+fn vn_noon(day: Date) -> Timestamp {
+    day.at(12, 0, 0, 0)
+        .in_tz(VIETNAM_TZ)
+        .expect("Asia/Ho_Chi_Minh is a valid timezone")
+        .timestamp()
+}
+
+fn shift_day(at: Timestamp) -> Date {
+    let local = at.in_tz(VIETNAM_TZ).expect("Asia/Ho_Chi_Minh is a valid timezone");
+    if local.hour() < 8 {
+        local.date().yesterday().expect("civil dates always have a yesterday")
+    } else {
+        local.date()
+    }
+}
+
+fn shift_window(filters: &DashboardPeriodFilter) -> (Timestamp, Timestamp) {
+    let (from, to) = filters.bounds();
+    (from.plus(8.hours()), to.plus(8.hours()))
+}
+
+fn round2(value: f64) -> f64 {
+    (value * 100.0).round() / 100.0
 }
 
 /// Mốc ngày đầu tháng và ngày đầu tháng sau theo giờ Việt Nam.
@@ -533,26 +652,33 @@ impl Widget for OrderTypeChartWidget {
     const HEADING: Option<&'static str> = Some("Cơ cấu loại hàng hoá");
 
     async fn content(context: &Context<'_, Self>) -> laravel::Result<ChartWidget> {
-        let (from, to) = context.filters().bounds();
-        let rows: Vec<LabelCountRow> = db::query!(
-            "SELECT CASE WHEN o.order_type = 'HHHK' THEN 'HHHK' ELSE 'Hàng ngoài' END AS label,
+        let (from, to) = shift_window(context.filters());
+        let rows: Vec<ShiftOrderCountRow> = db::query!(
+            "SELECT to_char((COALESCE(o.planned_loading_at, o.created_at) AT TIME ZONE 'Asia/Ho_Chi_Minh') - interval '8 hours', 'YYYY-MM-DD') AS day,
+                    o.type::text AS order_type,
                     COUNT(*)::bigint AS total
              FROM orders o
              WHERE o.cancelled_at IS NULL
-               AND ((o.planned_loading_at >= {from} AND o.planned_loading_at < {to})
-                    OR (o.planned_loading_at IS NULL AND o.created_at >= {from} AND o.created_at < {to}))
-             GROUP BY 1
-             ORDER BY 1"
+               AND COALESCE(o.planned_loading_at, o.created_at) >= {from}
+               AND COALESCE(o.planned_loading_at, o.created_at) < {to}
+             GROUP BY 1, 2
+             ORDER BY 1, 2"
         )
         .select_as()
         .await?;
 
-        let labels: Vec<String> = rows.iter().map(|row| row.label.clone()).collect();
-        let values: Vec<f64> = rows.iter().map(|row| row.total as f64).collect();
+        let mut series: BTreeMap<String, [f64; 2]> = BTreeMap::new();
+        for row in rows {
+            let index = if row.order_type == "HHHK" { 0 } else { 1 };
+            series.entry(row.day).or_default()[index] = row.total as f64;
+        }
+        let labels: Vec<String> = series.keys().cloned().collect();
+        let values_at = |index: usize| -> Vec<f64> { series.values().map(|values| values[index]).collect() };
 
-        Ok(ChartWidget::bar()
+        Ok(ChartWidget::line()
             .labels(labels)
-            .dataset(Dataset::new("Số đơn", values)))
+            .dataset(Dataset::new("HHHK", values_at(0)))
+            .dataset(Dataset::new("Hàng ngoài", values_at(1))))
     }
 }
 
@@ -662,17 +788,18 @@ impl Widget for CargoVolumeChartWidget {
     type Filters = DashboardPeriodFilter;
     type Content = ChartWidget;
 
-    const HEADING: Option<&'static str> = Some("Sản lượng hàng hóa theo ngày");
+    const HEADING: Option<&'static str> = Some("Sản lượng HHHK theo ngày (tấn)");
 
     async fn content(context: &Context<'_, Self>) -> laravel::Result<ChartWidget> {
-        let (from, to) = context.filters().bounds();
+        let (from, to) = shift_window(context.filters());
         let rows: Vec<DailyKmRow> = db::query!(
-            "SELECT to_char(t.completed_at AT TIME ZONE 'Asia/Ho_Chi_Minh', 'YYYY-MM-DD') AS day,
-                    COALESCE(SUM(COALESCE(o.chargeable_weight, o.total_weight, 0)), 0)::double precision AS total
-             FROM trips t
-             INNER JOIN orders o ON o.id = t.order_id
-             WHERE t.completed_at >= {from} AND t.completed_at < {to}
-               AND o.order_type = 'HHHK'
+            "SELECT to_char((COALESCE(o.planned_loading_at, o.created_at) AT TIME ZONE 'Asia/Ho_Chi_Minh') - interval '8 hours', 'YYYY-MM-DD') AS day,
+                    (COALESCE(SUM(GREATEST(COALESCE(o.total_weight, 0), 0)), 0)::double precision / 1000.0) AS total
+             FROM orders o
+             WHERE o.cancelled_at IS NULL
+               AND o.type = 'HHHK'
+               AND COALESCE(o.planned_loading_at, o.created_at) >= {from}
+               AND COALESCE(o.planned_loading_at, o.created_at) < {to}
              GROUP BY 1
              ORDER BY 1"
         )
@@ -680,11 +807,11 @@ impl Widget for CargoVolumeChartWidget {
         .await?;
 
         let labels: Vec<String> = rows.iter().map(|row| row.day.clone()).collect();
-        let values: Vec<f64> = rows.iter().map(|row| row.total).collect();
+        let values: Vec<f64> = rows.iter().map(|row| round2(row.total)).collect();
 
         Ok(ChartWidget::area()
             .labels(labels)
-            .dataset(Dataset::new("Sản lượng", values)))
+            .dataset(Dataset::new("Sản lượng HHHK (tấn)", values)))
     }
 }
 
@@ -748,107 +875,124 @@ impl Widget for OperationsKpiTrendChartWidget {
     const HEADING: Option<&'static str> = Some("So sánh 6 chỉ số vận hành");
 
     async fn content(context: &Context<'_, Self>) -> laravel::Result<ChartWidget> {
-        let (from, to) = context.filters().bounds();
-        let mut series: BTreeMap<String, [f64; 6]> = BTreeMap::new();
-
-        let trips: Vec<DailyTripRow> = db::query!(
-            "SELECT to_char(completed_at AT TIME ZONE 'Asia/Ho_Chi_Minh', 'YYYY-MM-DD') AS day,
-                    COUNT(*)::bigint AS total
-             FROM trips
-             WHERE completed_at >= {from} AND completed_at < {to}
-             GROUP BY 1
-             ORDER BY 1"
-        )
-        .select_as()
-        .await?;
-        for row in trips {
-            series.entry(row.day).or_default()[0] = row.total as f64;
-        }
-
-        let km_rows: Vec<DailyKmRow> = db::query!(
-            "SELECT to_char(t.completed_at AT TIME ZONE 'Asia/Ho_Chi_Minh', 'YYYY-MM-DD') AS day,
-                    COALESCE(SUM(l.loaded_km + l.empty_km), 0)::double precision AS total
+        let (from, to) = shift_window(context.filters());
+        let trips: Vec<KpiTripRow> = db::query!(
+            "SELECT t.kind::text AS kind,
+                    v.ownership::text AS ownership,
+                    v.vehicle_type::text AS vehicle_type,
+                    began.at AS began_at,
+                    finished.at AS finished_at,
+                    (SELECT SUM(l.loaded_km + l.empty_km)::double precision
+                     FROM trip_legs l WHERE l.trip_id = t.id) AS trip_km,
+                    o.type::text AS order_type,
+                    (o.id IS NOT NULL AND o.cancelled_at IS NULL) AS order_active,
+                    COALESCE(o.total_weight, 0)::double precision AS total_weight
              FROM trips t
-             INNER JOIN trip_legs l ON l.trip_id = t.id
-             WHERE t.completed_at >= {from} AND t.completed_at < {to}
-             GROUP BY 1
-             ORDER BY 1"
+             INNER JOIN vehicles v ON v.id = t.vehicle_id
+             LEFT JOIN orders o ON o.id = t.order_id
+             JOIN LATERAL (
+                 SELECT MIN(COALESCE(tc.adjusted_at, tc.occurred_at)) AS at
+                 FROM trip_checkpoints tc
+                 WHERE tc.trip_id = t.id AND tc.checkpoint_type = 'started'
+             ) began ON began.at IS NOT NULL
+             LEFT JOIN LATERAL (
+                 SELECT MAX(COALESCE(tc.adjusted_at, tc.occurred_at)) AS at
+                 FROM trip_checkpoints tc
+                 WHERE tc.trip_id = t.id AND tc.checkpoint_type = 'completed'
+             ) finished ON true
+             WHERE t.status NOT IN ('pending', 'cancelled')
+               AND began.at >= {from} AND began.at < {to}
+             ORDER BY began.at, t.id"
         )
         .select_as()
         .await?;
-        for row in km_rows {
-            series.entry(row.day).or_default()[1] = row.total;
+
+        #[derive(Default)]
+        struct KpiSums {
+            hhhk_minutes: f64,
+            hhhk_timed_trips: f64,
+            hhhk_kg: f64,
+            hhhk_weighed_trips: f64,
+            rent_trips: f64,
+            external_orders: f64,
+            company_km: f64,
+            company_trips: f64,
         }
 
-        let shifts: Vec<DailyTripRow> = db::query!(
-            "SELECT to_char(started_at AT TIME ZONE 'Asia/Ho_Chi_Minh', 'YYYY-MM-DD') AS day,
-                    COUNT(*)::bigint AS total
-             FROM driver_shifts
-             WHERE started_at >= {from} AND started_at < {to}
-             GROUP BY 1
-             ORDER BY 1"
-        )
-        .select_as()
-        .await?;
-        for row in shifts {
-            series.entry(row.day).or_default()[2] = row.total as f64;
+        let mut buckets: BTreeMap<String, KpiSums> = BTreeMap::new();
+        for trip in trips {
+            let is_goods = trip.kind == "cargo";
+            if !is_goods && !(trip.kind == "empty" && trip.ownership == "company") {
+                continue;
+            }
+            let label = shift_day(trip.began_at).to_string();
+            let sums = buckets.entry(label).or_default();
+            if !is_goods {
+                if let Some(km) = trip.trip_km {
+                    sums.company_km += km.max(0.0);
+                }
+                continue;
+            }
+
+            let is_hhhk = trip.order_active && trip.order_type.as_deref() == Some("HHHK");
+            if is_hhhk {
+                if let Some(finished) = trip.finished_at {
+                    let seconds = finished.as_second() - trip.began_at.as_second();
+                    if seconds >= 0 {
+                        sums.hhhk_timed_trips += 1.0;
+                        sums.hhhk_minutes += seconds as f64 / 60.0;
+                    }
+                }
+                let kg = trip.total_weight.max(0.0);
+                if kg > 0.0 {
+                    sums.hhhk_weighed_trips += 1.0;
+                    sums.hhhk_kg += kg;
+                }
+            }
+            if trip.order_active && trip.order_type.as_deref() == Some("external") {
+                sums.external_orders += 1.0;
+            }
+            if trip.ownership == "rent" && matches!(trip.vehicle_type.as_str(), "normal" | "aviation_security") {
+                sums.rent_trips += 1.0;
+            }
+            if trip.ownership == "company"
+                && let Some(km) = trip.trip_km
+            {
+                sums.company_trips += 1.0;
+                sums.company_km += km.max(0.0);
+            }
         }
 
-        let orders: Vec<DailyTripRow> = db::query!(
-            "SELECT to_char(COALESCE(planned_loading_at, created_at) AT TIME ZONE 'Asia/Ho_Chi_Minh', 'YYYY-MM-DD') AS day,
-                    COUNT(*)::bigint AS total
-             FROM orders
-             WHERE cancelled_at IS NULL
-               AND ((planned_loading_at >= {from} AND planned_loading_at < {to})
-                    OR (planned_loading_at IS NULL AND created_at >= {from} AND created_at < {to}))
-             GROUP BY 1
-             ORDER BY 1"
-        )
-        .select_as()
-        .await?;
-        for row in orders {
-            series.entry(row.day).or_default()[3] = row.total as f64;
+        let ratio = |numerator: f64, denominator: f64, divisor: f64| -> f64 {
+            if denominator > 0.0 {
+                round2(numerator / denominator / divisor)
+            } else {
+                0.0
+            }
+        };
+        let labels: Vec<String> = buckets.keys().cloned().collect();
+        let mut series: [Vec<f64>; 6] = std::array::from_fn(|_| Vec::with_capacity(labels.len()));
+        for sums in buckets.values() {
+            series[0].push(ratio(sums.hhhk_minutes, sums.hhhk_timed_trips, 60.0));
+            // Daily shift buckets are one day each, so per-day rent/external counts keep divisor 1.
+            series[1].push(ratio(sums.rent_trips, 1.0, 1.0));
+            series[2].push(ratio(sums.hhhk_kg, sums.hhhk_weighed_trips, 1_000.0));
+            series[3].push(ratio(sums.external_orders, 1.0, 1.0));
+            series[4].push(ratio(sums.company_km, sums.company_trips, 1.0));
+            series[5].push(round2(sums.hhhk_kg / 100_000.0));
         }
-
-        let km_reports: Vec<DailyTripRow> = db::query!(
-            "SELECT to_char(created_at AT TIME ZONE 'Asia/Ho_Chi_Minh', 'YYYY-MM-DD') AS day,
-                    COUNT(*)::bigint AS total
-             FROM trip_km_reports
-             WHERE created_at >= {from} AND created_at < {to}
-             GROUP BY 1
-             ORDER BY 1"
-        )
-        .select_as()
-        .await?;
-        for row in km_reports {
-            series.entry(row.day).or_default()[4] = row.total as f64;
-        }
-
-        let overtime: Vec<DailyTripRow> = db::query!(
-            "SELECT to_char(created_at AT TIME ZONE 'Asia/Ho_Chi_Minh', 'YYYY-MM-DD') AS day,
-                    COUNT(*)::bigint AS total
-             FROM overtime_registrations
-             WHERE created_at >= {from} AND created_at < {to}
-             GROUP BY 1
-             ORDER BY 1"
-        )
-        .select_as()
-        .await?;
-        for row in overtime {
-            series.entry(row.day).or_default()[5] = row.total as f64;
-        }
-
-        let labels: Vec<String> = series.keys().cloned().collect();
-        let values_at = |index: usize| -> Vec<f64> { series.values().map(|values| values[index]).collect() };
 
         Ok(ChartWidget::line()
             .labels(labels)
-            .dataset(Dataset::new("Chuyến", values_at(0)))
-            .dataset(Dataset::new("Km", values_at(1)))
-            .dataset(Dataset::new("Ca trực", values_at(2)))
-            .dataset(Dataset::new("Đơn hàng", values_at(3)))
-            .dataset(Dataset::new("Báo sai km", values_at(4)))
-            .dataset(Dataset::new("Tăng ca", values_at(5))))
+            .dataset(Dataset::new("Giờ/chuyến HHHK", std::mem::take(&mut series[0])))
+            .dataset(Dataset::new("Chuyến xe thuê/ngày", std::mem::take(&mut series[1])))
+            .dataset(Dataset::new("Tấn/chuyến HHHK", std::mem::take(&mut series[2])))
+            .dataset(Dataset::new("Đơn hàng ngoài/ngày", std::mem::take(&mut series[3])))
+            .dataset(Dataset::new("Km/chuyến xe công ty", std::mem::take(&mut series[4])))
+            .dataset(Dataset::new(
+                "Tổng sản lượng HHHK (trăm tấn)",
+                std::mem::take(&mut series[5]),
+            )))
     }
 }
 
@@ -1015,29 +1159,86 @@ pub struct VehicleKmOverCostTrendChartWidget;
 impl Widget for VehicleKmOverCostTrendChartWidget {
     type User = User;
     type Filters = DashboardPeriodFilter;
-    type Content = ChartWidget;
+    type Content = NullableChart;
 
     const HEADING: Option<&'static str> = Some("Tiền vượt KM theo tháng");
 
-    async fn content(context: &Context<'_, Self>) -> laravel::Result<ChartWidget> {
-        let (from, to) = context.filters().bounds();
-        let rows: Vec<PeriodMoneyRow> = db::query!(
-            "SELECT to_char(cycle_start AT TIME ZONE 'Asia/Ho_Chi_Minh', 'YYYY-MM') AS period,
+    async fn content(context: &Context<'_, Self>) -> laravel::Result<NullableChart> {
+        let window = context.chart_filter::<VehicleKmCycleWindow>();
+        let month_count = window.months();
+        let current_start = crate::actions::km_cycles::cycle_bounds_for(laravel::now().timestamp()).0;
+        let current_day = current_start
+            .in_tz(VIETNAM_TZ)
+            .expect("Asia/Ho_Chi_Minh is a valid timezone")
+            .date();
+
+        let mut starts = Vec::with_capacity(month_count);
+        let mut day = current_day;
+        for _ in 0..month_count {
+            starts.push(vn_noon(day));
+            day = day.minus(1.month());
+        }
+        starts.reverse();
+
+        let first = starts[0];
+        let last = starts[month_count - 1];
+        let rows: Vec<CycleFeeRow> = db::query!(
+            "SELECT cycle_start,
                     COALESCE(SUM(over_fee), 0)::double precision AS total
              FROM vehicle_km_cycles
-             WHERE tracks_km_over = true AND cycle_start >= {from} AND cycle_start < {to}
-             GROUP BY 1
-             ORDER BY 1"
+             WHERE tracks_km_over = true AND cycle_start >= {first} AND cycle_start <= {last}
+             GROUP BY cycle_start"
         )
         .select_as()
         .await?;
+        let totals: BTreeMap<i64, f64> = rows
+            .into_iter()
+            .map(|row| (row.cycle_start.as_second(), row.total))
+            .collect();
 
-        let labels: Vec<String> = rows.iter().map(|row| row.period.clone()).collect();
-        let values: Vec<f64> = rows.iter().map(|row| row.total).collect();
+        let labels: Vec<String> = starts
+            .iter()
+            .map(|start| {
+                let month = start
+                    .in_tz(VIETNAM_TZ)
+                    .expect("Asia/Ho_Chi_Minh is a valid timezone")
+                    .date()
+                    .plus(1.month());
+                let mut label = format!("T{:02}/{}", month.month(), month.year());
+                if *start == current_start {
+                    label.push_str(" (tạm tính)");
+                }
+                label
+            })
+            .collect();
+        let data: Vec<Option<f64>> = starts
+            .iter()
+            .map(|start| totals.get(&start.as_second()).copied())
+            .collect();
+        let filter = Some(NullableChartFilter {
+            value: window.value().to_owned(),
+            options: [
+                (VehicleKmCycleWindow::ThreeMonths, "3 tháng gần nhất"),
+                (VehicleKmCycleWindow::SixMonths, "6 tháng gần nhất"),
+                (VehicleKmCycleWindow::TwelveMonths, "1 năm gần nhất"),
+            ]
+            .into_iter()
+            .map(|(option, label)| NullableChartFilterOption {
+                value: option.value().to_owned(),
+                label: label.to_owned(),
+            })
+            .collect(),
+        });
 
-        Ok(ChartWidget::bar()
-            .labels(labels)
-            .dataset(Dataset::new("Tiền vượt", values)))
+        Ok(NullableChart {
+            chart_type: "bar".to_owned(),
+            labels,
+            datasets: vec![NullableDataset {
+                label: "Tiền vượt KM (VNĐ)".to_owned(),
+                data,
+            }],
+            filter,
+        })
     }
 }
 

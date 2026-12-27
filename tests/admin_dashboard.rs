@@ -2,9 +2,13 @@ use app::actions::roles;
 use app::admin::widgets::{
     BillingOverviewStatsWidget, CargoVolumeChartWidget, DispatchAlertWidget, DocumentExpiryAlertWidget,
     ExternalRevenueChartWidget, ExternalVehicleChartWidget, KmTrendChartWidget, OperationalStatsWidget,
-    TopCustomerBillingWidget, TripTrendChartWidget, VehicleKmOverChartWidget, WorkHoursTrendChartWidget,
+    OperationsKpiTrendChartWidget, TopCustomerBillingWidget, TripTrendChartWidget, VehicleKmOverChartWidget,
+    WorkHoursTrendChartWidget,
 };
-use app::models::{Role, Trip, TripLeg, User, Vehicle};
+use app::models::{
+    Area, CheckpointType, Customer, Order, OrderType, Role, Trip, TripCheckpoint, TripLeg, TripStatus, User, Vehicle,
+    VehicleOwnership,
+};
 use app::seeders;
 use halogen::testing::prelude::*;
 use laravel::model::create;
@@ -135,6 +139,110 @@ async fn billing_widgets_are_hidden_from_roles_without_billing_permission(app: A
     ] {
         assert!(!props.contains(forbidden), "leaked billing widget data: {forbidden}");
     }
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn operations_kpi_counts_rent_trips_external_orders_and_empty_run_company_km(
+    app: Application,
+) -> laravel::Result<()> {
+    seeders::roles().await?;
+    let admin = create!(User::factory() { is_active: true }).await?;
+    assign_role(&admin, "super_admin").await?;
+    app.travel_to(at("2026-12-15T12:00:00+07:00"));
+    let area = Area::factory().create().await?;
+    let customer = Customer::factory().create().await?;
+
+    let company_vehicle = create!(Vehicle::factory() { ownership: VehicleOwnership::Company }).await?;
+    let external_order = create!(Order::factory() {
+        area: &area,
+        customer: &customer,
+        order_type: OrderType::External,
+        planned_loading_at: Some(at("2026-12-15T09:00:00+07:00")),
+    })
+    .await?;
+    let company_trip = create!(Trip::factory() {
+        order: &external_order,
+        vehicle: &company_vehicle,
+        status: TripStatus::Completed,
+        started_at: at("2026-12-15T09:00:00+07:00"),
+        delivered_at: at("2026-12-15T10:00:00+07:00"),
+        completed_at: at("2026-12-15T10:00:00+07:00"),
+    })
+    .await?;
+    create!(TripLeg::factory() {
+        trip: &company_trip,
+        start_km: Some(Decimal::from(1_000)),
+        end_km: Some(Decimal::from(1_040)),
+        loaded_km: Decimal::from(40),
+    })
+    .await?;
+    create!(TripCheckpoint::factory() {
+        trip: &company_trip,
+        checkpoint_type: CheckpointType::Started,
+        occurred_at: at("2026-12-15T09:00:00+07:00"),
+    })
+    .await?;
+
+    let empty_trip = create!(Trip::factory().empty_run() {
+        vehicle: &company_vehicle,
+        status: TripStatus::Completed,
+        started_at: at("2026-12-15T09:30:00+07:00"),
+        completed_at: at("2026-12-15T09:40:00+07:00"),
+    })
+    .await?;
+    create!(TripLeg::factory() {
+        trip: &empty_trip,
+        start_km: Some(Decimal::from(2_000)),
+        end_km: Some(Decimal::from(2_010)),
+        loaded_km: Decimal::from(10),
+    })
+    .await?;
+    create!(TripCheckpoint::factory() {
+        trip: &empty_trip,
+        checkpoint_type: CheckpointType::Started,
+        occurred_at: at("2026-12-15T09:30:00+07:00"),
+    })
+    .await?;
+
+    let rent_vehicle = create!(Vehicle::factory() { ownership: VehicleOwnership::Rent }).await?;
+    let rent_order = create!(Order::factory() {
+        area: &area,
+        customer: &customer,
+        order_type: OrderType::External,
+        planned_loading_at: Some(at("2026-12-15T09:00:00+07:00")),
+    })
+    .await?;
+    let rent_trip = create!(Trip::factory() {
+        order: &rent_order,
+        vehicle: &rent_vehicle,
+        status: TripStatus::Completed,
+        started_at: at("2026-12-15T09:00:00+07:00"),
+        delivered_at: at("2026-12-15T10:00:00+07:00"),
+        completed_at: at("2026-12-15T10:00:00+07:00"),
+    })
+    .await?;
+    create!(TripLeg::factory() {
+        trip: &rent_trip,
+        start_km: Some(Decimal::from(3_000)),
+        end_km: Some(Decimal::from(3_020)),
+        loaded_km: Decimal::from(20),
+    })
+    .await?;
+    create!(TripCheckpoint::factory() {
+        trip: &rent_trip,
+        checkpoint_type: CheckpointType::Started,
+        occurred_at: at("2026-12-15T09:00:00+07:00"),
+    })
+    .await?;
+
+    let page = app.get("/admin").acting_as(&admin).await.assert_ok().assert_halogen();
+    let chart = serde_json::to_value(page.widget_data::<OperationsKpiTrendChartWidget>().await)?;
+    assert_eq!(chart["labels"], json!(["2026-12-15"]));
+    assert_eq!(chart["datasets"][1]["data"], json!([1.0]));
+    assert_eq!(chart["datasets"][3]["data"], json!([2.0]));
+    assert_eq!(chart["datasets"][4]["data"], json!([50.0]));
 
     Ok(())
 }

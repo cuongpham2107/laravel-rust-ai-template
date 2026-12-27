@@ -1,5 +1,5 @@
 import { Head, Link, useForm, usePage } from '@inertiajs/react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import ReportFilters from '../../components/ReportFilters';
 
@@ -39,6 +39,10 @@ export default function VehicleKmCycleReport({ year, month, rows }: Props) {
         file: null,
     });
     const editForm = useForm<{ km_limit: number }>({ km_limit: 0 });
+
+    useEffect(() => {
+        importForm.setData({ year, month });
+    }, [year, month]);
 
     function openEditModal(row: CycleRow) {
         editForm.clearErrors();

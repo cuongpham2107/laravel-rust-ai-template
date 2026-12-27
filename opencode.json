@@ -1,20 +1,13 @@
 {
-  "$schema": "https://opencode.ai/config.json",
-  "mcp": {
-    "halogen": {
-      "type": "local",
-      "command": [
-        "cargo",
-        "run",
-        "--features",
-        "halogen/dev-mcp",
-        "--",
-        "halogen:mcp"
-      ],
-      "environment": {
-        "LOG_CHANNEL": "stderr"
-      },
-      "enabled": true
+    "$schema": "https://opencode.ai/config.json",
+    "mcp": {
+        "halogen": {
+            "type": "local",
+            "command": ["cargo", "run", "--features", "halogen/dev-mcp", "--", "halogen:mcp"],
+            "environment": {
+                "LOG_CHANNEL": "stderr"
+            },
+            "enabled": true
+        }
     }
-  }
 }
