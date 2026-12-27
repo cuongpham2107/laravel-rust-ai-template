@@ -2,7 +2,10 @@ pub mod driver_km;
 pub mod km_audit;
 pub mod vehicle_km;
 
-pub use driver_km::{DriverKmRow, DriverTripSummary, driver_monthly_km, driver_monthly_trips};
+pub use driver_km::{
+    DriverKmRow, DriverTripPage, DriverTripSummary, STATEMENT_PAGE_SIZES, driver_monthly_km,
+    driver_monthly_km_filtered, driver_monthly_trips, driver_monthly_trips_filtered, driver_monthly_trips_page,
+};
 pub use km_audit::{KmAuditFinding, KmEntrySource, audit_trip_km};
 pub use vehicle_km::{VehicleKmRow, vehicle_km_summary};
 

@@ -317,7 +317,7 @@ impl halogen::Action<ActivityLogResource> for ViewActivityLogDetail {
     model = ActivityLog,
     policy = ActivityLogPolicy,
     slug = "activity-log",
-    navigation_group = AdminNavGroup::Activities,
+    navigation_group = AdminNavGroup::Configuration,
     navigation_icon = Icon::Activity,
     navigation_label = "Nhật ký hoạt động",
     without_activity_log

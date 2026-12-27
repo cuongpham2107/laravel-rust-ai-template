@@ -110,6 +110,78 @@ async fn a_morning_half_and_a_night_half_the_same_day_merge_into_a_full_credit(
 }
 
 #[laravel::test]
+async fn daily_totals_and_raw_shifts_flag_the_shift_picked_in_the_app(_app: Application) -> laravel::Result<()> {
+    let user = create!(User::factory() {
+        name: "Tài xế lệch ca",
+        employee_code: "ASGT-0042",
+    })
+    .await?;
+    let driver = create!(Driver::factory() { user: &user }).await?;
+    create!(DriverShift::factory() {
+        driver: &driver,
+        shift_type: ShiftType::Full,
+        started_at: at("2026-10-05T08:00:00+07:00"),
+        ended_at: at("2026-10-05T20:00:00+07:00"),
+    })
+    .await?;
+    create!(DriverShift::factory() {
+        driver: &driver,
+        shift_type: ShiftType::NightHalf,
+        started_at: at("2026-10-07T20:00:00+07:00"),
+        ended_at: at("2026-10-08T02:00:00+07:00"),
+    })
+    .await?;
+
+    let timesheet = monthly_timesheet(2026, 10, None).await?;
+    let row = timesheet
+        .rows
+        .iter()
+        .find(|row| row.driver_id == driver.id)
+        .expect("driver row");
+    let day_five = row.days.get(&5).expect("day 5");
+    assert_eq!(day_five.credit, Some(ShiftType::MorningHalf));
+    assert!(day_five.is_mismatch);
+
+    let totals_day_five = timesheet
+        .daily_totals
+        .iter()
+        .find(|total| total.day == 5)
+        .expect("day 5 totals");
+    assert_eq!(totals_day_five.full, 0);
+    assert_eq!(totals_day_five.morning_half, 1);
+    assert_eq!(totals_day_five.day_total, 1);
+    assert_eq!(totals_day_five.night_total, 0);
+
+    let totals_day_seven = timesheet
+        .daily_totals
+        .iter()
+        .find(|total| total.day == 7)
+        .expect("day 7 totals");
+    assert_eq!(totals_day_seven.night_half, 1);
+    assert_eq!(totals_day_seven.night_total, 1);
+
+    assert_eq!(timesheet.raw_shifts.len(), 2);
+    let shift = timesheet
+        .raw_shifts
+        .iter()
+        .find(|log| log.date == "2026-10-05")
+        .expect("day 5 raw shift");
+    assert_eq!(shift.driver_id, driver.id);
+    assert_eq!(shift.employee_code.as_deref(), Some("ASGT-0042"));
+    assert_eq!(shift.driver_name, "Tài xế lệch ca");
+    assert_eq!(shift.day, 5);
+    assert_eq!(shift.picked, ShiftType::Full);
+    assert_eq!(shift.computed, Some(ShiftType::MorningHalf));
+    assert_eq!(shift.day_hours, 12.0);
+    assert_eq!(shift.night_hours, 0.0);
+    assert!(shift.is_mismatch);
+    assert_eq!(shift.mismatch_note.as_deref(), Some("Lệch ca chọn trên app"));
+    assert!(shift.check_in.contains("08:00"));
+
+    Ok(())
+}
+
+#[laravel::test]
 async fn drivers_are_sorted_by_the_number_in_their_employee_code(_app: Application) -> laravel::Result<()> {
     for employee_code in ["ASGT-60006", "ASGT 00916", "asgt0025"] {
         let user = create!(User::factory() { employee_code: employee_code }).await?;

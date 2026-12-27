@@ -5,9 +5,10 @@ interface Props {
     year: number;
     month: number;
     station?: string | null;
+    plate?: string | null;
 }
 
-export default function ReportFilters({ action, year, month, station }: Props) {
+export default function ReportFilters({ action, year, month, station, plate }: Props) {
     return (
         <Form
             method="get"
@@ -41,6 +42,18 @@ export default function ReportFilters({ action, year, month, station }: Props) {
                         type="text"
                         name="station"
                         defaultValue={station ?? ''}
+                        className="h-9 w-40 rounded-md border border-input bg-background px-2.5 text-sm text-foreground"
+                    />
+                </label>
+            )}
+            {plate !== undefined && (
+                <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
+                    Biển số
+                    <input
+                        type="text"
+                        name="plate"
+                        defaultValue={plate ?? ''}
+                        placeholder="VD: 29H-12345"
                         className="h-9 w-40 rounded-md border border-input bg-background px-2.5 text-sm text-foreground"
                     />
                 </label>

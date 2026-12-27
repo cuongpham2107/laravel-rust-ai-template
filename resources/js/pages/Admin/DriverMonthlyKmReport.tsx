@@ -6,6 +6,7 @@ import ReportFilters from '../../components/ReportFilters';
 interface DriverKmRow {
     driver_id: number;
     driver_name: string;
+    employee_code?: string | null;
     loaded_km: number;
     empty_km: number;
     total_km: number;
@@ -69,9 +70,76 @@ interface Props {
     month: number;
     from: string;
     to: string;
+    plate?: string | null;
     rows: DriverKmRow[];
     trips: DriverTripRow[];
+    page: number;
+    perPage: number;
+    totalTrips: number;
+    lastPage: number;
     exportUrl: string;
+}
+
+interface QueuedExport {
+    export_id: string;
+    status: string;
+    status_url: string;
+    message?: string;
+}
+
+interface ExportStatus {
+    export_id: string;
+    status: string;
+    download_url?: string | null;
+    filename?: string | null;
+}
+
+function buildReportUrl({
+    year,
+    month,
+    plate,
+    page,
+    perPage,
+}: {
+    year: number;
+    month: number;
+    plate?: string | null;
+    page: number;
+    perPage: number;
+}): string {
+    const params = new URLSearchParams({
+        year: String(year),
+        month: String(month),
+    });
+    if (plate?.trim()) {
+        params.set('plate', plate.trim());
+    }
+    if (page > 1) {
+        params.set('page', String(page));
+    }
+    if (perPage !== 25) {
+        params.set('per_page', String(perPage));
+    }
+    return `/admin/driver-monthly-km-reports?${params.toString()}`;
+}
+
+function triggerBlobDownload(blob: Blob, filename: string) {
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = filename;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    URL.revokeObjectURL(url);
+}
+
+function filenameFromDisposition(header: string | null, fallback: string): string {
+    if (!header) {
+        return fallback;
+    }
+    const match = /filename\*?=(?:UTF-8''|")?([^";]+)/i.exec(header);
+    return match?.[1] ? decodeURIComponent(match[1].replaceAll('"', '')) : fallback;
 }
 
 function tripStatusLabel(status: string): string {
@@ -91,11 +159,85 @@ function tripStatusLabel(status: string): string {
     }
 }
 
-export default function DriverMonthlyKmReport({ year, month, rows, trips, exportUrl }: Props) {
+export default function DriverMonthlyKmReport({
+    year,
+    month,
+    plate,
+    rows,
+    trips,
+    page,
+    perPage,
+    totalTrips,
+    lastPage,
+    exportUrl,
+}: Props) {
     const [timeline, setTimeline] = useState<TripTimeline | null>(null);
     const [timelineOpen, setTimelineOpen] = useState(false);
     const [timelineLoading, setTimelineLoading] = useState(false);
     const [timelineError, setTimelineError] = useState<string | null>(null);
+    const [exporting, setExporting] = useState(false);
+    const [exportMessage, setExportMessage] = useState<string | null>(null);
+    const [exportError, setExportError] = useState<string | null>(null);
+    const [exportDownloadUrl, setExportDownloadUrl] = useState<string | null>(null);
+    const [exportFilename, setExportFilename] = useState<string | null>(null);
+
+    async function pollExportStatus(statusUrl: string) {
+        for (let attempt = 0; attempt < 120; attempt += 1) {
+            await new Promise((resolve) => window.setTimeout(resolve, 1000));
+            const response = await fetch(statusUrl, { headers: { Accept: 'application/json' } });
+            if (!response.ok) {
+                throw new Error('Không kiểm tra được trạng thái xuất Excel.');
+            }
+            const status = (await response.json()) as ExportStatus;
+            if (status.status === 'completed' && status.download_url) {
+                setExportDownloadUrl(status.download_url);
+                setExportFilename(status.filename ?? null);
+                setExportMessage('Tệp Excel đã sẵn sàng để tải về.');
+                return;
+            }
+            if (status.status === 'failed') {
+                throw new Error('Xuất Excel thất bại, vui lòng thử lại.');
+            }
+        }
+        throw new Error('Xuất Excel mất quá nhiều thời gian, vui lòng thử lại.');
+    }
+
+    async function requestExport() {
+        setExporting(true);
+        setExportError(null);
+        setExportDownloadUrl(null);
+        setExportFilename(null);
+        setExportMessage('Đang chuẩn bị tệp Excel…');
+        try {
+            const response = await fetch(exportUrl, {
+                headers: {
+                    Accept: 'application/json, application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                },
+            });
+            if (!response.ok) {
+                throw new Error('Không xuất được file Excel.');
+            }
+            const contentType = response.headers.get('content-type') ?? '';
+            if (contentType.includes('application/json')) {
+                const queued = (await response.json()) as QueuedExport;
+                setExportMessage(queued.message ?? 'Đang tạo tệp Excel trong nền…');
+                await pollExportStatus(queued.status_url);
+                return;
+            }
+            const blob = await response.blob();
+            const filename = filenameFromDisposition(
+                response.headers.get('content-disposition'),
+                `km-lai-xe-${year}-${month}.xlsx`,
+            );
+            triggerBlobDownload(blob, filename);
+            setExportMessage('Đã tải file Excel.');
+        } catch (error) {
+            setExportMessage(null);
+            setExportError(error instanceof Error ? error.message : 'Không xuất được file Excel.');
+        } finally {
+            setExporting(false);
+        }
+    }
 
     async function openTripTimeline(tripId: number) {
         setTimelineOpen(true);
@@ -129,18 +271,31 @@ export default function DriverMonthlyKmReport({ year, month, rows, trips, export
                         </p>
                     </div>
                     <div className="flex items-center gap-3">
-                        <a
-                            href={exportUrl}
-                            className="rounded bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-emerald-500"
+                        <button
+                            type="button"
+                            onClick={() => void requestExport()}
+                            disabled={exporting}
+                            className="rounded bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-60"
                         >
-                            Xuất Excel
-                        </a>
+                            {exporting ? 'Đang xuất…' : 'Xuất Excel'}
+                        </button>
                         <Link href="/admin" className="text-sm text-blue-600 hover:underline">
                             Về bảng điều khiển
                         </Link>
                     </div>
                 </div>
-                <ReportFilters action="/admin/driver-monthly-km-reports" year={year} month={month} />
+                <ReportFilters action="/admin/driver-monthly-km-reports" year={year} month={month} plate={plate} />
+                {exportMessage && <p className="text-sm text-slate-600">{exportMessage}</p>}
+                {exportError && <p className="text-sm text-red-600">{exportError}</p>}
+                {exportDownloadUrl && (
+                    <a
+                        href={exportDownloadUrl}
+                        className="inline-flex text-sm font-medium text-blue-600 hover:underline"
+                        download={exportFilename ?? undefined}
+                    >
+                        Tải file Excel {exportFilename ? `(${exportFilename})` : ''}
+                    </a>
+                )}
                 <div className="overflow-x-auto rounded-lg border border-border bg-card shadow-xs">
                     <table className="min-w-full text-sm">
                         <thead className="bg-slate-50 text-left text-slate-600">
@@ -221,6 +376,53 @@ export default function DriverMonthlyKmReport({ year, month, rows, trips, export
                                 )}
                             </tbody>
                         </table>
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-slate-600">
+                        <span>
+                            Hiển thị {trips.length} / {totalTrips} chuyến · Trang {page}/{lastPage}
+                        </span>
+                        <div className="flex items-center gap-2">
+                            {page > 1 && (
+                                <Link
+                                    href={buildReportUrl({ year, month, plate, page: page - 1, perPage })}
+                                    className="rounded border border-slate-300 px-2 py-1 hover:bg-slate-50"
+                                >
+                                    Trang trước
+                                </Link>
+                            )}
+                            {page < lastPage && (
+                                <Link
+                                    href={buildReportUrl({ year, month, plate, page: page + 1, perPage })}
+                                    className="rounded border border-slate-300 px-2 py-1 hover:bg-slate-50"
+                                >
+                                    Trang sau
+                                </Link>
+                            )}
+                            <label className="flex items-center gap-1">
+                                Mỗi trang
+                                <select
+                                    value={perPage}
+                                    onChange={(event) =>
+                                        window.location.assign(
+                                            buildReportUrl({
+                                                year,
+                                                month,
+                                                plate,
+                                                page: 1,
+                                                perPage: Number(event.target.value),
+                                            }),
+                                        )
+                                    }
+                                    className="h-8 rounded border border-slate-300 bg-white px-1"
+                                >
+                                    {[25, 50, 100].map((size) => (
+                                        <option key={size} value={size}>
+                                            {size}
+                                        </option>
+                                    ))}
+                                </select>
+                            </label>
+                        </div>
                     </div>
                 </section>
             </main>

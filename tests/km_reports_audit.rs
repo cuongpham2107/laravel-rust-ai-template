@@ -1,7 +1,9 @@
 use app::models::{CheckpointType, Driver, RouteStop, StopKind, Trip, TripCheckpoint, TripLeg, TripStatus, Vehicle};
 use app::services::reports::KmEntrySource;
 use app::services::reports::km_audit::KmAuditKind;
-use app::services::reports::{audit_trip_km, driver_monthly_km, vehicle_km_summary};
+use app::services::reports::{
+    audit_trip_km, driver_monthly_km, driver_monthly_km_filtered, driver_monthly_trips_page, vehicle_km_summary,
+};
 use laravel::model::create;
 use laravel::numeric::Decimal;
 use laravel::testing::prelude::*;
@@ -46,6 +48,60 @@ async fn driver_monthly_km_filters_by_vietnam_month_boundary(_app: Application) 
         november.is_empty(),
         "trip completed at 01:00 VN on Dec 1st must not count in November"
     );
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn driver_monthly_km_filters_by_normalized_plate_and_paginates_statement(
+    _app: Application,
+) -> laravel::Result<()> {
+    let driver = Driver::factory().create().await?;
+    let first_vehicle = create!(Vehicle::factory() { plate_number: "29H-12345" }).await?;
+    let second_vehicle = create!(Vehicle::factory() { plate_number: "29H-99999" }).await?;
+
+    for (index, (vehicle, loaded)) in [
+        (&first_vehicle, 10_i64),
+        (&first_vehicle, 20_i64),
+        (&second_vehicle, 30_i64),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let trip = create!(Trip::factory().empty_run() {
+            trip_code: format!("CD-PAGE-{index}"),
+            vehicle: vehicle,
+            driver: &driver,
+            status: TripStatus::Completed,
+            started_at: at("2026-10-10T08:00:00+07:00"),
+            completed_at: at("2026-10-10T11:00:00+07:00"),
+        })
+        .await?;
+        create!(TripLeg::factory() {
+            trip: &trip,
+            driver: &driver,
+            start_km: km(1_000),
+            end_km: km(1_000 + loaded),
+            loaded_km: km(loaded),
+        })
+        .await?;
+    }
+
+    let filtered = driver_monthly_km_filtered(date(2026, 10, 1), date(2026, 10, 31), Some("29h-123.45")).await?;
+    assert_eq!(filtered.len(), 1);
+    assert_eq!(filtered[0].loaded_km, km(30));
+    assert_eq!(filtered[0].trip_count, 2);
+
+    let page_one = driver_monthly_trips_page(date(2026, 10, 1), date(2026, 10, 31), Some("29H12345"), 1, 25).await?;
+    assert_eq!(page_one.total, 2);
+    assert_eq!(page_one.rows.len(), 2);
+    assert!(page_one.rows.iter().all(|trip| trip.plate_number == "29H-12345"));
+
+    let paginated = driver_monthly_trips_page(date(2026, 10, 1), date(2026, 10, 31), None, 2, 2).await?;
+    assert_eq!(paginated.total, 3);
+    assert_eq!(paginated.page, 2);
+    assert_eq!(paginated.last_page, 2);
+    assert_eq!(paginated.rows.len(), 1);
 
     Ok(())
 }

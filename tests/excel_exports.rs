@@ -219,12 +219,85 @@ async fn export_driver_monthly_km_xlsx_lists_each_driver_row(_app: Application) 
     .await?;
 
     let xlsx_bytes = export_driver_monthly_km_xlsx(date(2026, 5, 1), date(2026, 5, 31)).await?;
-    let sheet = read_sheet(&xlsx_bytes, "KmLaiXe");
+    let sheet = read_sheet(&xlsx_bytes, "1. Tổng hợp km");
 
-    assert_eq!(sheet.len(), 2);
+    assert_eq!(sheet.len(), 3, "header + driver row + total row");
     assert_eq!(cell_text(&sheet[1], 0), "Bình");
     assert_eq!(cell_number(&sheet[1], 1), 50.0);
     assert_eq!(cell_number(&sheet[1], 3), 1.0);
+
+    let statement = read_sheet(&xlsx_bytes, "2. Bảng kê chuyến");
+    assert_eq!(cell_text(&statement[0], 1), "Mã chuyến");
+    assert_eq!(cell_text(&statement[1], 2), "Bình");
+    let evaluation = read_sheet(&xlsx_bytes, "3. Đánh giá lái xe");
+    assert_eq!(cell_text(&evaluation[1], 0), "Bình");
+
+    let workbook: Xlsx<_> = open_workbook_from_rs(Cursor::new(xlsx_bytes)).expect("valid xlsx bytes");
+    assert_eq!(
+        workbook.sheet_names(),
+        vec![
+            "1. Tổng hợp km".to_owned(),
+            "2. Bảng kê chuyến".to_owned(),
+            "3. Đánh giá lái xe".to_owned(),
+        ]
+    );
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn export_driver_monthly_km_filters_by_plate_and_keeps_three_sheets(_app: Application) -> laravel::Result<()> {
+    let first_vehicle = create!(Vehicle::factory() { plate_number: "29H-12345" }).await?;
+    let second_vehicle = create!(Vehicle::factory() { plate_number: "29H-99999" }).await?;
+    let first_user = create!(User::factory() { name: "Minh" }).await?;
+    let first_driver = create!(Driver::factory() { user: &first_user }).await?;
+    let second_user = create!(User::factory() { name: "Tuấn" }).await?;
+    let second_driver = create!(Driver::factory() { user: &second_user }).await?;
+
+    for (vehicle, driver, code, loaded) in [
+        (&first_vehicle, &first_driver, "CD-101", 50),
+        (&first_vehicle, &first_driver, "CD-102", 20),
+        (&second_vehicle, &second_driver, "CD-103", 70),
+    ] {
+        let trip = create!(Trip::factory().empty_run() {
+            trip_code: code.to_owned(),
+            vehicle: vehicle,
+            driver: driver,
+            status: TripStatus::Completed,
+            started_at: at("2026-05-10T08:00:00+07:00"),
+            completed_at: at("2026-05-10T10:00:00+07:00"),
+        })
+        .await?;
+        create!(TripLeg::factory() {
+            trip: &trip,
+            driver: driver,
+            start_km: km(1_000),
+            end_km: km(1_000 + loaded),
+            loaded_km: km(loaded),
+        })
+        .await?;
+    }
+
+    let xlsx_bytes = app::services::exports::export_driver_monthly_km_xlsx_filtered(
+        date(2026, 5, 1),
+        date(2026, 5, 31),
+        Some("29h-123.45"),
+    )
+    .await?;
+    let summary = read_sheet(&xlsx_bytes, "1. Tổng hợp km");
+    let summary_names: Vec<String> = summary[1..summary.len() - 1]
+        .iter()
+        .map(|row| cell_text(row, 0))
+        .collect();
+    assert_eq!(summary_names, vec!["Minh".to_owned()]);
+    assert_eq!(cell_number(&summary[1], 1), 70.0);
+
+    let statement = read_sheet(&xlsx_bytes, "2. Bảng kê chuyến");
+    assert_eq!(statement.len(), 4, "header + 2 matching trips + total row");
+    assert!(statement[1..3].iter().all(|row| cell_text(row, 3) == "29H-12345"));
+
+    let evaluation = read_sheet(&xlsx_bytes, "3. Đánh giá lái xe");
+    assert_eq!(cell_text(&evaluation[1], 0), "Minh");
 
     Ok(())
 }
@@ -253,6 +326,30 @@ async fn export_timesheet_marks_full_credit_and_short_day(_app: Application) -> 
     let xlsx_bytes = export_timesheet_xlsx(&sheet_data)?;
     let sheet = read_sheet(&xlsx_bytes, "BangCong");
     let data_row = &sheet[1];
+
+    let totals = &sheet[2..7];
+    let total_labels: Vec<String> = totals.iter().map(|row| cell_text(row, 0)).collect();
+    assert_eq!(
+        total_labels,
+        vec![
+            "Tổng X".to_owned(),
+            "Tổng X/2".to_owned(),
+            "Tổng Y/2".to_owned(),
+            "Tổng làm ca ngày (X + X/2)".to_owned(),
+            "Tổng làm ca đêm (X + Y/2)".to_owned(),
+        ]
+    );
+    assert_eq!(cell_number(&totals[0], 6), 1.0, "day 5 has one full X");
+    assert_eq!(cell_number(&totals[3], 6), 1.0, "day 5 counts toward day total");
+
+    let logs = read_sheet(&xlsx_bytes, "Dữ liệu chấm vào-ra");
+    assert_eq!(cell_text(&logs[0], 0), "Mã NV");
+    assert_eq!(cell_text(&logs[0], 8), "Công tính ra");
+    assert_eq!(cell_text(&logs[1], 0), "NV01");
+    assert_eq!(cell_text(&logs[1], 3), "05/10/2026 08:00");
+    assert_eq!(cell_text(&logs[1], 4), "06/10/2026 08:00");
+    assert_eq!(cell_text(&logs[1], 8), "X");
+    assert_eq!(cell_text(&logs[2], 8), "Thiếu giờ");
 
     assert_eq!(cell_text(data_row, 0), "NV01");
     assert_eq!(cell_text(data_row, 1), "Anh A");
@@ -340,8 +437,8 @@ async fn export_driver_monthly_km_job_dispatches_and_writes_xlsx_to_storage(_app
 
     disk.assert_exists(&output_path).await;
     let bytes = storage::get(&output_path).await?;
-    let sheet = read_sheet(&bytes, "KmLaiXe");
-    assert_eq!(sheet.len(), 2);
+    let sheet = read_sheet(&bytes, "1. Tổng hợp km");
+    assert_eq!(sheet.len(), 3);
     assert_eq!(cell_text(&sheet[1], 0), "Cường");
     assert_eq!(cell_number(&sheet[1], 1), 75.0);
 

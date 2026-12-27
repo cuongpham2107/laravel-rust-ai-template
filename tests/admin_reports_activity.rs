@@ -93,6 +93,13 @@ async fn driver_timesheet_shows_x_and_short_marker_and_export_matches(app: Appli
     assert_eq!(symbol(21), "X");
     assert_eq!(symbol(22), "!");
 
+    assert!(props["raw_shifts"].as_array().is_some_and(|logs| !logs.is_empty()));
+    let totals = props["daily_totals"].as_array().expect("daily totals array");
+    let day_21 = totals.iter().find(|total| total["day"] == 21).expect("day 21 totals");
+    assert_eq!(day_21["full"], 1);
+    assert_eq!(day_21["day_total"], 1);
+    assert_eq!(day_21["night_total"], 1);
+
     let export = app
         .get("/admin/driver-timesheet-reports/export?year=2026&month=10")
         .acting_as(&accountant)
@@ -100,6 +107,13 @@ async fn driver_timesheet_shows_x_and_short_marker_and_export_matches(app: Appli
     export.assert_ok().assert_download("bang-cong-2026-10.xlsx");
     let bytes = export.bytes();
     let mut workbook: Xlsx<_> = open_workbook_from_rs(Cursor::new(bytes.to_vec())).expect("valid xlsx");
+    let logs_range = workbook
+        .worksheet_range("Dữ liệu chấm vào-ra")
+        .expect("sheet Dữ liệu chấm vào-ra");
+    let log_rows: Vec<Vec<Data>> = logs_range.rows().map(<[Data]>::to_vec).collect();
+    assert_eq!(sheet_text(&log_rows[0][0]), "Mã NV");
+    assert!(log_rows.len() >= 4);
+
     let range = workbook.worksheet_range("BangCong").expect("sheet BangCong");
     let rows: Vec<Vec<Data>> = range.rows().map(<[Data]>::to_vec).collect();
     let header = &rows[0];
@@ -115,6 +129,16 @@ async fn driver_timesheet_shows_x_and_short_marker_and_export_matches(app: Appli
         .expect("driver row in export");
     assert_eq!(sheet_text(&driver_row[day_col(21)]), "X");
     assert_eq!(sheet_text(&driver_row[day_col(22)]), "!");
+    let labels: Vec<String> = rows.iter().map(|row| sheet_text(&row[0])).collect();
+    for label in [
+        "Tổng X",
+        "Tổng X/2",
+        "Tổng Y/2",
+        "Tổng làm ca ngày (X + X/2)",
+        "Tổng làm ca đêm (X + Y/2)",
+    ] {
+        assert!(labels.iter().any(|value| value == label), "missing total row {label}");
+    }
 
     Ok(())
 }
@@ -170,6 +194,101 @@ async fn driver_monthly_km_and_duty_reports_load_with_export(app: Application) -
         .component("Admin/DriverDutyReport")
         .has("rows")
         .equals("rows.0.driver_name", "Trần Văn B");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn driver_monthly_km_filters_by_plate_paginates_and_queues_large_export(app: Application) -> laravel::Result<()> {
+    seeders::roles().await?;
+    let accountant = create_accountant().await?;
+    let disk = laravel::storage::fake("local")?;
+    let driver_user = create!(User::factory() { name: "Trần Văn B" }).await?;
+    let driver = create!(Driver::factory() { user: &driver_user }).await?;
+    let first_vehicle = create!(Vehicle::factory() { plate_number: "29H-12345" }).await?;
+    let other_vehicle = create!(Vehicle::factory() { plate_number: "29H-99999" }).await?;
+
+    for (index, vehicle) in [&first_vehicle, &first_vehicle, &other_vehicle].into_iter().enumerate() {
+        let trip = create!(Trip::factory().empty_run() {
+            trip_code: format!("KM-PAGE-{index}"),
+            vehicle: vehicle,
+            driver: &driver,
+            status: TripStatus::Completed,
+            started_at: at("2026-10-15T08:00:00+07:00"),
+            completed_at: at("2026-10-15T10:00:00+07:00"),
+        })
+        .await?;
+        create!(TripLeg::factory() {
+            trip: &trip,
+            driver: &driver,
+            start_km: Decimal::from(1_000),
+            end_km: Decimal::from(1_040 + index as i64),
+            loaded_km: Decimal::from(40 + index as i64),
+        })
+        .await?;
+    }
+
+    let page_response = app
+        .get("/admin/driver-monthly-km-reports?year=2026&month=10&plate=29H-123.45&page=1&per_page=1")
+        .acting_as(&accountant)
+        .await;
+    let page = page_response.assert_ok().assert_inertia();
+    page.component("Admin/DriverMonthlyKmReport")
+        .equals("plate", "29H-123.45")
+        .equals("page", 1)
+        .equals("perPage", 1)
+        .equals("totalTrips", 2)
+        .equals("lastPage", 2);
+    let props = page.page().props.clone();
+    let trips = props["trips"].as_array().expect("trips array");
+    assert_eq!(trips.len(), 1);
+    assert_eq!(trips[0]["plate_number"], "29H-12345");
+    let rows = props["rows"].as_array().expect("rows array");
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0]["trip_count"], 2);
+    assert_eq!(rows[0]["total_km"], 81.0);
+
+    let second_page = app
+        .get("/admin/driver-monthly-km-reports?year=2026&month=10&plate=29H-12345&page=2&per_page=1")
+        .acting_as(&accountant)
+        .await;
+    let second_page = second_page.assert_ok().assert_inertia();
+    let second_props = second_page.page().props.clone();
+    let second_trips = second_props["trips"].as_array().expect("trips array");
+    assert_eq!(second_trips.len(), 1);
+    assert_eq!(second_trips[0]["trip_code"], "KM-PAGE-1");
+
+    let queued = app
+        .get("/admin/driver-monthly-km-reports/export?year=2026&month=10&plate=29H-12345&background=1")
+        .acting_as(&accountant)
+        .await;
+    queued.assert_ok();
+    let body = queued.json();
+    let export_id = body["export_id"].as_str().expect("export_id").to_owned();
+    let status_url = body["status_url"].as_str().expect("status_url").to_owned();
+    disk.assert_exists(&format!("exports/trip-excel/{export_id}.xlsx"))
+        .await;
+
+    let status = app.get(&status_url).acting_as(&accountant).await;
+    status.assert_ok().assert_json_path("status", "completed");
+    let download_url = status.json()["download_url"]
+        .as_str()
+        .expect("signed download url")
+        .to_owned();
+    assert!(download_url.contains(&export_id));
+
+    let download = app
+        .get(format!("/admin/driver-monthly-km-reports/export/{export_id}/download"))
+        .acting_as(&accountant)
+        .await;
+    download.assert_ok().assert_download("km-lai-xe-2026-10.xlsx");
+    let bytes = download.bytes();
+    let mut workbook: Xlsx<_> = open_workbook_from_rs(Cursor::new(bytes.to_vec())).expect("valid xlsx");
+    let statement = workbook.worksheet_range("2. Bảng kê chuyến").expect("statement sheet");
+    let rows: Vec<Vec<Data>> = statement.rows().map(<[Data]>::to_vec).collect();
+    assert_eq!(sheet_text(&rows[0][3]), "Biển số");
+    assert_eq!(rows.len(), 4, "header + 2 matching trips + total row");
+    assert!(rows[1..3].iter().all(|row| sheet_text(&row[3]) == "29H-12345"));
 
     Ok(())
 }

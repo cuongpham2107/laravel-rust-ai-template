@@ -99,6 +99,34 @@ async fn super_admin_sidebar_has_seven_ordered_groups_and_no_dead_links(app: App
 }
 
 #[laravel::test]
+async fn activity_log_navigation_item_lives_in_configuration_group(app: Application) -> laravel::Result<()> {
+    seeders::roles().await?;
+    let super_admin = create!(User::factory() { is_active: true }).await?;
+    assign_role(&super_admin, "super_admin").await?;
+
+    let page = app
+        .get("/admin")
+        .acting_as(&super_admin)
+        .await
+        .assert_ok()
+        .assert_halogen();
+    let props = page.page().props.clone();
+    let group_label = navigation_groups(&props)
+        .into_iter()
+        .find(|group| {
+            group.get("items").and_then(Value::as_array).is_some_and(|items| {
+                items
+                    .iter()
+                    .any(|item| item.get("label").and_then(Value::as_str) == Some("Nhật ký hoạt động"))
+            })
+        })
+        .and_then(|group| group.get("label").and_then(Value::as_str).map(str::to_owned));
+    assert_eq!(group_label.as_deref(), Some("Cấu hình"));
+
+    Ok(())
+}
+
+#[laravel::test]
 async fn sidebar_lists_single_dashboard_item_under_overview(app: Application) -> laravel::Result<()> {
     seeders::roles().await?;
     let super_admin = create!(User::factory() { is_active: true }).await?;

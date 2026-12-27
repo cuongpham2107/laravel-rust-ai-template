@@ -1093,3 +1093,48 @@ async fn two_dispatchers_handling_the_same_km_report_at_once_allows_only_one(_ap
     })
     .await
 }
+
+#[laravel::test]
+async fn driver_km_report_page_filters_by_plate_without_losing_other_trips(_app: Application) -> laravel::Result<()> {
+    use app::services::reports::{driver_monthly_km_filtered, driver_monthly_trips_page};
+    use laravel::time::civil::date;
+
+    let driver = Driver::factory().create().await?;
+    let matching_vehicle = create!(Vehicle::factory() { plate_number: "29H-12345" }).await?;
+    let other_vehicle = create!(Vehicle::factory() { plate_number: "29H-54321" }).await?;
+    for (index, vehicle) in [&matching_vehicle, &other_vehicle].into_iter().enumerate() {
+        let trip = create!(Trip::factory().empty_run() {
+            trip_code: format!("KM-REPORT-{index}"),
+            vehicle: vehicle,
+            driver: &driver,
+            status: TripStatus::Completed,
+            started_at: at("2026-10-15T08:00:00+07:00"),
+            completed_at: at("2026-10-15T10:00:00+07:00"),
+        })
+        .await?;
+        create!(TripLeg::factory() {
+            trip: &trip,
+            driver: &driver,
+            start_km: km(1_000),
+            end_km: km(1_050),
+            loaded_km: km(50),
+        })
+        .await?;
+    }
+
+    let summary = driver_monthly_km_filtered(date(2026, 10, 1), date(2026, 10, 31), Some("29H12345")).await?;
+    assert_eq!(summary.len(), 1);
+    assert_eq!(summary[0].trip_count, 1);
+
+    let page = driver_monthly_trips_page(date(2026, 10, 1), date(2026, 10, 31), Some("29h-123.45"), 1, 25).await?;
+    assert_eq!(page.total, 1);
+    assert_eq!(page.rows.len(), 1);
+    assert_eq!(page.rows[0].plate_number, "29H-12345");
+
+    let all = driver_monthly_trips_page(date(2026, 10, 1), date(2026, 10, 31), None, 1, 1).await?;
+    assert_eq!(all.total, 2);
+    assert_eq!(all.last_page, 2);
+    assert_eq!(all.rows.len(), 1);
+
+    Ok(())
+}

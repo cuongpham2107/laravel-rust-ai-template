@@ -20,6 +20,10 @@ pub struct ReportQuery {
     pub station: Option<String>,
     pub tab: Option<String>,
     pub search: Option<String>,
+    pub plate: Option<String>,
+    pub page: Option<usize>,
+    pub per_page: Option<usize>,
+    pub background: Option<String>,
 }
 
 pub fn vn_today() -> Date {
@@ -81,6 +85,22 @@ pub fn register_dashboard_reports_and_maps(panel: Panel<User, halogen::Admin>) -
             route.get("/driver-monthly-km-reports", driver_monthly_km::show);
             route.get("/driver-shifts/calendar", driver_shift_calendar::show);
             route.get("/driver-monthly-km-reports/export", driver_monthly_km::export);
+            route.get(
+                "/driver-monthly-km-reports/export/{export_id}/status",
+                driver_monthly_km::export_status,
+            );
+            route.get(
+                "/driver-monthly-km-reports/exports/{export_id}/status",
+                driver_monthly_km::export_status,
+            );
+            route.get(
+                "/driver-monthly-km-reports/export/{export_id}/download",
+                driver_monthly_km::export_download,
+            );
+            route.get(
+                "/driver-monthly-km-reports/exports/{export_id}/download",
+                driver_monthly_km::export_download,
+            );
             route.get(
                 "/driver-monthly-km-reports/trips/{trip}/timeline",
                 driver_monthly_km::timeline,

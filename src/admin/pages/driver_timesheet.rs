@@ -86,6 +86,8 @@ pub async fn show(Authenticated(user): Authenticated<User>, Query(query): Query<
             station => station,
             daysInMonth => total_days,
             rows => rows,
+            daily_totals => sheet.daily_totals,
+            raw_shifts => sheet.raw_shifts,
             exportUrl => format!("/admin/driver-timesheet-reports/export?year={year}&month={month}{station_query}"),
         },
     ))

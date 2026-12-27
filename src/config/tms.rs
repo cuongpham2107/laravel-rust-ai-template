@@ -54,6 +54,10 @@ pub struct TmsConfig {
 
     #[env("TMS_OSRM_URL", default = "https://router.project-osrm.org/route/v1/driving/")]
     pub osrm_url: String,
+
+    /// Số chuyến vượt ngưỡng thì xuất Excel báo cáo KM lái xe qua queue thay vì tải trực tiếp.
+    #[env("TMS_EXCEL_EXPORT_SYNC_THRESHOLD", default = 150)]
+    pub excel_export_sync_threshold: usize,
 }
 
 impl TmsConfig {
