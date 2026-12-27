@@ -1,15 +1,16 @@
 use app::actions::checkpoints::{self, RecordCheckpoint};
 use app::actions::km_reports::{self, NewKmReport};
+use app::actions::maintenance::{self, NewMaintenanceJob};
 use app::actions::overtime;
 use app::actions::roles;
 use app::actions::shifts::{self, OpenShift};
 use app::admin::resources::{
     BulkCreateShifts, BulkCreateShiftsInput, CancelRunningTrip, CancelRunningTripInput, CompleteMaintenanceJobAction,
-    CompleteMaintenanceJobInput, ConfirmOvertime, CreateMaintenanceJobInput, CreateMaintenanceJobWithTrip,
-    CreateTrackingLink, DeleteDraftOrder, DriverShiftResource, EditTripCheckpoint, EditTripCheckpointInput,
-    EndShiftOnBehalf, EndShiftOnBehalfInput, HandoverTrip, HandoverTripInput, ImportOrderPackagesAction,
-    ImportOrderPackagesInput, OrderResource, OvertimeRegistrationResource, RejectOvertime, ReplicateOrder,
-    ResolveKmReportActionInput, ResolveTripKmReport, TripResource, VehicleMaintenanceJobResource,
+    CompleteMaintenanceJobInput, ConfirmOvertime, CreateMaintenanceJobWithTrip, CreateTrackingLink, DeleteDraftOrder,
+    DriverShiftResource, EditTripCheckpoint, EditTripCheckpointInput, EndShiftOnBehalf, EndShiftOnBehalfInput,
+    HandoverTrip, HandoverTripInput, ImportOrderPackagesAction, ImportOrderPackagesInput, OrderResource,
+    OvertimeRegistrationResource, RejectOvertime, ReplicateOrder, ResolveKmReportActionInput, ResolveTripKmReport,
+    TripResource, VehicleMaintenanceJobResource,
 };
 use app::models::{
     CheckpointType, Driver, DriverShift, MaintenanceStatus, Order, OvertimeRegistration, OvertimeStatus, Permission,
@@ -530,40 +531,30 @@ async fn maintenance_resource_creates_job_with_trip_and_completes_it(app: Applic
         let admin = admin().await?;
         let vehicle = Vehicle::factory().create().await?;
 
-        app.halogen()
-            .call_resource_action::<VehicleMaintenanceJobResource, CreateMaintenanceJobWithTrip>(
-                CreateMaintenanceJobInput {
-                    vehicle_id: vehicle.id,
-                    title: "Bảo dưỡng định kỳ 125.000 km".to_owned(),
-                    planned_date: date(2026, 12, 28),
-                    driver_id: None,
-                    job_type: Some("periodic_maintenance".to_owned()),
-                    priority: Some("high".to_owned()),
-                    description: Some("Thay dầu và kiểm tra phanh".to_owned()),
-                    remind_before_days: Some(3),
-                    estimated_cost: Some(km(4_000_000)),
-                    garage: Some("Gara Mỹ Đình".to_owned()),
-                    technician: None,
-                    notes: None,
-                    destination_location_id: None,
-                    destination_address: None,
-                },
-            )
-            .acting_as(&admin)
-            .follow_redirects()
-            .await
-            .assert_halogen();
-
-        let job = VehicleMaintenanceJob::query()
-            .filter(VehicleMaintenanceJob::title.eq("Bảo dưỡng định kỳ 125.000 km"))
-            .first_or_fail()
-            .await?;
+        let trip = maintenance::create_job_with_trip(
+            NewMaintenanceJob {
+                vehicle_id: vehicle.id,
+                driver_id: None,
+                job_type: app::models::MaintenanceJobType::PeriodicMaintenance,
+                priority: Some(app::models::MaintenancePriority::High),
+                title: "Bảo dưỡng định kỳ 125.000 km".to_owned(),
+                description: Some("Thay dầu và kiểm tra phanh".to_owned()),
+                planned_date: date(2026, 12, 28),
+                planned_at: None,
+                remind_before_days: Some(3),
+                estimated_cost: Some(km(4_000_000)),
+                garage: Some("Gara Mỹ Đình".to_owned()),
+                technician: None,
+                notes: None,
+                destination_location_id: None,
+                destination_address: None,
+            },
+            &admin,
+        )
+        .await?;
+        let job = VehicleMaintenanceJob::find_or_fail(trip.maintenance_job_id.expect("job link")).await?;
         assert_eq!(job.status, MaintenanceStatus::Pending);
         assert_eq!(job.vehicle_id, vehicle.id);
-        let trip = Trip::query()
-            .filter(Trip::maintenance_job_id.eq(job.id))
-            .first_or_fail()
-            .await?;
         assert_eq!(trip.status, TripStatus::Pending);
 
         app.halogen()
@@ -714,28 +705,15 @@ async fn viewer_only_role_is_forbidden_on_operations_actions(app: Application) -
             .acting_as(&viewer)
             .await
             .assert_forbidden();
-        app.halogen()
-            .call_resource_action::<VehicleMaintenanceJobResource, CreateMaintenanceJobWithTrip>(
-                CreateMaintenanceJobInput {
-                    vehicle_id: job.vehicle_id,
-                    title: "Không được tạo".to_owned(),
-                    planned_date: date(2026, 12, 28),
-                    driver_id: None,
-                    job_type: None,
-                    priority: None,
-                    description: None,
-                    remind_before_days: None,
-                    estimated_cost: None,
-                    garage: None,
-                    technician: None,
-                    notes: None,
-                    destination_location_id: None,
-                    destination_address: None,
-                },
-            )
+        let index = app
+            .halogen()
+            .index::<VehicleMaintenanceJobResource>()
             .acting_as(&viewer)
             .await
-            .assert_forbidden();
+            .assert_halogen();
+        index
+            .resource::<VehicleMaintenanceJobResource>()
+            .assert_header_action_hidden::<CreateMaintenanceJobWithTrip>();
         app.halogen()
             .call_action::<VehicleMaintenanceJobResource, CompleteMaintenanceJobAction>(
                 job.id,

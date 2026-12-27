@@ -52,13 +52,13 @@ pub use route_travel_times::{ImportRouteTravelTimesAction, ImportRouteTravelTime
 pub use staff_accounts::{LockStaffAccount, ResetStaffPassword, StaffAccountResource, UnlockStaffAccount};
 pub use trips::export_excel_route as export_trips_excel_route;
 pub use trips::{
-    CancelRunningTrip, CancelRunningTripInput, CancelTrip, CopyTrackingLink, CopyTransportInfoAction,
-    CreateBdscTripAction, CreateBdscTripInput, CreateEmptyRunAction, CreateEmptyRunInput, CreateTrackingLink,
-    DownloadTripPhotos, DriverSwapAction, DriverSwapInput, EditTripAction, EditTripCheckpoint, EditTripCheckpointInput,
-    EditTripInput, ExportTripsExcelAction, ExportTripsInput, HandoverTrip, HandoverTripInput, ReassignDriverAction,
-    ReassignDriverActionInput, ReassignTransportAction, ReassignTransportActionInput, RejectKmReportActionInput,
-    RejectTripKmReport, ResolveKmReportActionInput, ResolveTripKmReport, TripResource, TripStatsOverviewWidget,
-    ViewTripPhotos, ViewTripTimelineAction,
+    AddTripCheckpoint, AddTripCheckpointInput, CancelRunningTrip, CancelRunningTripInput, CancelTrip, CopyTrackingLink,
+    CopyTransportInfoAction, CreateBdscTripAction, CreateBdscTripInput, CreateEmptyRunAction, CreateEmptyRunInput,
+    CreateTrackingLink, DownloadTripPhotos, DriverSwapAction, DriverSwapInput, EditTripAction, EditTripCheckpoint,
+    EditTripCheckpointInput, EditTripInput, ExportTripsExcelAction, ExportTripsInput, HandoverTrip, HandoverTripInput,
+    ReassignDriverAction, ReassignDriverActionInput, ReassignTransportAction, ReassignTransportActionInput,
+    RejectKmReportActionInput, RejectTripKmReport, ResolveKmReportActionInput, ResolveTripKmReport, TripResource,
+    TripStatsOverviewWidget, ViewTripPhotos, ViewTripTimelineAction,
 };
 pub use vehicle_maintenance_jobs::{
     CompleteMaintenanceJobAction, CompleteMaintenanceJobInput, CreateMaintenanceJobInput, CreateMaintenanceJobWithTrip,

@@ -1,11 +1,12 @@
 use app::actions::roles;
 use app::admin::pages::VehicleDispatchBoard;
 use app::models::{
-    Driver, Order, Permission, Role, Trip, TripKmReport, TripStatus, User, Vehicle, VehicleAvailability,
+    Driver, DriverShift, Order, Permission, Role, ShiftType, ShiftVehicle, Trip, TripKmReport, TripStatus, User,
+    Vehicle, VehicleAvailability,
 };
 use app::seeders;
 use halogen::testing::prelude::*;
-use laravel::model::create;
+use laravel::model::{create, update};
 use laravel::numeric::Decimal;
 use laravel::testing::prelude::*;
 use laravel::time::Timestamp;
@@ -195,6 +196,102 @@ async fn dispatch_board_denies_users_without_dispatch_permission(app: Applicatio
         .acting_as(&viewer)
         .await
         .assert_forbidden();
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn dispatch_board_keeps_sent_pending_plan_and_resets_ended_shift_vehicle(
+    app: Application,
+) -> laravel::Result<()> {
+    app.travel_to(at("2026-12-01T09:00:00+07:00"));
+    seeders::roles().await?;
+    let manager = create!(User::factory() { is_active: true }).await?;
+    assign_role(&manager, "Quản lý điều phối").await?;
+    let order = create!(Order::factory() {
+        order_code: "PLAN-SENT-01",
+        planned_loading_at: Some(at("2026-12-01T08:30:00+07:00")),
+        creator: &manager,
+    })
+    .await?;
+    let planned_vehicle = create!(Vehicle::factory() { plate_number: "29C-PLAN" }).await?;
+    let _trip = create!(Trip::factory() {
+        order: &order,
+        vehicle: &planned_vehicle,
+        status: TripStatus::Pending,
+        sent_at: Some(at("2026-12-01T08:00:00+07:00")),
+    })
+    .await?;
+    let idle_vehicle = create!(Vehicle::factory() {
+        plate_number: "29C-READY",
+        availability: VehicleAvailability::Available,
+    })
+    .await?;
+    let driver = create!(Driver::factory() {
+        user: &create!(User::factory() { name: "Lái xe ca sáng".to_owned() }).await?,
+    })
+    .await?;
+    let shift = create!(DriverShift::factory() {
+        driver: &driver,
+        shift_type: ShiftType::Full,
+        started_at: at("2026-12-01T07:30:00+07:00"),
+    })
+    .await?;
+    create!(ShiftVehicle::factory() {
+        shift: &shift,
+        vehicle: &idle_vehicle,
+        started_at: at("2026-12-01T07:30:00+07:00"),
+    })
+    .await?;
+
+    let page = app
+        .halogen()
+        .page::<VehicleDispatchBoard>()
+        .acting_as(&manager)
+        .await
+        .assert_ok()
+        .assert_halogen();
+    let props = page.page().props["props"].clone();
+    assert!(
+        props["plans"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|row| row["orderCode"].as_str() == Some("PLAN-SENT-01"))
+    );
+    let idle = props["vehicles"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["plateNumber"].as_str() == Some("29C-READY"))
+        .cloned()
+        .expect("idle vehicle row");
+    assert_eq!(idle["driverName"].as_str(), Some("Lái xe ca sáng"));
+    assert_eq!(idle["boardStatus"].as_str(), Some("ready"));
+    assert_eq!(idle["boardStatusLabel"].as_str(), Some("Sẵn sàng"));
+
+    let mut shift = DriverShift::find_or_fail(shift.id).await?;
+    update!(shift {
+        ended_at: Some(at("2026-12-01T08:30:00+07:00"))
+    })
+    .await?;
+    let page = app
+        .halogen()
+        .page::<VehicleDispatchBoard>()
+        .acting_as(&manager)
+        .await
+        .assert_ok()
+        .assert_halogen();
+    let props = page.page().props["props"].clone();
+    let idle = props["vehicles"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["plateNumber"].as_str() == Some("29C-READY"))
+        .cloned()
+        .expect("idle vehicle row after shift ended");
+    assert_eq!(idle["driverName"].as_str(), None);
+    assert_eq!(idle["boardStatusLabel"].as_str(), Some("Chờ chạy"));
 
     Ok(())
 }

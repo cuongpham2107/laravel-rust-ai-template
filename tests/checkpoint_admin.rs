@@ -1,11 +1,19 @@
-use app::actions::checkpoint_edits::{CheckpointEdit, CheckpointEditError, CheckpointEdits, apply_checkpoint_edits};
-use app::actions::orders::NewStop;
-use app::actions::special_trips::{NewSpecialTrip, SpecialTripError, SpecialTripKind, create_special_trip};
-use app::models::{
-    CheckpointType, Driver, DriverShift, KmReportStatus, Location, Order, RouteStop, StopKind, Trip, TripCheckpoint,
-    TripKind, TripKmReport, TripLeg, TripStatus, User, Vehicle, VehicleAvailability,
+use app::actions::checkpoint_edits::{
+    CheckpointEdit, CheckpointEditError, CheckpointEdits, apply_checkpoint_edits, is_checkpoint_allowed,
+    validate_checkpoint_sequence,
 };
+use app::actions::orders::NewStop;
+use app::actions::roles;
+use app::actions::special_trips::{NewSpecialTrip, SpecialTripError, SpecialTripKind, create_special_trip};
+use app::admin::resources::{AddTripCheckpoint, AddTripCheckpointInput, TripResource};
+use app::models::{
+    CheckpointType, Driver, DriverShift, KmReportStatus, Location, Order, Role, RouteStop, StopKind, Trip,
+    TripCheckpoint, TripKind, TripKmReport, TripLeg, TripStatus, User, Vehicle, VehicleAvailability,
+};
+use app::seeders;
 use app::testing::{on_own_database, overlap};
+use halogen::Status;
+use halogen::testing::prelude::*;
 use laravel::model::create;
 use laravel::numeric::Decimal;
 use laravel::testing::prelude::*;
@@ -329,4 +337,272 @@ async fn two_dispatchers_editing_the_same_trip_at_once_are_serialized(_app: Appl
         Ok(())
     })
     .await
+}
+
+async fn admin_with_dispatch_role() -> laravel::Result<User> {
+    seeders::roles().await?;
+    let user = create!(User::factory() { is_active: true }).await?;
+    let role = Role::query()
+        .filter(Role::name.eq("Quản lý điều phối"))
+        .first_or_fail()
+        .await?;
+    roles::sync_user_roles(user.id, &[role.id]).await?;
+    Ok(user)
+}
+
+#[laravel::test]
+async fn admin_add_checkpoint_rejects_bad_sequence_and_defaults_bdsc_flow(app: Application) -> laravel::Result<()> {
+    let admin = admin_with_dispatch_role().await?;
+    let vehicle = Vehicle::factory().create().await?;
+    let bdsc = create!(Trip {
+        kind: TripKind::Maintenance,
+        status: TripStatus::Pending,
+        vehicle_id: vehicle.id,
+        planned_at: Some(at("2026-12-27T08:00:00+07:00")),
+    })
+    .await?;
+
+    let rejected = app
+        .halogen()
+        .call_action::<TripResource, AddTripCheckpoint>(
+            bdsc.id,
+            AddTripCheckpointInput {
+                checkpoint_type: "arrived_pickup".to_owned(),
+                occurred_at: Some(at("2026-12-26T08:00:00+07:00")),
+                stop_id: None,
+            },
+        )
+        .acting_as(&admin)
+        .await;
+    rejected.assert_unprocessable();
+
+    app.halogen()
+        .call_action::<TripResource, AddTripCheckpoint>(
+            bdsc.id,
+            AddTripCheckpointInput {
+                checkpoint_type: "started".to_owned(),
+                occurred_at: Some(at("2026-12-26T08:00:00+07:00")),
+                stop_id: None,
+            },
+        )
+        .acting_as(&admin)
+        .follow_redirects()
+        .await
+        .assert_halogen()
+        .assert_notified(Status::Success, "Đã thêm mốc hành trình.");
+    let started = Trip::find_or_fail(bdsc.id).await?;
+    assert_eq!(started.status, TripStatus::Started);
+
+    let modal = app
+        .halogen()
+        .action_modal::<TripResource, AddTripCheckpoint>(bdsc.id)
+        .acting_as(&admin)
+        .await;
+    modal.assert_ok();
+    let body = modal.text();
+    assert!(
+        body.contains("\"end\"") || body.contains("Kết thúc"),
+        "modal body: {body}"
+    );
+
+    let future = app
+        .halogen()
+        .call_action::<TripResource, AddTripCheckpoint>(
+            bdsc.id,
+            AddTripCheckpointInput {
+                checkpoint_type: "end".to_owned(),
+                occurred_at: Some(at("2027-01-01T08:00:00+07:00")),
+                stop_id: None,
+            },
+        )
+        .acting_as(&admin)
+        .await;
+    future.assert_unprocessable();
+
+    app.halogen()
+        .call_action::<TripResource, AddTripCheckpoint>(
+            bdsc.id,
+            AddTripCheckpointInput {
+                checkpoint_type: "end".to_owned(),
+                occurred_at: Some(at("2026-12-26T09:00:00+07:00")),
+                stop_id: None,
+            },
+        )
+        .acting_as(&admin)
+        .follow_redirects()
+        .await
+        .assert_halogen();
+    let completed = Trip::find_or_fail(bdsc.id).await?;
+    assert_eq!(completed.status, TripStatus::Completed);
+
+    let duplicate = app
+        .halogen()
+        .call_action::<TripResource, AddTripCheckpoint>(
+            bdsc.id,
+            AddTripCheckpointInput {
+                checkpoint_type: "end".to_owned(),
+                occurred_at: Some(at("2026-12-26T09:30:00+07:00")),
+                stop_id: None,
+            },
+        )
+        .acting_as(&admin)
+        .await;
+    duplicate.assert_unprocessable();
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn admin_add_checkpoint_enforces_cargo_prerequisites_and_future_time(app: Application) -> laravel::Result<()> {
+    let admin = admin_with_dispatch_role().await?;
+    let vehicle = Vehicle::factory().create().await?;
+    let order = Order::factory().create().await?;
+    let pickup = create!(RouteStop::factory() { order: &order, kind: StopKind::Pickup, sequence: 1_i16 }).await?;
+    let delivery = create!(RouteStop::factory() { order: &order, kind: StopKind::Delivery, sequence: 1_i16 }).await?;
+    let trip = create!(Trip::factory() {
+        order: &order,
+        vehicle: &vehicle,
+        status: TripStatus::Pending,
+    })
+    .await?;
+
+    let missing_delivery = app
+        .halogen()
+        .call_action::<TripResource, AddTripCheckpoint>(
+            trip.id,
+            AddTripCheckpointInput {
+                checkpoint_type: "completed".to_owned(),
+                occurred_at: Some(at("2026-12-26T09:00:00+07:00")),
+                stop_id: Some(delivery.id),
+            },
+        )
+        .acting_as(&admin)
+        .await;
+    missing_delivery.assert_unprocessable();
+
+    let future = app
+        .halogen()
+        .call_action::<TripResource, AddTripCheckpoint>(
+            trip.id,
+            AddTripCheckpointInput {
+                checkpoint_type: "started".to_owned(),
+                occurred_at: Some(at("2027-01-01T08:00:00+07:00")),
+                stop_id: None,
+            },
+        )
+        .acting_as(&admin)
+        .await;
+    future.assert_unprocessable();
+
+    for (checkpoint_type, stop_id, occurred_at) in [
+        ("started", None, "2026-12-26T08:00:00+07:00"),
+        ("arrived_pickup", Some(pickup.id), "2026-12-26T08:10:00+07:00"),
+        ("left_pickup", Some(pickup.id), "2026-12-26T08:20:00+07:00"),
+        ("arrived_delivery", Some(delivery.id), "2026-12-26T08:40:00+07:00"),
+        ("completed", Some(delivery.id), "2026-12-26T08:50:00+07:00"),
+    ] {
+        app.halogen()
+            .call_action::<TripResource, AddTripCheckpoint>(
+                trip.id,
+                AddTripCheckpointInput {
+                    checkpoint_type: checkpoint_type.to_owned(),
+                    occurred_at: Some(at(occurred_at)),
+                    stop_id,
+                },
+            )
+            .acting_as(&admin)
+            .follow_redirects()
+            .await
+            .assert_halogen();
+    }
+    let saved = Trip::find_or_fail(trip.id).await?;
+    assert_eq!(saved.status, TripStatus::Delivered);
+    assert_eq!(
+        TripCheckpoint::query()
+            .filter(TripCheckpoint::trip_id.eq(trip.id))
+            .count()
+            .await?,
+        5
+    );
+
+    let stopped = app
+        .halogen()
+        .call_action::<TripResource, AddTripCheckpoint>(
+            trip.id,
+            AddTripCheckpointInput {
+                checkpoint_type: "completed".to_owned(),
+                occurred_at: Some(at("2026-12-26T09:00:00+07:00")),
+                stop_id: Some(delivery.id),
+            },
+        )
+        .acting_as(&admin)
+        .await;
+    stopped.assert_unprocessable();
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn validate_checkpoint_sequence_helper_checks_prerequisites_and_duplicates(
+    _app: Application,
+) -> laravel::Result<()> {
+    assert!(is_checkpoint_allowed(TripKind::Empty, CheckpointType::End));
+    assert!(!is_checkpoint_allowed(TripKind::Maintenance, CheckpointType::Completed));
+    assert!(is_checkpoint_allowed(TripKind::Cargo, CheckpointType::Completed));
+
+    let order = Order::factory().create().await?;
+    let pickup = create!(RouteStop::factory() { order: &order, kind: StopKind::Pickup, sequence: 1_i16 }).await?;
+    let delivery = create!(RouteStop::factory() { order: &order, kind: StopKind::Delivery, sequence: 1_i16 }).await?;
+    let trip = create!(Trip::factory() { order: &order }).await?;
+    let started = create!(TripCheckpoint::factory() {
+        trip: &trip,
+        checkpoint_type: CheckpointType::Started,
+        occurred_at: at("2026-12-20T08:00:00+07:00"),
+    })
+    .await?;
+    let arrived_pickup = create!(TripCheckpoint::factory() {
+        trip: &trip,
+        stop_id: Some(pickup.id),
+        checkpoint_type: CheckpointType::ArrivedPickup,
+        occurred_at: at("2026-12-20T08:10:00+07:00"),
+    })
+    .await?;
+    let left_pickup = create!(TripCheckpoint::factory() {
+        trip: &trip,
+        stop_id: Some(pickup.id),
+        checkpoint_type: CheckpointType::LeftPickup,
+        occurred_at: at("2026-12-20T08:20:00+07:00"),
+    })
+    .await?;
+    let arrived_delivery = create!(TripCheckpoint::factory() {
+        trip: &trip,
+        stop_id: Some(delivery.id),
+        checkpoint_type: CheckpointType::ArrivedDelivery,
+        occurred_at: at("2026-12-20T08:40:00+07:00"),
+    })
+    .await?;
+    let now = at("2026-12-27T08:00:00+07:00");
+
+    let valid = [
+        started.clone(),
+        arrived_pickup.clone(),
+        left_pickup.clone(),
+        arrived_delivery.clone(),
+    ];
+    validate_checkpoint_sequence(TripKind::Cargo, &valid, now)?;
+
+    let future = [started.clone(), arrived_pickup.clone(), {
+        let mut mark = left_pickup.clone();
+        mark.occurred_at = at("2027-01-01T08:00:00+07:00");
+        mark
+    }];
+    assert!(validate_checkpoint_sequence(TripKind::Cargo, &future, now).is_err());
+
+    let missing_pickup = [started.clone(), left_pickup.clone()];
+    assert!(validate_checkpoint_sequence(TripKind::Cargo, &missing_pickup, now).is_err());
+
+    let duplicate = [started.clone(), arrived_pickup.clone(), arrived_pickup.clone()];
+    assert!(validate_checkpoint_sequence(TripKind::Cargo, &duplicate, now).is_err());
+
+    Ok(())
 }

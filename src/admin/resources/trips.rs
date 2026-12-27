@@ -19,18 +19,22 @@ use halogen::table::{
 use halogen::widgets::{Context, Stat, StatsOverviewWidget, Widget, Widgets};
 use halogen::{Badge, Color, HasLabel, Icon, Notification, Status, Width};
 
-use crate::actions::checkpoint_edits::{CheckpointEdit, CheckpointEdits, apply_checkpoint_edits};
+use crate::actions::checkpoint_edits::{
+    CheckpointEdit, CheckpointEditError, CheckpointEdits, NewTripCheckpoint, add_checkpoint, apply_checkpoint_edits,
+    is_checkpoint_allowed,
+};
 use crate::actions::km_reports::{ResolveKmReport, reject as reject_km_report, resolve as resolve_km_report};
 use crate::actions::orders::NewStop;
 use crate::actions::special_trips::{self, NewSpecialTrip, SpecialTripKind};
 use crate::actions::trips::{self, DriverSwapInput as ActionDriverSwapInput, ReassignDriverInput};
-use crate::actions::{checkpoints, handovers};
+use crate::actions::{checkpoints, handovers, maintenance};
 use crate::admin::AdminNavGroup;
 use crate::models::{
-    CheckpointType, Driver, KmReportStatus, MaintenanceType, Order, RouteStop, StopKind, Trip, TripCheckpoint,
-    TripKind, TripKmReport, TripPolicy, TripStatus, User, Vehicle, VehicleOwner,
+    CheckpointType, Driver, KmReportStatus, MaintenanceJobType, MaintenanceType, Order, RouteStop, StopKind, Trip,
+    TripCheckpoint, TripKind, TripKmReport, TripPolicy, TripStatus, User, Vehicle, VehicleOwner,
 };
 use crate::services::exports::export_trips_xlsx;
+use crate::support::pricing::vietnam_date;
 
 use super::orders::{
     encode_query_value, filter_list, filter_single, label_area_values, label_driver, label_driver_values,
@@ -491,6 +495,129 @@ impl halogen::Action<TripResource> for AssignReceiver {
     async fn handle(trip: &mut Trip, _user: &User, input: AssignReceiverInput) -> laravel::Result<ActionResult> {
         handovers::assign_receiver(trip.id, input.receiver_id).await?;
         Ok(ActionResult::success("Đã đổi người nhận chuyến."))
+    }
+}
+
+#[derive(halogen::Input, Serialize, Deserialize)]
+pub struct AddTripCheckpointInput {
+    pub checkpoint_type: String,
+    #[serde(default)]
+    pub occurred_at: Option<Timestamp>,
+    #[serde(default)]
+    pub stop_id: Option<u64>,
+}
+
+impl AddTripCheckpointInput {
+    const CHECKPOINT_TYPE: InputField<Self, String> = InputField::new("checkpoint_type");
+    const OCCURRED_AT: InputField<Self, Option<Timestamp>> = InputField::new("occurred_at");
+    const STOP_ID: InputField<Self, Option<u64>> = InputField::new("stop_id");
+}
+
+#[derive(halogen::Action)]
+pub struct AddTripCheckpoint;
+
+impl halogen::Action<TripResource> for AddTripCheckpoint {
+    type Input = AddTripCheckpointInput;
+
+    fn definition(
+        definition: ActionDefinition<Trip, AddTripCheckpointInput>,
+    ) -> ActionDefinition<Trip, AddTripCheckpointInput> {
+        definition
+            .label("Thêm mốc hành trình")
+            .icon(Icon::Plus)
+            .color(Color::Primary)
+            .modal_heading("Thêm mốc hành trình")
+            .fill_with(|trip, _: &User| AddTripCheckpointInput {
+                checkpoint_type: default_next_checkpoint_key(trip),
+                occurred_at: None,
+                stop_id: None,
+            })
+            .schema((
+                Select::new(AddTripCheckpointInput::CHECKPOINT_TYPE)
+                    .label("Loại mốc")
+                    .options([
+                        ("started", "Bắt đầu"),
+                        ("arrived_pickup", "Đến lấy hàng"),
+                        ("left_pickup", "Rời lấy hàng"),
+                        ("arrived_delivery", "Đến giao hàng"),
+                        ("completed", "Hoàn thành"),
+                        ("driver_swap", "Đảo lái"),
+                        ("end", "Kết thúc"),
+                        ("cancelled", "Hủy"),
+                    ])
+                    .required(),
+                DateTimePicker::new(AddTripCheckpointInput::OCCURRED_AT).label("Thời gian"),
+                TextInput::new(AddTripCheckpointInput::STOP_ID)
+                    .label("Mã điểm dừng")
+                    .integer(),
+            ))
+    }
+
+    async fn authorize(user: &User, trip: &Trip) -> laravel::Result<Access> {
+        Ability::check(TripPolicy::update, Some(user), trip).await
+    }
+
+    async fn handle(trip: &mut Trip, user: &User, input: AddTripCheckpointInput) -> laravel::Result<ActionResult> {
+        let checkpoint_type = parse_checkpoint_type(&input.checkpoint_type)
+            .ok_or_else(|| laravel::abort_with(422, "Loại mốc không hợp lệ."))?;
+        if !is_checkpoint_allowed(trip.kind, checkpoint_type) {
+            return Err(CheckpointEditError::InvalidChain {
+                message: "Loại mốc này không hợp lệ cho chuyến rỗng hoặc bảo dưỡng.".to_owned(),
+            }
+            .into());
+        }
+        Box::pin(add_checkpoint(
+            trip.id,
+            NewTripCheckpoint {
+                checkpoint_type,
+                occurred_at: input.occurred_at,
+                stop_id: input.stop_id,
+            },
+            user,
+        ))
+        .await?;
+        Ok(ActionResult::success("Đã thêm mốc hành trình."))
+    }
+}
+
+fn parse_checkpoint_type(raw: &str) -> Option<CheckpointType> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "started" | "bắt đầu" | "bat dau" => Some(CheckpointType::Started),
+        "arrived_pickup" | "đến lấy" | "den lay" | "đến lấy hàng" => Some(CheckpointType::ArrivedPickup),
+        "left_pickup" | "rời lấy" | "roi lay" | "rời lấy hàng" => Some(CheckpointType::LeftPickup),
+        "arrived_delivery" | "đến giao" | "den giao" | "đến giao hàng" => Some(CheckpointType::ArrivedDelivery),
+        "completed" | "hoàn thành" | "hoan thanh" | "hoàn tất" => Some(CheckpointType::Completed),
+        "driver_swap" | "đảo lái" | "dao lai" => Some(CheckpointType::DriverSwap),
+        "end" | "kết thúc" | "ket thuc" => Some(CheckpointType::End),
+        "cancelled" | "canceled" | "hủy" | "huy" | "hủy chuyến" => Some(CheckpointType::Cancelled),
+        _ => None,
+    }
+}
+
+fn default_next_checkpoint_key(trip: &Trip) -> String {
+    let has = |kind: CheckpointType| {
+        trip.checkpoints
+            .iter()
+            .any(|checkpoint| checkpoint.checkpoint_type == kind)
+    };
+    if trip.kind != TripKind::Cargo {
+        if has(CheckpointType::Started) || trip.status != TripStatus::Pending {
+            return "end".to_owned();
+        }
+        return "started".to_owned();
+    }
+    if !has(CheckpointType::Started) {
+        "started".to_owned()
+    } else if !has(CheckpointType::ArrivedPickup) {
+        "arrived_pickup".to_owned()
+    } else if !has(CheckpointType::LeftPickup) {
+        "left_pickup".to_owned()
+    } else if !has(CheckpointType::ArrivedDelivery) {
+        "arrived_delivery".to_owned()
+    } else if !has(CheckpointType::Completed) {
+        "completed".to_owned()
+    } else {
+        "end".to_owned()
     }
 }
 
@@ -1157,22 +1284,6 @@ impl ResourceAction<TripResource> for CreateBdscTripAction {
     }
 
     async fn handle(user: &User, input: CreateBdscTripInput) -> laravel::Result<ActionResult> {
-        let trip = special_trips::create_special_trip(
-            NewSpecialTrip {
-                kind: SpecialTripKind::Maintenance,
-                vehicle_id: input.vehicle_id,
-                driver_id: input.driver_id,
-                note: input.note,
-                start: None,
-                end: input.destination_location_id.map(|location_id| NewStop {
-                    location_id: Some(location_id),
-                    address: None,
-                }),
-            },
-            user,
-        )
-        .await?;
-
         let maintenance_types = input
             .maintenance_types
             .iter()
@@ -1183,16 +1294,44 @@ impl ResourceAction<TripResource> for CreateBdscTripAction {
                 _ => None,
             })
             .collect::<Vec<_>>();
-        let send_now = input.mode == "send";
+        let vehicle = Vehicle::find_or_fail(input.vehicle_id).await?;
+        let job_type = if maintenance_types.contains(&MaintenanceType::Repair) {
+            MaintenanceJobType::Repair
+        } else if maintenance_types.contains(&MaintenanceType::Inspection) {
+            MaintenanceJobType::Inspection
+        } else {
+            MaintenanceJobType::PeriodicMaintenance
+        };
+        let planned_at = input.planned_at;
+        let planned_date = planned_at
+            .map(vietnam_date)
+            .unwrap_or_else(|| vietnam_date(laravel::now().timestamp()));
+        let mut trip = maintenance::create_job_with_trip(
+            maintenance::NewMaintenanceJob {
+                vehicle_id: input.vehicle_id,
+                driver_id: input.driver_id,
+                job_type,
+                priority: None,
+                title: format!("Kế hoạch BDSC xe {}", vehicle.plate_number),
+                description: None,
+                planned_date,
+                planned_at,
+                remind_before_days: None,
+                estimated_cost: None,
+                garage: None,
+                technician: None,
+                notes: input.note,
+                destination_location_id: input.destination_location_id,
+                destination_address: None,
+            },
+            user,
+        )
+        .await?;
 
+        let send_now = input.mode == "send";
         let trip_id = trip.id;
-        let mut trip = trip;
         let mut save = trip.update();
         let mut changed = false;
-        if let Some(planned_at) = input.planned_at {
-            save = save.planned_at(planned_at);
-            changed = true;
-        }
         if !maintenance_types.is_empty() {
             save = save.maintenance_types(Some(laravel::db::Json(maintenance_types)));
             changed = true;
@@ -2205,6 +2344,7 @@ impl halogen::ResourceHooks for TripResource {
             .add::<ViewTripTimelineAction>()
             .add::<HandoverTrip>()
             .add::<AssignReceiver>()
+            .add::<AddTripCheckpoint>()
             .add::<EditTripCheckpoint>()
             .add::<DeleteTripCheckpoint>()
     }

@@ -402,6 +402,7 @@ async fn maintenance_trip_for(job: &VehicleMaintenanceJob) -> laravel::Result<Tr
     model = VehicleMaintenanceJob,
     policy = VehicleMaintenanceJobPolicy,
     simple,
+    without_create_page,
     model_label = "Công việc bảo dưỡng",
     plural_model_label = "Công việc bảo dưỡng",
     navigation_group = AdminNavGroup::Maintenance,
@@ -411,6 +412,14 @@ async fn maintenance_trip_for(job: &VehicleMaintenanceJob) -> laravel::Result<Tr
     record_title_attribute = VehicleMaintenanceJob::title
 )]
 impl halogen::ResourceHooks for VehicleMaintenanceJobResource {
+    fn query(
+        query: Builder<VehicleMaintenanceJob>,
+        _user: Option<&User>,
+        _configuration: &(),
+    ) -> Builder<VehicleMaintenanceJob> {
+        query.with(VehicleMaintenanceJob::trip)
+    }
+
     fn form(form: Form<VehicleMaintenanceJob>) -> Form<VehicleMaintenanceJob> {
         form.components((
             Section::new("Thông tin công việc").columns(2).schema((
@@ -515,6 +524,12 @@ impl halogen::ResourceHooks for VehicleMaintenanceJobResource {
         table
             .columns((
                 TextColumn::new(VehicleMaintenanceJob::id).label("Mã phiếu").sortable(),
+                TextColumn::computed("bdsc_trip_code", |job: &VehicleMaintenanceJob| {
+                    job.trip
+                        .as_ref()
+                        .map_or_else(|| "—".to_owned(), |trip| trip.trip_code.clone())
+                })
+                .label("Chuyến BDSC"),
                 TextColumn::new(VehicleMaintenanceJob::vehicle_id)
                     .label("Xe")
                     .sortable(),
@@ -743,7 +758,7 @@ impl halogen::ResourceHooks for VehicleMaintenanceJobResource {
     }
 
     fn index_header_actions(actions: Actions<Self>, _configuration: &()) -> Actions<Self> {
-        actions.add_resource_action::<CreateMaintenanceJobWithTrip>()
+        actions
     }
 
     fn created_notification(_record: &VehicleMaintenanceJob) -> Option<Notification> {

@@ -7,17 +7,17 @@ use app::actions::orders::{self, NewOrder, NewStop};
 use app::actions::roles;
 use app::actions::trips::{self, DriverSwapInput as ActionDriverSwapInput, ReassignError};
 use app::admin::resources::{
-    CancelRunningTrip, CancelRunningTripInput, CopyTrackingLink, CopyTransportInfoAction, CreateBdscTripAction,
-    CreateBdscTripInput, CreateEmptyRunAction, CreateEmptyRunInput, DownloadTripPhotos, DriverSwapAction,
-    DriverSwapInput, EditTripAction, EditTripInput, ExportTripsExcelAction, ExportTripsInput, HandoverTrip,
-    ReassignDriverAction, ReassignDriverActionInput, ReassignTransportAction, ReassignTransportActionInput,
-    RejectKmReportActionInput, RejectTripKmReport, ResolveKmReportActionInput, ResolveTripKmReport, TripResource,
-    TripStatsOverviewWidget, ViewTripPhotos,
+    AddTripCheckpoint, AddTripCheckpointInput, CancelRunningTrip, CancelRunningTripInput, CopyTrackingLink,
+    CopyTransportInfoAction, CreateBdscTripAction, CreateBdscTripInput, CreateEmptyRunAction, CreateEmptyRunInput,
+    DownloadTripPhotos, DriverSwapAction, DriverSwapInput, EditTripAction, EditTripInput, ExportTripsExcelAction,
+    ExportTripsInput, HandoverTrip, ReassignDriverAction, ReassignDriverActionInput, ReassignTransportAction,
+    ReassignTransportActionInput, RejectKmReportActionInput, RejectTripKmReport, ResolveKmReportActionInput,
+    ResolveTripKmReport, TripResource, TripStatsOverviewWidget, ViewTripPhotos,
 };
 use app::models::{
-    Area, CargoType, CheckpointType, Customer, Driver, KmReportStatus, Location, Order, OrderType, Permission, Role,
-    Trip, TripCheckpoint, TripKind, TripKmReport, TripLeg, TripPhoto, TripStatus, User, Vehicle, VehicleOwnership,
-    VehiclePosition,
+    Area, CargoType, CheckpointType, Customer, Driver, KmReportStatus, Location, MaintenanceJobType, MaintenanceStatus,
+    Order, OrderType, Permission, Role, Trip, TripCheckpoint, TripKind, TripKmReport, TripLeg, TripPhoto, TripStatus,
+    User, Vehicle, VehicleMaintenanceJob, VehicleOwnership, VehiclePosition,
 };
 use app::seeders;
 use app::testing::{on_own_database, overlap};
@@ -257,6 +257,15 @@ async fn creating_bdsc_trip_supports_plan_and_send_modes(app: Application) -> la
     assert!(planned.maintenance_types.is_some());
     assert_eq!(planned.stops.len(), 1);
     assert_eq!(planned.stops[0].kind, app::models::StopKind::End);
+    let planned_job_id = planned
+        .maintenance_job_id
+        .expect("BDSC trip must always link a maintenance job");
+    let planned_job = VehicleMaintenanceJob::find_or_fail(planned_job_id).await?;
+    assert_eq!(planned_job.vehicle_id, vehicle.id);
+    assert_eq!(planned_job.status, MaintenanceStatus::Pending);
+    assert_eq!(planned_job.job_type, MaintenanceJobType::PeriodicMaintenance);
+    assert_eq!(planned_job.planned_date.to_string(), "2026-12-27");
+    assert_eq!(planned_job.notes.as_deref(), Some("Bảo dưỡng định kỳ"));
 
     app.halogen()
         .call_resource_action::<TripResource, CreateBdscTripAction>(CreateBdscTripInput {
@@ -280,6 +289,71 @@ async fn creating_bdsc_trip_supports_plan_and_send_modes(app: Application) -> la
         .await?;
     assert_eq!(sent.driver_id, Some(driver.id));
     assert!(sent.sent_at.is_some());
+    let sent_job_id = sent
+        .maintenance_job_id
+        .expect("sent BDSC trip must link a maintenance job");
+    let sent_job = VehicleMaintenanceJob::find_or_fail(sent_job_id).await?;
+    assert_eq!(sent_job.job_type, MaintenanceJobType::Repair);
+    assert_eq!(sent_job.planned_date.to_string(), "2026-12-28");
+    assert_eq!(sent_job.notes, None);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn adding_checkpoint_via_trip_action_works_and_viewer_is_forbidden(app: Application) -> laravel::Result<()> {
+    let admin = admin().await?;
+    let vehicle = active_vehicle("29H-30031").await?;
+    let bdsc = create!(Trip {
+        kind: TripKind::Maintenance,
+        status: TripStatus::Pending,
+        vehicle_id: vehicle.id,
+        planned_at: Some(at("2026-12-27T08:00:00+07:00")),
+    })
+    .await?;
+
+    app.halogen()
+        .call_action::<TripResource, AddTripCheckpoint>(
+            bdsc.id,
+            AddTripCheckpointInput {
+                checkpoint_type: "started".to_owned(),
+                occurred_at: Some(at("2026-12-26T08:00:00+07:00")),
+                stop_id: None,
+            },
+        )
+        .acting_as(&admin)
+        .follow_redirects()
+        .await
+        .assert_halogen();
+    assert_eq!(Trip::find_or_fail(bdsc.id).await?.status, TripStatus::Started);
+
+    let restricted = app
+        .halogen()
+        .call_action::<TripResource, AddTripCheckpoint>(
+            bdsc.id,
+            AddTripCheckpointInput {
+                checkpoint_type: "completed".to_owned(),
+                occurred_at: Some(at("2026-12-26T08:30:00+07:00")),
+                stop_id: None,
+            },
+        )
+        .acting_as(&admin)
+        .await;
+    restricted.assert_unprocessable();
+
+    let viewer = viewer().await?;
+    app.halogen()
+        .call_action::<TripResource, AddTripCheckpoint>(
+            bdsc.id,
+            AddTripCheckpointInput {
+                checkpoint_type: "end".to_owned(),
+                occurred_at: Some(at("2026-12-26T09:00:00+07:00")),
+                stop_id: None,
+            },
+        )
+        .acting_as(&viewer)
+        .await
+        .assert_forbidden();
 
     Ok(())
 }
