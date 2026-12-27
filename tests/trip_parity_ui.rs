@@ -1267,23 +1267,30 @@ async fn trip_timeline_page_shows_trip_orders_checkpoints_and_photos(app: Applic
         .get(format!("/admin/trips/{}/timeline", trip.id))
         .acting_as(&admin)
         .await;
-    let page = response.assert_ok().assert_inertia();
-    page.component("Admin/TripTimeline")
-        .has("trip")
-        .has("orders")
-        .has("checkpoints")
-        .has("photos")
-        .equals("trip.trip_code", trip.trip_code.as_str())
-        .equals("orders.0.order_code", order.order_code.as_str());
+    response.assert_redirect_to(format!("/admin/trip-timeline?search={}", trip.trip_code));
+
+    let page = app
+        .get(format!(
+            "/admin/trip-timeline?year=2026&month=12&search={}",
+            trip.trip_code
+        ))
+        .acting_as(&admin)
+        .await
+        .assert_ok()
+        .assert_halogen();
+    page.schema_page::<app::admin::pages::trip_timeline::TripTimeline>();
     let props = page.page().props.clone();
-    let checkpoints = props["checkpoints"].as_array().expect("checkpoints array");
+    let checkpoints = props["table"]["records"]["data"].as_array().expect("checkpoint rows");
     assert_eq!(checkpoints.len(), 4);
-    assert_eq!(checkpoints[0]["label"], "Bắt đầu");
-    assert_eq!(checkpoints[0]["km_reading"], "1000.0");
-    assert_eq!(checkpoints[3]["label"], "Hoàn tất");
-    let photos = props["photos"].as_array().expect("photos array");
-    assert_eq!(photos.len(), 2);
-    assert_eq!(props["photoZipUrl"], format!("/trips/{}/photos/download", trip.id));
+    assert_eq!(checkpoints[0]["checkpoint"], "Bắt đầu");
+    assert_eq!(checkpoints[0]["km_reading"], 1000.0);
+    assert_eq!(checkpoints[3]["checkpoint"], "Hoàn thành");
+    assert_eq!(checkpoints[0]["trip_code"], trip.trip_code.as_str());
+    let photos: i64 = checkpoints
+        .iter()
+        .map(|row| row["photo_count"].as_i64().unwrap_or(0))
+        .sum();
+    assert_eq!(photos, 2);
 
     Ok(())
 }

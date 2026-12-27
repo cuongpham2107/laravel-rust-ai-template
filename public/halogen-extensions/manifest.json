@@ -1,8 +1,4 @@
 {
-  "_ReportFilters-Bp5W_S-K.js": {
-    "file": "ReportFilters-Bp5W_S-K.js",
-    "name": "ReportFilters"
-  },
   "resources/js/halogen-extensions.ts": {
     "file": "extensions.js",
     "name": "halogen-extensions",
@@ -11,39 +7,16 @@
     "dynamicImports": [
       "resources/js/pages/Admin/DispatchBoard.tsx",
       "resources/js/pages/Admin/TripStatistics.tsx",
-      "resources/js/pages/Admin/DriverDutyReport.tsx",
-      "resources/js/pages/Admin/DriverMonthlyKmReport.tsx",
       "resources/js/pages/Admin/DriverShiftCalendar.tsx",
       "resources/js/pages/Admin/DriverTimesheetReport.tsx",
-      "resources/js/pages/Admin/GoogleMapTracking.tsx",
-      "resources/js/pages/Admin/TripTimeline.tsx",
-      "resources/js/pages/Admin/VehicleKmCycleReport.tsx",
-      "resources/js/pages/Admin/VehicleKmReport.tsx"
+      "resources/js/pages/Admin/GoogleMapTracking.tsx"
     ]
   },
   "resources/js/pages/Admin/DispatchBoard.tsx": {
-    "file": "DispatchBoard-DILxweVt.js",
+    "file": "DispatchBoard-Bdz8DtDj.js",
     "name": "DispatchBoard",
     "src": "resources/js/pages/Admin/DispatchBoard.tsx",
     "isDynamicEntry": true
-  },
-  "resources/js/pages/Admin/DriverDutyReport.tsx": {
-    "file": "DriverDutyReport-DERYFvfo.js",
-    "name": "DriverDutyReport",
-    "src": "resources/js/pages/Admin/DriverDutyReport.tsx",
-    "isDynamicEntry": true,
-    "imports": [
-      "_ReportFilters-Bp5W_S-K.js"
-    ]
-  },
-  "resources/js/pages/Admin/DriverMonthlyKmReport.tsx": {
-    "file": "DriverMonthlyKmReport-DguSRW4i.js",
-    "name": "DriverMonthlyKmReport",
-    "src": "resources/js/pages/Admin/DriverMonthlyKmReport.tsx",
-    "isDynamicEntry": true,
-    "imports": [
-      "_ReportFilters-Bp5W_S-K.js"
-    ]
   },
   "resources/js/pages/Admin/DriverShiftCalendar.tsx": {
     "file": "DriverShiftCalendar-CfK4DJww.js",
@@ -52,13 +25,10 @@
     "isDynamicEntry": true
   },
   "resources/js/pages/Admin/DriverTimesheetReport.tsx": {
-    "file": "DriverTimesheetReport-Dg4T5ugW.js",
+    "file": "DriverTimesheetReport-BuStPhG4.js",
     "name": "DriverTimesheetReport",
     "src": "resources/js/pages/Admin/DriverTimesheetReport.tsx",
-    "isDynamicEntry": true,
-    "imports": [
-      "_ReportFilters-Bp5W_S-K.js"
-    ]
+    "isDynamicEntry": true
   },
   "resources/js/pages/Admin/GoogleMapTracking.tsx": {
     "file": "GoogleMapTracking-CF2gSClD.js",
@@ -67,33 +37,9 @@
     "isDynamicEntry": true
   },
   "resources/js/pages/Admin/TripStatistics.tsx": {
-    "file": "TripStatistics-YYpB6V88.js",
+    "file": "TripStatistics-_3ogLNpk.js",
     "name": "TripStatistics",
     "src": "resources/js/pages/Admin/TripStatistics.tsx",
     "isDynamicEntry": true
-  },
-  "resources/js/pages/Admin/TripTimeline.tsx": {
-    "file": "TripTimeline-C6jUAzw9.js",
-    "name": "TripTimeline",
-    "src": "resources/js/pages/Admin/TripTimeline.tsx",
-    "isDynamicEntry": true
-  },
-  "resources/js/pages/Admin/VehicleKmCycleReport.tsx": {
-    "file": "VehicleKmCycleReport-Di-YfitV.js",
-    "name": "VehicleKmCycleReport",
-    "src": "resources/js/pages/Admin/VehicleKmCycleReport.tsx",
-    "isDynamicEntry": true,
-    "imports": [
-      "_ReportFilters-Bp5W_S-K.js"
-    ]
-  },
-  "resources/js/pages/Admin/VehicleKmReport.tsx": {
-    "file": "VehicleKmReport-C064cds9.js",
-    "name": "VehicleKmReport",
-    "src": "resources/js/pages/Admin/VehicleKmReport.tsx",
-    "isDynamicEntry": true,
-    "imports": [
-      "_ReportFilters-Bp5W_S-K.js"
-    ]
   }
 }

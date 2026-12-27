@@ -1,6 +1,9 @@
 use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::marker::PhantomData;
 
 use halogen::widgets::{ChartWidget, Context, CustomWidget, Dataset, Stat, StatsOverviewWidget, Widget};
+
+use crate::support::km::{ShiftWindow, ShiftWork};
 use laravel::db;
 use laravel::numeric::Decimal;
 use laravel::prelude::*;
@@ -10,8 +13,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::admin::pages::dashboard::DashboardPeriodFilter;
 use crate::models::{
-    Document, Driver, DriverShift, Order, OrderStatus, Trip, TripKmReport, TripLeg, TripStatus, User, Vehicle,
-    VehicleAvailability, VehicleKmCycle, VehicleOwnership,
+    Document, Driver, DriverShift, Order, OrderStatus, Trip, TripCharge, TripKmReport, TripLeg, TripStatus, User,
+    Vehicle, VehicleAvailability, VehicleKmCycle, VehicleOwnership,
 };
 
 const VIETNAM_TZ: &str = "Asia/Ho_Chi_Minh";
@@ -53,14 +56,83 @@ fn format_vnd(value: f64) -> String {
     }
 }
 
-/// Hàng thẻ tóm tắt ca trực lái xe hiển thị trên báo cáo trực ca.
-#[derive(Clone, Debug, Default, Serialize)]
-pub struct DriverDutySummaryWidget {
-    pub total_shifts: usize,
-    pub total_credit_x: f64,
-    pub total_work_hours: f64,
-    pub total_wait_hours: f64,
-    pub total_km_reports: usize,
+/// Hàng thẻ tóm tắt ca trực lái xe hiển thị trên báo cáo trực ca (kỳ tháng hiện tại giờ Việt Nam).
+#[derive(Widget)]
+pub struct DriverDutySummaryWidget;
+
+impl Widget for DriverDutySummaryWidget {
+    type User = User;
+    type Filters = ();
+    type Content = StatsOverviewWidget;
+
+    const HEADING: Option<&'static str> = Some("Tổng hợp ca trực lái xe");
+
+    async fn content(_context: &Context<'_, Self>) -> laravel::Result<StatsOverviewWidget> {
+        let today = laravel::now()
+            .in_tz(VIETNAM_TZ)
+            .expect("Asia/Ho_Chi_Minh is a valid timezone")
+            .date();
+        let year = i32::from(today.year());
+        let month = u8::try_from(today.month()).unwrap_or(1);
+        let (from_date, _) = crate::admin::pages::reports::month_range(year, month);
+        let next = crate::admin::pages::reports::next_month_first(year, month);
+        let shifts = DriverShift::query()
+            .filter(DriverShift::work_date.ge(from_date) & DriverShift::work_date.lt(next))
+            .get()
+            .await?;
+        let now = laravel::now().timestamp();
+        let mut total_credit_x = 0.0;
+        let mut total_work_hours = 0.0;
+        for shift in &shifts {
+            let work = ShiftWork::classify(&ShiftWindow {
+                shift_id: shift.id,
+                started_at: shift.started_at,
+                ended_at: shift.ended_at,
+                as_of: now,
+            });
+            total_credit_x += work.credit_value().to_f64().unwrap_or(0.0);
+            total_work_hours += f64::from(work.day_minutes + work.night_minutes) / 60.0;
+        }
+        let shift_ids: Vec<u64> = shifts.iter().map(|shift| shift.id).collect();
+        let mut trip_ids: BTreeSet<u64> = BTreeSet::new();
+        if !shift_ids.is_empty() {
+            let legs = TripLeg::query()
+                .filter(TripLeg::shift_id.is_in(&shift_ids))
+                .get()
+                .await?;
+            trip_ids.extend(legs.into_iter().map(|leg| leg.trip_id));
+        }
+        let trip_id_list: Vec<u64> = trip_ids.into_iter().collect();
+        let total_wait_minutes = if trip_id_list.is_empty() {
+            0
+        } else {
+            TripCharge::query()
+                .filter(TripCharge::trip_id.is_in(&trip_id_list))
+                .get()
+                .await?
+                .iter()
+                .map(|charge| i64::from(charge.waiting_minutes))
+                .sum::<i64>()
+        };
+        let total_km_reports = if trip_id_list.is_empty() {
+            0
+        } else {
+            TripKmReport::query()
+                .filter(TripKmReport::trip_id.is_in(&trip_id_list))
+                .count()
+                .await?
+        };
+        Ok(StatsOverviewWidget::new([
+            Stat::new("Tổng ca", i64::try_from(shifts.len()).unwrap_or(i64::MAX)),
+            Stat::new("Tổng công X", total_credit_x),
+            Stat::new("Tổng giờ làm", format!("{total_work_hours:.1} giờ")),
+            Stat::new(
+                "Tổng giờ chờ kho",
+                format!("{:.1} giờ", total_wait_minutes as f64 / 60.0),
+            ),
+            Stat::new("Tổng báo sai km", i64::try_from(total_km_reports).unwrap_or(i64::MAX)),
+        ]))
+    }
 }
 
 #[derive(db::FromRow)]
@@ -1154,11 +1226,11 @@ impl Widget for ExternalMonthlyRevenueChartWidget {
 }
 
 #[derive(Widget)]
-pub struct VehicleKmOverCostTrendChartWidget;
+pub struct VehicleKmOverCostTrendChartWidget<F = DashboardPeriodFilter>(PhantomData<fn() -> F>);
 
-impl Widget for VehicleKmOverCostTrendChartWidget {
+impl<F: halogen::action::Input + Sync> Widget for VehicleKmOverCostTrendChartWidget<F> {
     type User = User;
-    type Filters = DashboardPeriodFilter;
+    type Filters = F;
     type Content = NullableChart;
 
     const HEADING: Option<&'static str> = Some("Tiền vượt KM theo tháng");

@@ -21,6 +21,7 @@ use laravel::validation::InvalidInput;
 use serde_json::{Map, Value};
 
 use crate::actions::auth;
+use crate::http::middleware::rewrite_report_query;
 use crate::models::{AdminPolicy, User};
 
 use self::pages::VehicleDispatchBoard;
@@ -238,6 +239,7 @@ pub fn panel() -> Panel<User, Admin> {
         .locale("vi")
         .timezone("Asia/Ho_Chi_Minh")
         .database_transactions()
+        .middleware(rewrite_report_query)
         .without_login()
         .content_security_policy(
             Directive::ImgSrc,
@@ -278,20 +280,14 @@ pub fn panel() -> Panel<User, Admin> {
                 .pages([
                     pages::dispatch_board::VehicleDispatchBoard::COMPONENT,
                     pages::TripStatisticsReport::COMPONENT,
-                    "Admin/DriverDutyReport",
-                    "Admin/DriverMonthlyKmReport",
                     "Admin/DriverShiftCalendar",
                     "Admin/DriverTimesheetReport",
                     "Admin/GoogleMapTracking",
-                    "Admin/TripTimeline",
-                    "Admin/VehicleKmCycleReport",
-                    "Admin/VehicleKmReport",
                 ]),
         )
         .authenticated_routes(|route| {
             route.get("/orders/export", resources::export_orders_excel_route);
             route.get("/trips/export", resources::export_trips_excel_route);
-            route.get("/trips/{trip}/timeline", pages::trip_timeline::show);
         });
     let panel = register_master_and_pricing(panel);
     let panel = panel

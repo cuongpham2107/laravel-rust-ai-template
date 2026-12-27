@@ -211,14 +211,20 @@ async fn driver_monthly_km_report_returns_trips_and_trip_timeline_modal_data(app
     .await?;
 
     let page_response = app
-        .get("/admin/driver-monthly-km-reports?year=2026&month=10")
+        .get("/admin/driver-monthly-km-report?year=2026&month=10")
         .acting_as(&admin)
         .await;
-    let page = page_response.assert_ok().assert_inertia();
-    page.component("Admin/DriverMonthlyKmReport")
-        .equals("trips.0.trip_code", trip.trip_code.clone())
-        .equals("trips.0.plate_number", "29C-777.77")
-        .equals("trips.0.total_km", 80.0);
+    let page = page_response.assert_ok().assert_halogen();
+    page.schema_page::<app::admin::pages::driver_monthly_km::DriverMonthlyKmReport>();
+    let rows = page.page().props["table"]["records"]["data"]
+        .as_array()
+        .cloned()
+        .expect("table rows");
+    let row = rows
+        .iter()
+        .find(|row| row["driver_name"] == "Trần Văn B")
+        .expect("driver monthly row");
+    assert_eq!(row["total_km"], 80.0);
 
     app.get(format!("/admin/driver-monthly-km-reports/trips/{}/timeline", trip.id))
         .acting_as(&admin)
@@ -361,6 +367,7 @@ async fn two_cycle_limit_updates_at_once_leave_consistent_over_fee(_app: Applica
 async fn driver_duty_report_includes_summary_widget_metrics(app: Application) -> laravel::Result<()> {
     seeders::roles().await?;
     let admin = super_admin().await?;
+    app.travel_to(at("2026-10-20T10:00:00+07:00"));
     let driver_user = create!(User::factory() { name: "Lái xe tóm tắt" }).await?;
     let driver = create!(Driver::factory() { user: &driver_user }).await?;
     let shift = create!(DriverShift::factory() {
@@ -401,17 +408,19 @@ async fn driver_duty_report_includes_summary_widget_metrics(app: Application) ->
     })
     .await?;
 
-    app.get("/admin/driver-duty-reports?year=2026&month=10")
+    let page = app
+        .get("/admin/driver-duty-report?year=2026&month=10")
         .acting_as(&admin)
         .await
         .assert_ok()
-        .assert_inertia()
-        .component("Admin/DriverDutyReport")
-        .equals("summary.total_shifts", 1)
-        .equals("summary.total_credit_x", 0.5)
-        .equals("summary.total_work_hours", 8.0)
-        .equals("summary.total_wait_hours", 1.5)
-        .equals("summary.total_km_reports", 1);
+        .assert_halogen();
+    page.schema_page::<app::admin::pages::driver_duty::DriverDutyReport>();
+    let summary = serde_json::to_value(page.widget_data::<app::admin::widgets::DriverDutySummaryWidget>().await)?;
+    assert_eq!(stat_value(&summary, "Tổng ca"), json!(1));
+    assert_eq!(stat_value(&summary, "Tổng công X"), json!(0.5));
+    assert_eq!(stat_value(&summary, "Tổng giờ làm"), json!("8.0 giờ"));
+    assert_eq!(stat_value(&summary, "Tổng giờ chờ kho"), json!("1.5 giờ"));
+    assert_eq!(stat_value(&summary, "Tổng báo sai km"), json!(1));
 
     Ok(())
 }
