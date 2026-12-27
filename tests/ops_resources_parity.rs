@@ -3,7 +3,8 @@ use app::actions::{overtime, roles};
 use app::admin::resources::{
     ActivityLogResource, CompleteMaintenanceJobAction, CompleteMaintenanceJobInput, ConfirmOvertime,
     CreateMaintenanceJobWithTrip, DriverShiftResource, EndShiftAction, EndShiftOnBehalf, EndShiftOnBehalfInput,
-    OvertimeRegistrationResource, RejectOvertime, VehicleMaintenanceJobResource, ViewActivityLogDetail,
+    OvertimeRegistrationResource, RejectOvertime, UpdateMaintenancePlanAction, VehicleMaintenanceJobResource,
+    ViewActivityLogDetail,
 };
 use app::models::{
     ActivityLog, Driver, DriverShift, MaintenanceJobType, MaintenancePriority, MaintenanceStatus, OvertimeRegistration,
@@ -19,7 +20,7 @@ use laravel::numeric::Decimal;
 use laravel::testing::prelude::*;
 use laravel::time::Timestamp;
 use laravel::time::civil::date;
-use serde_json::json;
+use serde_json::{Value, json};
 
 fn at(value: &str) -> Timestamp {
     value.parse().expect("valid timestamp")
@@ -36,6 +37,19 @@ async fn admin(role_name: &str) -> laravel::Result<User> {
     let admin = create!(User::factory() { is_active: true }).await?;
     assign_role(&admin, role_name).await?;
     Ok(admin)
+}
+
+fn component_named<'a>(value: &'a Value, name: &str) -> Option<&'a Value> {
+    match value {
+        Value::Object(map) => {
+            if map.get("name").and_then(Value::as_str) == Some(name) && map.contains_key("component") {
+                return Some(value);
+            }
+            map.values().find_map(|child| component_named(child, name))
+        }
+        Value::Array(items) => items.iter().find_map(|child| component_named(child, name)),
+        _ => None,
+    }
 }
 
 async fn driver(name: &str) -> laravel::Result<(Driver, User)> {
@@ -153,6 +167,21 @@ async fn driver_shift_calendar_infolist_filters_and_forbidden_end_shift(app: App
         .assert_infolist_entry_exists(EntryName::computed("shift_type_label"))
         .assert_infolist_entry_exists(EntryName::computed("total_km"))
         .assert_infolist_entry_exists(EntryName::computed("legs"));
+    let show_props = serde_json::to_value(show.page().props.clone())?;
+    let legs_entry = component_named(&show_props, "legs").expect("legs repeatable entry");
+    assert_eq!(legs_entry["component"], json!("RepeatableEntry"));
+    let legs_labels = legs_entry["table"]
+        .as_array()
+        .expect("driver shift legs table")
+        .iter()
+        .filter_map(|column| column["label"].as_str())
+        .collect::<Vec<_>>();
+    for expected in ["Xe", "Mã chuyến", "Bắt đầu", "Kết thúc", "Km đầu", "Km cuối"] {
+        assert!(
+            legs_labels.contains(&expected),
+            "missing shift trip column {expected}: {legs_labels:?}"
+        );
+    }
 
     let filtered = app
         .halogen()
@@ -481,6 +510,19 @@ async fn maintenance_job_form_infolist_complete_modal_and_filters(app: Applicati
         .assert_infolist_entry_exists(VehicleMaintenanceJob::garage)
         .assert_infolist_entry_exists(VehicleMaintenanceJob::km_at_service)
         .assert_infolist_entry_exists(VehicleMaintenanceJob::next_service_date);
+
+    let update_modal = app
+        .halogen()
+        .action_modal::<VehicleMaintenanceJobResource, UpdateMaintenancePlanAction>(job.id)
+        .acting_as(&admin)
+        .await
+        .assert_action_modal();
+    let fill = update_modal.fill.expect("update maintenance plan fill");
+    assert_eq!(fill["planned_date"], json!("2026-12-28"));
+    assert_eq!(fill["priority"], json!("high"));
+    assert_eq!(fill["description"], json!("Thay dầu và kiểm tra phanh"));
+    assert_eq!(fill["notes"], json!("Ghi chú tạo phiếu"));
+    assert_eq!(fill["garage"], json!("Gara Mỹ Đình"));
 
     app.halogen()
         .call_action::<VehicleMaintenanceJobResource, CompleteMaintenanceJobAction>(

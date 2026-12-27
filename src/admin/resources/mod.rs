@@ -45,7 +45,8 @@ pub use orders::{
     CopyOrderTransportInfoAction, CreateBulkOrdersAction, CreateBulkOrdersInput, CreateOrderHhhkAction,
     CreateOrderHhhkInput, CreateOrderHnAction, CreateOrderHnInput, CreateOrderInput, CreateReturnTripAction,
     DeleteDraftOrder, ExportOrdersExcelAction, ExportOrdersInput, ImportOrderPackagesAction, ImportOrderPackagesInput,
-    OrderResource, OrderStatsOverviewWidget, ReplicateOrder, SendOrderAction, UnsendOrderAction,
+    OrderDeliveryStopRow, OrderInput, OrderResource, OrderStatsOverviewWidget, ReplicateOrder, SendOrderAction,
+    UnsendOrderAction,
 };
 pub use overtime_registrations::{ConfirmOvertime, OvertimeRegistrationResource, RejectOvertime};
 pub use route_travel_times::{ImportRouteTravelTimesAction, ImportRouteTravelTimesInput, RouteTravelTimeResource};
@@ -57,12 +58,12 @@ pub use trips::{
     CreateTrackingLink, DownloadTripPhotos, DriverSwapAction, DriverSwapInput, EditTripAction, EditTripCheckpoint,
     EditTripCheckpointInput, EditTripInput, ExportTripsExcelAction, ExportTripsInput, HandoverTrip, HandoverTripInput,
     ReassignDriverAction, ReassignDriverActionInput, ReassignTransportAction, ReassignTransportActionInput,
-    RejectKmReportActionInput, RejectTripKmReport, ResolveKmReportActionInput, ResolveTripKmReport, TripResource,
-    TripStatsOverviewWidget, ViewTripPhotos, ViewTripTimelineAction,
+    RejectKmReportActionInput, RejectTripKmReport, ResolveKmReportActionInput, ResolveTripKmReport,
+    TripCheckpointRowInput, TripResource, TripStatsOverviewWidget, ViewTripPhotos, ViewTripTimelineAction,
 };
 pub use vehicle_maintenance_jobs::{
     CompleteMaintenanceJobAction, CompleteMaintenanceJobInput, CreateMaintenanceJobInput, CreateMaintenanceJobWithTrip,
-    VehicleMaintenanceJobResource,
+    UpdateMaintenancePlanAction, VehicleMaintenanceJobResource,
 };
 pub use vehicles::{CreateVehicleOwner, VehicleInput, VehicleResource};
 pub use waiting_fee_rates::{WaitingFeeRateInput, WaitingFeeRateResource};

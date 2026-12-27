@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use halogen::action::{
     ActionDefinition, ActionResult, Actions, EditAction, InputField, ResourceAction, ResourceUrlAction,
 };
-use halogen::entries::{Infolist, RepeatableEntry, TextEntry};
+use halogen::entries::{Infolist, RepeatableEntry, TableColumn, TextEntry};
 use halogen::form::{DateTimePicker, Form, Section, Select, TextInput};
 use halogen::table::{SelectFilter, Table, TextColumn};
 use halogen::{Color, Icon, Notification, Status};
@@ -15,7 +15,7 @@ use laravel::model::Relation;
 
 use crate::actions::shifts::{self, OpenShift};
 use crate::admin::AdminNavGroup;
-use crate::models::{Driver, DriverShift, DriverShiftPolicy, ShiftType, ShiftVehicle, TripLeg, User};
+use crate::models::{Driver, DriverShift, DriverShiftPolicy, ShiftType, ShiftVehicle, Trip, TripLeg, User};
 
 fn parse_shift_type(raw: &str) -> Option<ShiftType> {
     match raw {
@@ -225,7 +225,7 @@ impl halogen::Action<DriverShiftResource> for EndShiftAction {
 impl halogen::ResourceHooks for DriverShiftResource {
     fn query(query: Builder<DriverShift>, _user: Option<&User>, _configuration: &()) -> Builder<DriverShift> {
         query.with((
-            DriverShift::legs.with(TripLeg::trip),
+            DriverShift::legs.with(TripLeg::trip.with(Trip::vehicle)),
             DriverShift::driver.with(Driver::user),
             DriverShift::vehicles.with(ShiftVehicle::vehicle),
         ))
@@ -430,9 +430,29 @@ impl halogen::ResourceHooks for DriverShiftResource {
                 )
             })
             .label("KPI ca"),
-            RepeatableEntry::relationship(DriverShift::legs)
-                .label("Dòng thời gian các chuyến trong ca")
+            Section::new("Các chuyến đi trong ca").schema((RepeatableEntry::relationship(DriverShift::legs)
+                .label("Danh sách chuyến đi")
+                .table([
+                    TableColumn::new("Xe"),
+                    TableColumn::new("Mã chuyến"),
+                    TableColumn::new("Bắt đầu"),
+                    TableColumn::new("Kết thúc"),
+                    TableColumn::new("Km đầu"),
+                    TableColumn::new("Km cuối"),
+                    TableColumn::new("Km có tải"),
+                    TableColumn::new("Km rỗng"),
+                ])
                 .schema((
+                    TextEntry::computed("vehicle_plate", |leg: &TripLeg| {
+                        leg.trip
+                            .try_loaded()
+                            .and_then(|trip| trip.vehicle.try_loaded())
+                            .map_or_else(
+                                || format!("Xe #{}", leg.trip_id),
+                                |vehicle| vehicle.plate_number.clone(),
+                            )
+                    })
+                    .label("Xe"),
                     TextEntry::computed("trip_code", |leg: &TripLeg| {
                         leg.trip
                             .try_loaded()
@@ -445,7 +465,7 @@ impl halogen::ResourceHooks for DriverShiftResource {
                     TextEntry::new(TripLeg::end_km).label("Km cuối"),
                     TextEntry::new(TripLeg::loaded_km).label("Km có tải"),
                     TextEntry::new(TripLeg::empty_km).label("Km rỗng"),
-                )),
+                )),)),
         ))
     }
 

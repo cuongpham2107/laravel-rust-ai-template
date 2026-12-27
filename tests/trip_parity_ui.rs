@@ -12,17 +12,18 @@ use app::admin::resources::{
     DownloadTripPhotos, DriverSwapAction, DriverSwapInput, EditTripAction, EditTripInput, ExportTripsExcelAction,
     ExportTripsInput, HandoverTrip, ReassignDriverAction, ReassignDriverActionInput, ReassignTransportAction,
     ReassignTransportActionInput, RejectKmReportActionInput, RejectTripKmReport, ResolveKmReportActionInput,
-    ResolveTripKmReport, TripResource, TripStatsOverviewWidget, ViewTripPhotos,
+    ResolveTripKmReport, TripCheckpointRowInput, TripResource, TripStatsOverviewWidget, ViewTripPhotos,
 };
 use app::models::{
     Area, CargoType, CheckpointType, Customer, Driver, KmReportStatus, Location, MaintenanceJobType, MaintenanceStatus,
-    Order, OrderType, Permission, Role, Trip, TripCheckpoint, TripKind, TripKmReport, TripLeg, TripPhoto, TripStatus,
-    User, Vehicle, VehicleMaintenanceJob, VehicleOwnership, VehiclePosition,
+    Order, OrderType, Permission, Role, RouteStop, StopKind, Trip, TripCheckpoint, TripKind, TripKmReport, TripLeg,
+    TripPhoto, TripStatus, User, Vehicle, VehicleMaintenanceJob, VehicleOwnership, VehiclePosition,
 };
 use app::seeders;
 use app::testing::{on_own_database, overlap};
 use halogen::Status;
 use halogen::testing::prelude::*;
+use laravel::db::Json;
 use laravel::model::create;
 use laravel::numeric::Decimal;
 use laravel::storage;
@@ -36,6 +37,26 @@ fn at(text: &str) -> Timestamp {
 
 fn dec(text: &str) -> Decimal {
     text.parse().expect("valid decimal")
+}
+
+fn fill_number(value: &Value) -> f64 {
+    value
+        .as_f64()
+        .or_else(|| value.as_str().and_then(|text| text.parse().ok()))
+        .unwrap_or_else(|| panic!("expected a number, got {value}"))
+}
+
+fn component_named<'a>(value: &'a Value, name: &str) -> Option<&'a Value> {
+    match value {
+        Value::Object(map) => {
+            if map.get("name").and_then(Value::as_str) == Some(name) && map.contains_key("component") {
+                return Some(value);
+            }
+            map.values().find_map(|child| component_named(child, name))
+        }
+        Value::Array(items) => items.iter().find_map(|child| component_named(child, name)),
+        _ => None,
+    }
 }
 
 async fn admin() -> laravel::Result<User> {
@@ -392,11 +413,31 @@ async fn editing_trip_and_historical_checkpoint_updates_both(app: Application) -
                 driver_id: None,
                 external_driver_name: Some("Lái xe ngoài".to_owned()),
                 planned_at: Some(at("2026-12-26T09:30:00+07:00")),
+                start_km: None,
+                end_km: None,
+                started_at: None,
+                ended_at: None,
                 note: Some("Đã sửa ghi chú".to_owned()),
-                checkpoint_id: Some(first.id),
-                km_reading: Some(dec("1005")),
-                adjusted_at: Some(at("2026-12-26T08:05:00+07:00")),
-                delete_checkpoint_id: None,
+                checkpoints: Json(vec![
+                    TripCheckpointRowInput {
+                        id: Some(first.id),
+                        checkpoint_type: "started".to_owned(),
+                        order_id: Some(order.id),
+                        driver_id: None,
+                        km_reading: Some(dec("1005")),
+                        occurred_at: Some(at("2026-12-26T08:05:00+07:00")),
+                        stop_id: None,
+                    },
+                    TripCheckpointRowInput {
+                        id: Some(second.id),
+                        checkpoint_type: "driver_swap".to_owned(),
+                        order_id: Some(order.id),
+                        driver_id: None,
+                        km_reading: Some(dec("1010")),
+                        occurred_at: Some(at("2026-12-26T08:10:00+07:00")),
+                        stop_id: None,
+                    },
+                ]),
             },
         )
         .acting_as(&admin)
@@ -420,11 +461,20 @@ async fn editing_trip_and_historical_checkpoint_updates_both(app: Application) -
                 driver_id: None,
                 external_driver_name: None,
                 planned_at: None,
+                start_km: None,
+                end_km: None,
+                started_at: None,
+                ended_at: None,
                 note: None,
-                checkpoint_id: None,
-                km_reading: None,
-                adjusted_at: None,
-                delete_checkpoint_id: Some(second.id),
+                checkpoints: Json(vec![TripCheckpointRowInput {
+                    id: Some(first.id),
+                    checkpoint_type: "started".to_owned(),
+                    order_id: Some(order.id),
+                    driver_id: None,
+                    km_reading: Some(dec("1005")),
+                    occurred_at: Some(at("2026-12-26T08:05:00+07:00")),
+                    stop_id: None,
+                }]),
             },
         )
         .acting_as(&admin)
@@ -434,6 +484,261 @@ async fn editing_trip_and_historical_checkpoint_updates_both(app: Application) -
     assert!(TripCheckpoint::find(second.id).await?.is_none());
 
     Ok(())
+}
+
+#[test]
+fn edit_trip_modal_prefills_trip_fields_and_current_checkpoints() {
+    run_large_test(
+        "edit_trip_modal_prefills_trip_fields_and_current_checkpoints",
+        async |app| {
+            let admin = admin().await?;
+            let area = Area::factory().create().await?;
+            let customer = Customer::factory().create().await?;
+            let pickup = location("Kho NCTS", "NCTS").await?;
+            let delivery = location("Kho A", "KHA").await?;
+            let order = create_order(&admin, &area, &customer, &pickup, &delivery).await?;
+            let vehicle = active_vehicle("99H-01464").await?;
+            let driver = active_driver("Linh Văn Phương").await?;
+            let trip = create!(Trip::factory() {
+                order: &order,
+                vehicle: &vehicle,
+                driver: &driver,
+                status: TripStatus::Pending,
+                started_at: Some(at("2026-12-26T08:00:00+07:00")),
+                completed_at: Some(at("2026-12-26T09:30:00+07:00")),
+                note: Some("Ghi chú chuyến hiện tại".to_owned()),
+                created_by: Some(admin.id),
+            })
+            .await?;
+            let rows: [(&str, &str, &str, Option<u64>); 5] = [
+                ("started", "179759", "2026-12-26T08:00:00+07:00", None),
+                ("driver_swap", "179770", "2026-12-26T08:10:00+07:00", None),
+                ("driver_swap", "179780", "2026-12-26T08:20:00+07:00", None),
+                ("driver_swap", "179790", "2026-12-26T08:40:00+07:00", None),
+                ("end", "179800", "2026-12-26T09:30:00+07:00", None),
+            ];
+            for (kind, km, occurred_at, stop_id) in rows {
+                let checkpoint_type = match kind {
+                    "started" => CheckpointType::Started,
+                    "end" => CheckpointType::End,
+                    _ => CheckpointType::DriverSwap,
+                };
+                create!(TripCheckpoint::factory() {
+                    trip: &trip,
+                    checkpoint_type: checkpoint_type,
+                    occurred_at: at(occurred_at),
+                    km_reading: Some(dec(km)),
+                    stop_id: stop_id,
+                })
+                .await?;
+            }
+
+            let modal = app
+                .halogen()
+                .action_modal::<TripResource, EditTripAction>(trip.id)
+                .acting_as(&admin)
+                .await
+                .assert_action_modal();
+            let fill = modal.fill.expect("edit trip modal prefilled");
+            assert_eq!(fill_number(&fill["vehicle_id"]), vehicle.id as f64);
+            assert_eq!(fill_number(&fill["driver_id"]), driver.id as f64);
+            assert_eq!(fill_number(&fill["start_km"]), 179759.0);
+            assert_eq!(fill_number(&fill["end_km"]), 179800.0);
+            assert!(
+                fill["started_at"]
+                    .as_str()
+                    .is_some_and(|value| value.starts_with("2026-12-26T01:00:00")),
+                "started_at missing: {}",
+                fill["started_at"]
+            );
+            assert!(
+                fill["ended_at"]
+                    .as_str()
+                    .is_some_and(|value| value.starts_with("2026-12-26T02:30:00")),
+                "ended_at missing: {}",
+                fill["ended_at"]
+            );
+            assert_eq!(fill["note"], json!("Ghi chú chuyến hiện tại"));
+            let checkpoints = fill["checkpoints"].as_array().expect("checkpoints fill");
+            assert_eq!(checkpoints.len(), 5);
+            assert_eq!(checkpoints[0]["checkpoint_type"], json!("started"));
+            assert_eq!(checkpoints[4]["checkpoint_type"], json!("end"));
+            assert_eq!(fill_number(&checkpoints[0]["km_reading"]), 179759.0);
+            assert_eq!(fill_number(&checkpoints[4]["km_reading"]), 179800.0);
+
+            let index = app
+                .halogen()
+                .index::<TripResource>()
+                .acting_as(&admin)
+                .await
+                .assert_halogen();
+            let props = serde_json::to_value(index.page().props.clone())?;
+            let record_actions = &props["resource"]["table"]["recordActions"];
+            let repeater =
+                component_named(record_actions, "checkpoints").expect("checkpoints repeater in action schema");
+            assert_eq!(repeater["component"], json!("Repeater"));
+            assert_eq!(repeater["compact"], json!(true));
+            assert_eq!(repeater["addActionLabel"], json!("Thêm mốc hành trình"));
+            let labels = repeater["table"]
+                .as_array()
+                .expect("repeater table")
+                .iter()
+                .filter_map(|column| column["label"].as_str())
+                .collect::<Vec<_>>();
+            for expected in ["Loại", "Đơn hàng", "Tài xế", "Km", "Giờ", "Điểm"] {
+                assert!(
+                    labels.contains(&expected),
+                    "missing table column {expected}: {labels:?}"
+                );
+            }
+
+            let pending = app
+                .halogen()
+                .action_modal::<TripResource, ReassignTransportAction>(trip.id)
+                .acting_as(&admin)
+                .await
+                .assert_action_modal()
+                .fill
+                .expect("reassign transport fill");
+            assert_eq!(fill_number(&pending["vehicle_id"]), vehicle.id as f64);
+            assert_eq!(fill_number(&pending["driver_id"]), driver.id as f64);
+
+            Ok(())
+        },
+    );
+}
+
+#[test]
+fn edit_trip_action_saves_added_checkpoints_and_recomputes_trip() {
+    run_large_test(
+        "edit_trip_action_saves_added_checkpoints_and_recomputes_trip",
+        async |app| {
+            let admin = admin().await?;
+            let area = Area::factory().create().await?;
+            let customer = Customer::factory().create().await?;
+            let pickup = location("Kho NCTS", "NCTS").await?;
+            let delivery = location("Kho A", "KHA").await?;
+            let order = create_order(&admin, &area, &customer, &pickup, &delivery).await?;
+            let vehicle = active_vehicle("29H-30099").await?;
+            let driver = active_driver("Lái xe thêm mốc").await?;
+            let trip = create!(Trip::factory() {
+                order: &order,
+                vehicle: &vehicle,
+                driver: &driver,
+                status: TripStatus::Delivering,
+                started_at: Some(at("2026-12-26T08:00:00+07:00")),
+                created_by: Some(admin.id),
+            })
+            .await?;
+            create!(TripLeg::factory() {
+                trip: &trip,
+                driver: &driver,
+                sequence: 1_i16,
+                start_km: Some(dec("1000")),
+                started_at: Some(at("2026-12-26T08:00:00+07:00")),
+            })
+            .await?;
+            let stops = RouteStop::query()
+                .filter(RouteStop::order_id.eq(order.id))
+                .get()
+                .await?;
+            let pickup_stop = stops
+                .iter()
+                .find(|stop| stop.kind == StopKind::Pickup)
+                .expect("pickup stop");
+            let delivery_stop = stops
+                .iter()
+                .find(|stop| stop.kind == StopKind::Delivery)
+                .expect("delivery stop");
+            let started = create!(TripCheckpoint::factory() {
+                trip: &trip,
+                checkpoint_type: CheckpointType::Started,
+                occurred_at: at("2026-12-26T08:00:00+07:00"),
+                km_reading: Some(dec("1000")),
+            })
+            .await?;
+
+            let row = |checkpoint_type: &str,
+                       km: &str,
+                       occurred_at: &str,
+                       stop_id: Option<u64>,
+                       id: Option<u64>|
+             -> TripCheckpointRowInput {
+                TripCheckpointRowInput {
+                    id,
+                    checkpoint_type: checkpoint_type.to_owned(),
+                    order_id: Some(order.id),
+                    driver_id: Some(driver.id),
+                    km_reading: Some(dec(km)),
+                    occurred_at: Some(at(occurred_at)),
+                    stop_id,
+                }
+            };
+            app.halogen()
+                .call_action::<TripResource, EditTripAction>(
+                    trip.id,
+                    EditTripInput {
+                        vehicle_id: Some(vehicle.id),
+                        driver_id: Some(driver.id),
+                        external_driver_name: None,
+                        planned_at: None,
+                        start_km: None,
+                        end_km: None,
+                        started_at: None,
+                        ended_at: None,
+                        note: Some("Thêm mốc qua bảng".to_owned()),
+                        checkpoints: Json(vec![
+                            row("started", "1000", "2026-12-26T08:00:00+07:00", None, Some(started.id)),
+                            row(
+                                "arrived_pickup",
+                                "1010",
+                                "2026-12-26T08:10:00+07:00",
+                                Some(pickup_stop.id),
+                                None,
+                            ),
+                            row(
+                                "left_pickup",
+                                "1015",
+                                "2026-12-26T08:20:00+07:00",
+                                Some(pickup_stop.id),
+                                None,
+                            ),
+                            row(
+                                "arrived_delivery",
+                                "1025",
+                                "2026-12-26T08:30:00+07:00",
+                                Some(delivery_stop.id),
+                                None,
+                            ),
+                            row(
+                                "completed",
+                                "1030",
+                                "2026-12-26T08:40:00+07:00",
+                                Some(delivery_stop.id),
+                                None,
+                            ),
+                        ]),
+                    },
+                )
+                .acting_as(&admin)
+                .follow_redirects()
+                .await
+                .assert_halogen()
+                .assert_notified(Status::Success, "Đã cập nhật chuyến đi.");
+
+            let saved = Trip::query().with(Trip::checkpoints).find_or_fail(trip.id).await?;
+            assert_eq!(saved.status, TripStatus::Delivered);
+            assert_eq!(saved.checkpoints.len(), 5);
+            let leg = TripLeg::query()
+                .filter(TripLeg::trip_id.eq(trip.id))
+                .first_or_fail()
+                .await?;
+            assert_eq!(leg.start_km, Some(dec("1000")));
+            assert_eq!(leg.end_km, Some(dec("1030")));
+
+            Ok(())
+        },
+    );
 }
 
 #[laravel::test]
@@ -661,6 +966,7 @@ fn resolving_and_rejecting_km_reports_update_report_status() {
                         previous_checkpoint_id: None,
                         previous_new_km: None,
                         admin_note: Some("Sửa theo đồng hồ".to_owned()),
+                        checkpoints: Json(Vec::new()),
                     },
                 )
                 .acting_as(&admin)
@@ -1284,11 +1590,12 @@ async fn viewer_role_gets_403_on_trip_operations(app: Application) -> laravel::R
                 driver_id: None,
                 external_driver_name: None,
                 planned_at: None,
+                start_km: None,
+                end_km: None,
+                started_at: None,
+                ended_at: None,
                 note: Some("Không được sửa".to_owned()),
-                checkpoint_id: None,
-                km_reading: None,
-                adjusted_at: None,
-                delete_checkpoint_id: None,
+                checkpoints: Json(Vec::new()),
             },
         )
         .acting_as(&viewer)

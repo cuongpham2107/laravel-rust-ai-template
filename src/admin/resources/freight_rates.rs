@@ -1,6 +1,8 @@
 use halogen::action::{ActionDefinition, Actions, ResourceAction, ResourceUrlAction};
 use halogen::entries::{Infolist, RepeatableEntry, TextEntry};
-use halogen::form::{DatePicker, FileUpload, Form, FormData, Repeater, Section, Select, TextInput, Textarea};
+use halogen::form::{
+    DatePicker, FileUpload, Form, FormData, Repeater, Section, Select, TableColumn, TextInput, Textarea,
+};
 use halogen::table::{SelectFilter, Table, TextColumn};
 use halogen::{Action, ActionResult, Color, HasOptions, Icon, Input, Notification, Status};
 use laravel::auth::Access;
@@ -141,27 +143,34 @@ impl halogen::ResourceHooks for FreightRateResource {
                     .required(),
                 Repeater::new(FreightRateInput::tiers)
                     .label("Danh sách bậc giá")
-                    .add_action_label("Thêm bậc giá")
+                    .add_action_label("Thêm bậc tải")
                     .default_items(1)
+                    .without_reordering()
+                    .compact()
+                    .table([
+                        TableColumn::new("Tải trọng xe (tấn)"),
+                        TableColumn::new("Đơn giá (đ/chuyến)"),
+                        TableColumn::new("Loại xe"),
+                        TableColumn::new("Từ tấn"),
+                        TableColumn::new("Đến tấn"),
+                        TableColumn::new("Nhãn"),
+                    ])
                     .column_span_full()
                     .schema(|item: Form<FreightRateTierRow>| {
-                        item.columns(2).components((
-                            Select::new(FreightRateTierRow::vehicle_types)
-                                .label("Loại xe")
-                                .enum_options()
-                                .multiple()
-                                .column_span_full(),
+                        item.columns(6).components((
                             TextInput::new(FreightRateTierRow::tonnage).label("Số tấn").numeric(),
-                            TextInput::new(FreightRateTierRow::from_ton).label("Từ tấn").numeric(),
-                            TextInput::new(FreightRateTierRow::to_ton).label("Đến tấn").numeric(),
                             TextInput::new(FreightRateTierRow::price)
                                 .label("Đơn giá (VNĐ)")
                                 .numeric()
                                 .min_value(0.0)
                                 .required(),
-                            TextInput::new(FreightRateTierRow::label)
-                                .label("Nhãn bậc giá")
-                                .max_length(255),
+                            Select::new(FreightRateTierRow::vehicle_types)
+                                .label("Loại xe")
+                                .enum_options()
+                                .multiple(),
+                            TextInput::new(FreightRateTierRow::from_ton).label("Từ tấn").numeric(),
+                            TextInput::new(FreightRateTierRow::to_ton).label("Đến tấn").numeric(),
+                            TextInput::new(FreightRateTierRow::label).label("Nhãn").max_length(255),
                         ))
                     }),
                 DatePicker::new(FreightRate::effective_from).label("Hiệu lực từ ngày"),

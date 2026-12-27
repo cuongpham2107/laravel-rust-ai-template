@@ -347,6 +347,7 @@ async fn trip_resource_resolves_pending_km_report(app: Application) -> laravel::
                     previous_checkpoint_id: None,
                     previous_new_km: None,
                     admin_note: Some("Sửa theo đồng hồ".to_owned()),
+                    checkpoints: laravel::db::Json(Vec::new()),
                 },
             )
             .acting_as(&admin)
@@ -681,6 +682,7 @@ async fn viewer_only_role_is_forbidden_on_operations_actions(app: Application) -
                     previous_checkpoint_id: None,
                     previous_new_km: None,
                     admin_note: None,
+                    checkpoints: laravel::db::Json(Vec::new()),
                 },
             )
             .acting_as(&viewer)

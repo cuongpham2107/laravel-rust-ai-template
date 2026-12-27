@@ -1,16 +1,23 @@
+use std::collections::{HashMap, HashSet};
+
 use laravel::auth::{Ability, Access, Authenticated};
-use laravel::db::{self, Builder};
+use laravel::db::{self, Builder, Json};
 use laravel::http::{Download, Query};
+use laravel::model::{create, update};
 use laravel::numeric::Decimal;
 use laravel::prelude::*;
 use laravel::time::civil::Date;
 use laravel::time::{Timestamp, ToSpan};
+use laravel::validation::InvalidInput;
 use serde::{Deserialize, Serialize};
 
 use halogen::action::{
     ActionDefinition, ActionResult, Actions, BulkCollectionAction, EditAction, InputField, ResourceAction,
 };
-use halogen::form::{DatePicker, DateTimePicker, FileUpload, Form, Select, Tab, Tabs, TextInput, Textarea, Toggle};
+use halogen::form::{
+    DatePicker, DateTimePicker, FileUpload, Form, FormData, Hidden, Repeater, Select, Tab, TableColumn, Tabs,
+    TextInput, Textarea, Toggle,
+};
 use halogen::table::{
     DateFilter, QueryFilter, SelectFilter, SortDirection, Tab as TableTab, Table, TableQuery, TextColumn,
 };
@@ -819,6 +826,15 @@ impl halogen::Action<OrderResource> for AssignTransportAction {
             .modal_description("Gán phương tiện và lái xe cho đơn hàng")
             .modal_submit_action_label("Gán và Gửi")
             .visible_with(|order| order.status() == OrderStatus::Draft)
+            .fill_with(|order, _: &User| {
+                let trip = order.trip.try_loaded().and_then(Option::as_ref);
+                AssignTransportInput {
+                    vehicle_id: trip.map_or(0, |trip| trip.vehicle_id),
+                    driver_id: trip.and_then(|trip| trip.driver_id),
+                    chargeable_weight: order.chargeable_weight.clone(),
+                    pickup_location_id: None,
+                }
+            })
             .schema((
                 Select::new(AssignTransportInput::VEHICLE_ID)
                     .label("Phương tiện")
@@ -1497,11 +1513,177 @@ impl Widget for OrderStatsOverviewWidget {
     }
 }
 
+#[derive(Clone, Debug, Default, halogen::Input, Serialize, Deserialize)]
+pub struct OrderDeliveryStopRow {
+    #[serde(default)]
+    pub id: Option<u64>,
+    #[serde(default)]
+    pub location_id: Option<u64>,
+    #[serde(default)]
+    pub address: Option<String>,
+}
+
+impl OrderDeliveryStopRow {
+    pub const ID: InputField<Self, Option<u64>> = InputField::new("id");
+    pub const LOCATION_ID: InputField<Self, Option<u64>> = InputField::new("location_id");
+    pub const ADDRESS: InputField<Self, Option<String>> = InputField::new("address");
+}
+
+#[derive(Clone, Debug, Default, halogen::Input, Serialize, Deserialize)]
+pub struct OrderInput {
+    #[serde(default)]
+    pub delivery_stops: Json<Vec<OrderDeliveryStopRow>>,
+    #[serde(default)]
+    pub vehicle_id: Option<u64>,
+    #[serde(default)]
+    pub driver_id: Option<u64>,
+    #[serde(default)]
+    pub extra_pickup_location_id: Option<u64>,
+    #[serde(default)]
+    pub bill_of_lading_no: Option<String>,
+}
+
+impl OrderInput {
+    pub const DELIVERY_STOPS: InputField<Self, Json<Vec<OrderDeliveryStopRow>>> = InputField::new("delivery_stops");
+    pub const VEHICLE_ID: InputField<Self, Option<u64>> = InputField::new("vehicle_id");
+    pub const DRIVER_ID: InputField<Self, Option<u64>> = InputField::new("driver_id");
+    pub const EXTRA_PICKUP_LOCATION_ID: InputField<Self, Option<u64>> = InputField::new("extra_pickup_location_id");
+    pub const BILL_OF_LADING_NO: InputField<Self, Option<String>> = InputField::new("bill_of_lading_no");
+}
+
+fn order_delivery_stops_repeater() -> Repeater<Order, OrderDeliveryStopRow> {
+    Repeater::new(OrderInput::DELIVERY_STOPS)
+        .label("Điểm giao hàng")
+        .add_action_label("Thêm điểm giao hàng")
+        .without_reordering()
+        .compact()
+        .column_span_full()
+        .table([
+            TableColumn::new("Mã").hidden_header_label(),
+            TableColumn::new("Điểm giao hàng"),
+            TableColumn::new("Địa chỉ"),
+        ])
+        .schema(|item: Form<OrderDeliveryStopRow>| {
+            item.columns(3).components((
+                Hidden::new(OrderDeliveryStopRow::ID),
+                Select::new(OrderDeliveryStopRow::LOCATION_ID)
+                    .label("Điểm giao hàng")
+                    .search_results_with(search_locations)
+                    .option_label_with(label_location),
+                TextInput::new(OrderDeliveryStopRow::ADDRESS)
+                    .label("Địa chỉ")
+                    .max_length(255),
+            ))
+        })
+}
+
+async fn sync_order_delivery_stops(order_id: u64, rows: &[OrderDeliveryStopRow]) -> laravel::Result<()> {
+    let existing = RouteStop::query()
+        .filter(RouteStop::order_id.eq(order_id) & RouteStop::kind.eq(StopKind::Delivery))
+        .order_by(RouteStop::sequence.asc())
+        .order_by(RouteStop::id.asc())
+        .get()
+        .await?;
+    let existing_by_id: HashMap<u64, RouteStop> = existing.iter().map(|stop| (stop.id, stop.clone())).collect();
+    let mut kept_ids = HashSet::new();
+    for row in rows.iter() {
+        if let Some(id) = row.id {
+            if !existing_by_id.contains_key(&id) {
+                return Err(InvalidInput::new()
+                    .with("delivery_stops", "Điểm giao hàng không thuộc đơn này.")
+                    .into());
+            }
+            kept_ids.insert(id);
+        }
+    }
+    for (index, stop) in existing.iter().enumerate() {
+        if !kept_ids.contains(&stop.id) {
+            stop.clone().delete().await?;
+        } else {
+            let mut stop = stop.clone();
+            let temp_sequence = i16::try_from(index + 1).map_err(|_| laravel::Error::msg("too many route stops"))?;
+            update!(stop {
+                sequence: -temp_sequence,
+            })
+            .await?;
+        }
+    }
+    for (index, row) in rows.iter().enumerate() {
+        let sequence = i16::try_from(index + 1).map_err(|_| laravel::Error::msg("too many route stops"))?;
+        let address = row
+            .address
+            .as_deref()
+            .map(str::trim)
+            .filter(|address| !address.is_empty())
+            .map(str::to_owned);
+        if row.location_id.is_none() && address.is_none() {
+            return Err(InvalidInput::new()
+                .with("delivery_stops", "Mỗi điểm giao hàng phải có địa điểm hoặc địa chỉ.")
+                .into());
+        }
+        if let Some(id) = row.id {
+            let mut stop = existing_by_id
+                .get(&id)
+                .cloned()
+                .ok_or_else(|| InvalidInput::new().with("delivery_stops", "Điểm giao hàng không thuộc đơn này."))?;
+            update!(stop {
+                location_id: row.location_id,
+                address: address.clone(),
+                sequence,
+            })
+            .await?;
+        } else {
+            create!(RouteStop {
+                order_id: Some(order_id),
+                kind: StopKind::Delivery,
+                sequence,
+                location_id: row.location_id,
+                address: address.clone(),
+                is_driver_added: false,
+            })
+            .await?;
+        }
+    }
+    Ok(())
+}
+
+async fn sync_order_pickup_stop(order_id: u64, pickup_location_id: Option<u64>) -> laravel::Result<()> {
+    let Some(location_id) = pickup_location_id else {
+        return Ok(());
+    };
+    let existing = RouteStop::query()
+        .filter(RouteStop::order_id.eq(order_id) & RouteStop::kind.eq(StopKind::Pickup))
+        .order_by(RouteStop::sequence.asc())
+        .order_by(RouteStop::id.asc())
+        .first()
+        .await?;
+    if let Some(mut stop) = existing {
+        if stop.location_id != Some(location_id) {
+            update!(stop {
+                location_id: Some(location_id),
+            })
+            .await?;
+        }
+    } else {
+        create!(RouteStop {
+            order_id: Some(order_id),
+            kind: StopKind::Pickup,
+            sequence: 1_i16,
+            location_id: Some(location_id),
+            address: None,
+            is_driver_added: false,
+        })
+        .await?;
+    }
+    Ok(())
+}
+
 #[halogen::resource(
     model = Order,
     policy = OrderPolicy,
     simple,
     without_create_page,
+    input = OrderInput,
     model_label = "Đơn hàng",
     plural_model_label = "Đơn hàng",
     navigation_group = AdminNavGroup::Operations,
@@ -1518,6 +1700,148 @@ impl halogen::ResourceHooks for OrderResource {
             Order::customer,
             Order::creator,
         ))
+    }
+
+    async fn mutate_before_fill(data: &mut FormData<Order>, order: &Order, _user: &User) -> laravel::Result<()> {
+        let stops = RouteStop::query()
+            .filter(RouteStop::order_id.eq(order.id))
+            .order_by(RouteStop::sequence.asc())
+            .order_by(RouteStop::id.asc())
+            .get()
+            .await?;
+        let pickup_location_id = stops
+            .iter()
+            .find(|stop| stop.kind == StopKind::Pickup)
+            .and_then(|stop| stop.location_id);
+        let delivery_stops = stops
+            .iter()
+            .filter(|stop| stop.kind == StopKind::Delivery)
+            .map(|stop| OrderDeliveryStopRow {
+                id: Some(stop.id),
+                location_id: stop.location_id,
+                address: stop.address.clone(),
+            })
+            .collect::<Vec<_>>();
+        let trip = Trip::query().filter(Trip::order_id.eq(order.id)).first().await?;
+        data.insert(OrderInput::DELIVERY_STOPS, delivery_stops);
+        data.insert(OrderInput::VEHICLE_ID, trip.as_ref().map(|trip| trip.vehicle_id));
+        data.insert(OrderInput::DRIVER_ID, trip.as_ref().and_then(|trip| trip.driver_id));
+        data.insert(OrderInput::EXTRA_PICKUP_LOCATION_ID, pickup_location_id);
+        data.insert(OrderInput::BILL_OF_LADING_NO, order.bill_number.clone());
+        Ok(())
+    }
+
+    async fn mutate_before_save(
+        data: &mut FormData<Order>,
+        _record: &Order,
+        input: &OrderInput,
+        _user: &User,
+    ) -> laravel::Result<()> {
+        data.insert(OrderInput::DELIVERY_STOPS, input.delivery_stops.clone());
+        data.insert(OrderInput::VEHICLE_ID, input.vehicle_id);
+        data.insert(OrderInput::DRIVER_ID, input.driver_id);
+        data.insert(OrderInput::EXTRA_PICKUP_LOCATION_ID, input.extra_pickup_location_id);
+        data.insert(OrderInput::BILL_OF_LADING_NO, input.bill_of_lading_no.clone());
+        Ok(())
+    }
+
+    async fn save_record(record: Order, data: FormData<Order>, user: &User) -> laravel::Result<Order> {
+        let delivery_stops = data
+            .get(OrderInput::DELIVERY_STOPS)
+            .map(|json| json.0)
+            .unwrap_or_default();
+        let vehicle_id = data.get(OrderInput::VEHICLE_ID).flatten();
+        let driver_id = data.get(OrderInput::DRIVER_ID).flatten();
+        let pickup_location_id = data.get(OrderInput::EXTRA_PICKUP_LOCATION_ID).flatten();
+        let bill_of_lading_no = data
+            .get(OrderInput::BILL_OF_LADING_NO)
+            .flatten()
+            .or_else(|| data.get(Order::bill_number).flatten());
+        let order_id = record.id;
+        db::transaction(async |_| {
+            let mut record = Order::query().lock_for_update().find_or_fail(order_id).await?;
+            if record.cancelled_at.is_some() {
+                return Err(orders::DispatchError::OrderCancelled.into());
+            }
+            let existing_trip = Trip::query()
+                .lock_for_update()
+                .filter(Trip::order_id.eq(record.id))
+                .first()
+                .await?;
+            if existing_trip.as_ref().is_some_and(|trip| {
+                matches!(
+                    trip.status,
+                    crate::models::TripStatus::Completed | crate::models::TripStatus::Cancelled
+                )
+            }) {
+                return Err(orders::DispatchError::TripClosed.into());
+            }
+
+            update!(record {
+                order_type: data.get(Order::order_type).unwrap_or(record.order_type),
+                area_id: data.get(Order::area_id).unwrap_or(record.area_id),
+                customer_id: data.get(Order::customer_id).unwrap_or(record.customer_id),
+                planned_loading_at: data.get(Order::planned_loading_at).unwrap_or(record.planned_loading_at),
+                cargo_name: data.get(Order::cargo_name).unwrap_or_else(|| record.cargo_name.clone()),
+                cargo_type: data.get(Order::cargo_type).unwrap_or(record.cargo_type),
+                total_packages: data.get(Order::total_packages).unwrap_or(record.total_packages),
+                total_weight: data
+                    .get(Order::total_weight)
+                    .unwrap_or_else(|| record.total_weight.clone()),
+                chargeable_weight: data
+                    .get(Order::chargeable_weight)
+                    .unwrap_or_else(|| record.chargeable_weight.clone()),
+                is_return_load: data.get(Order::is_return_load).unwrap_or(record.is_return_load),
+                rate_type: data.get(Order::rate_type).unwrap_or_else(|| record.rate_type.clone()),
+                bill_number: bill_of_lading_no.or_else(|| record.bill_number.clone()),
+                pallet_count: data.get(Order::pallet_count).unwrap_or(record.pallet_count),
+                notes: data.get(Order::notes).unwrap_or_else(|| record.notes.clone()),
+            })
+            .await?;
+
+            sync_order_delivery_stops(record.id, &delivery_stops).await?;
+            sync_order_pickup_stop(record.id, pickup_location_id).await?;
+
+            if let Some(vehicle_id) = vehicle_id {
+                if let Some(trip) = existing_trip.as_ref() {
+                    if trip.vehicle_id != vehicle_id || trip.driver_id != driver_id {
+                        orders::reassign(
+                            record.id,
+                            Assignment {
+                                vehicle_id,
+                                driver_id,
+                                chargeable_weight: None,
+                                pickup: None,
+                            },
+                        )
+                        .await?;
+                    }
+                } else {
+                    orders::assign(
+                        record.id,
+                        Assignment {
+                            vehicle_id,
+                            driver_id,
+                            chargeable_weight: record.chargeable_weight.clone(),
+                            pickup: None,
+                        },
+                        user,
+                    )
+                    .await?;
+                }
+            }
+
+            Order::query()
+                .with((
+                    Order::trip.with((Trip::vehicle, Trip::driver.with(Driver::user))),
+                    Order::stops.with(RouteStop::location),
+                    Order::customer,
+                    Order::creator,
+                ))
+                .find_or_fail(record.id)
+                .await
+        })
+        .await
     }
 
     fn form(form: Form<Order>) -> Form<Order> {
@@ -1548,22 +1872,36 @@ impl halogen::ResourceHooks for OrderResource {
                         .required(),
                     TextInput::new(Order::total_packages).label("Số kiện").integer(),
                     TextInput::new(Order::total_weight).label("Trọng lượng (tấn)").numeric(),
-                    TextInput::new(Order::chargeable_weight)
-                        .label("Tải trọng tính cước")
-                        .numeric(),
                     TextInput::new(Order::pallet_count).label("Số pallet").integer(),
                     TextInput::new(Order::rate_type).label("Loại giá").max_length(255),
                     Toggle::new(Order::is_return_load)
                         .label("Chuyến quay đầu")
                         .default(false),
+                    order_delivery_stops_repeater(),
                     Textarea::new(Order::notes).label("Ghi chú").column_span_full(),
                 )),
             )
             .tab(
-                Tab::new("Phân xe")
-                    .icon(Icon::Truck)
-                    .columns(2)
-                    .schema((TextInput::new(Order::bill_number).label("Số vận đơn").max_length(255),)),
+                Tab::new("Phân xe").icon(Icon::Truck).columns(2).schema((
+                    Select::new(OrderInput::VEHICLE_ID)
+                        .label("Phương tiện")
+                        .search_results_with(search_vehicles)
+                        .option_label_with(label_vehicle),
+                    Select::new(OrderInput::DRIVER_ID)
+                        .label("Lái xe")
+                        .search_results_with(search_drivers)
+                        .option_label_with(label_driver),
+                    TextInput::new(Order::chargeable_weight)
+                        .label("Tải trọng tính cước")
+                        .numeric(),
+                    Select::new(OrderInput::EXTRA_PICKUP_LOCATION_ID)
+                        .label("Điểm nhận hàng bổ sung")
+                        .search_results_with(search_locations)
+                        .option_label_with(label_location),
+                    TextInput::new(OrderInput::BILL_OF_LADING_NO)
+                        .label("Số vận đơn / Bill of Lading")
+                        .max_length(255),
+                )),
             ),))
     }
 

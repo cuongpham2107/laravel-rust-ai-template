@@ -1,9 +1,9 @@
 use app::actions::pricing_admin::{FreightRateTierRow, SaveFreightRate, save_freight_rate};
 use app::actions::roles;
 use app::admin::resources::{
-    FeeRateInput, FeeRatePlaceRow, FeeRateResource, FeeTypeResource, FreightRateResource, ImportFreightRatesAction,
-    ImportFreightRatesInput, ImportRouteTravelTimesAction, ImportRouteTravelTimesInput, RouteTravelTimeResource,
-    WaitingFeeRateInput, WaitingFeeRateResource, WaitingFeeTierRow,
+    FeeRateInput, FeeRatePlaceRow, FeeRateResource, FeeTypeResource, FreightRateInput, FreightRateResource,
+    ImportFreightRatesAction, ImportFreightRatesInput, ImportRouteTravelTimesAction, ImportRouteTravelTimesInput,
+    RouteTravelTimeResource, WaitingFeeRateInput, WaitingFeeRateResource, WaitingFeeTierRow,
 };
 use app::jobs::charges::{RecalculateCustomerCharges, RecalculateScope, RecalculateWaitingAfterBenchmarkChange};
 use app::models::{
@@ -331,6 +331,215 @@ async fn waiting_fee_rate_saves_tiers_and_queues_waiting_recalc(app: Application
         .acting_as(&accountant)
         .await
         .assert_invalid(&["zone_id"]);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn freight_and_waiting_fee_forms_use_table_repeaters_and_update_tiers(app: Application) -> laravel::Result<()> {
+    seeders::roles().await?;
+    let queue = queue::fake();
+    let accountant = create!(User::factory() { is_active: true }).await?;
+    assign_role(&accountant, "Nhân viên thanh toán").await?;
+    let customer = create!(Customer::factory() { code: "ASG", name: "Công ty ASG" }).await?;
+    let origin = create!(Zone::factory() { code: "NB", name: "NỘI BÀI" }).await?;
+    let destination = create!(Zone::factory() { code: "NP", name: "Núi Pháo" }).await?;
+
+    let freight_page = app
+        .halogen()
+        .index::<FreightRateResource>()
+        .acting_as(&accountant)
+        .await
+        .assert_halogen();
+    let freight_form = freight_page.resource::<FreightRateResource>();
+    let freight_tiers = freight_form.form_field(FreightRateInput::tiers);
+    assert_eq!(freight_tiers["component"], json!("Repeater"));
+    assert_eq!(freight_tiers["compact"], json!(true));
+    assert_eq!(freight_tiers["addActionLabel"], json!("Thêm bậc tải"));
+    let freight_labels = freight_tiers["table"]
+        .as_array()
+        .expect("freight tiers table")
+        .iter()
+        .filter_map(|column| column["label"].as_str())
+        .collect::<Vec<_>>();
+    assert!(freight_labels.contains(&"Tải trọng xe (tấn)"));
+    assert!(freight_labels.contains(&"Đơn giá (đ/chuyến)"));
+
+    app.halogen()
+        .store_raw::<FreightRateResource>(json!({
+            "customer_id": customer.id.to_string(),
+            "origin_zone_id": origin.id.to_string(),
+            "destination_zone_id": destination.id.to_string(),
+            "cargo_type": "GCR",
+            "rate_type": "Chuẩn",
+            "pricing_method": "by_vehicle",
+            "tiers": [
+                { "vehicle_types": [], "tonnage": "5", "price": "1000000" }
+            ]
+        }))
+        .acting_as(&accountant)
+        .follow_redirects()
+        .await
+        .assert_halogen();
+    let freight = FreightRate::query()
+        .with(FreightRate::tiers)
+        .filter(FreightRate::customer_id.eq(customer.id))
+        .first_or_fail()
+        .await?;
+
+    app.halogen()
+        .update::<FreightRateResource>(
+            freight.id,
+            FormData::new()
+                .set(FreightRate::customer_id, customer.id)
+                .set(FreightRate::origin_zone_id, origin.id)
+                .set(FreightRate::destination_zone_id, destination.id)
+                .set(FreightRate::cargo_type, CargoType::Gcr)
+                .set(FreightRateInput::rate_type, Some("Chuẩn".to_owned()))
+                .set(FreightRate::pricing_method, PricingMethod::ByVehicle)
+                .set(
+                    FreightRateInput::tiers,
+                    vec![
+                        FreightRateTierRow {
+                            vehicle_types: vec![],
+                            tonnage: Some(Decimal::from(5)),
+                            from_ton: None,
+                            to_ton: None,
+                            price: Decimal::from(1_100_000),
+                            label: Some("5 tấn".to_owned()),
+                        },
+                        FreightRateTierRow {
+                            vehicle_types: vec![VehicleType::Cold],
+                            tonnage: Some(Decimal::from(10)),
+                            from_ton: None,
+                            to_ton: None,
+                            price: Decimal::from(2_200_000),
+                            label: Some("10 tấn".to_owned()),
+                        },
+                    ],
+                ),
+        )
+        .acting_as(&accountant)
+        .follow_redirects()
+        .await
+        .assert_halogen()
+        .assert_notified(Status::Success, "Đã cập nhật bảng giá cước");
+    let updated = FreightRate::query()
+        .with(FreightRate::tiers)
+        .find_or_fail(freight.id)
+        .await?;
+    assert_eq!(updated.tiers.len(), 2);
+    assert!(updated.tiers.iter().any(|tier| tier.price == Decimal::from(1_100_000)));
+    assert!(
+        updated
+            .tiers
+            .iter()
+            .any(|tier| tier.price == Decimal::from(2_200_000) && tier.vehicle_type == Some(VehicleType::Cold))
+    );
+
+    let waiting_page = app
+        .halogen()
+        .index::<WaitingFeeRateResource>()
+        .acting_as(&accountant)
+        .await
+        .assert_halogen();
+    let waiting_form = waiting_page.resource::<WaitingFeeRateResource>();
+    let waiting_tiers = waiting_form.form_field(WaitingFeeRateInput::tiers);
+    assert_eq!(waiting_tiers["component"], json!("Repeater"));
+    assert_eq!(waiting_tiers["compact"], json!(true));
+    assert_eq!(waiting_tiers["addActionLabel"], json!("Thêm bậc phí chờ"));
+    let waiting_labels = waiting_tiers["table"]
+        .as_array()
+        .expect("waiting fee tiers table")
+        .iter()
+        .filter_map(|column| column["label"].as_str())
+        .collect::<Vec<_>>();
+    assert!(waiting_labels.contains(&"Tải trọng"));
+    assert!(waiting_labels.contains(&"Miễn phí (phút)"));
+
+    let zone = create!(Zone::factory() { code: "WZ", name: "Vùng chờ" }).await?;
+    app.halogen()
+        .store::<WaitingFeeRateResource>(
+            FormData::new()
+                .set(WaitingFeeRate::customer_id, Some(customer.id))
+                .set(WaitingFeeRate::zone_id, Some(zone.id))
+                .set(WaitingFeeRate::stop_kind, WaitingStops::Both)
+                .set(WaitingFeeRate::waiting_mode, WaitingMode::Normal)
+                .set(WaitingFeeRate::block_minutes, 60)
+                .set(WaitingFeeRate::grace_minutes, 0)
+                .set(
+                    WaitingFeeRateInput::tiers,
+                    vec![WaitingFeeTierRow {
+                        tonnage: Some(Decimal::from(5)),
+                        from_ton: None,
+                        to_ton: None,
+                        fee: Decimal::from(80_000),
+                        free_minutes: 30,
+                    }],
+                ),
+        )
+        .acting_as(&accountant)
+        .follow_redirects()
+        .await
+        .assert_halogen();
+    let waiting = WaitingFeeRate::query()
+        .filter(WaitingFeeRate::customer_id.eq(customer.id))
+        .first_or_fail()
+        .await?;
+
+    app.halogen()
+        .update::<WaitingFeeRateResource>(
+            waiting.id,
+            FormData::new()
+                .set(WaitingFeeRate::customer_id, Some(customer.id))
+                .set(WaitingFeeRate::zone_id, Some(zone.id))
+                .set(WaitingFeeRate::stop_kind, WaitingStops::Both)
+                .set(WaitingFeeRate::waiting_mode, WaitingMode::Normal)
+                .set(WaitingFeeRate::block_minutes, 60)
+                .set(WaitingFeeRate::grace_minutes, 0)
+                .set(
+                    WaitingFeeRateInput::tiers,
+                    vec![
+                        WaitingFeeTierRow {
+                            tonnage: Some(Decimal::from(5)),
+                            from_ton: None,
+                            to_ton: None,
+                            fee: Decimal::from(90_000),
+                            free_minutes: 30,
+                        },
+                        WaitingFeeTierRow {
+                            tonnage: None,
+                            from_ton: Some(Decimal::from(5)),
+                            to_ton: Some(Decimal::from(10)),
+                            fee: Decimal::from(110_000),
+                            free_minutes: 45,
+                        },
+                    ],
+                ),
+        )
+        .acting_as(&accountant)
+        .follow_redirects()
+        .await
+        .assert_halogen()
+        .assert_notified(Status::Success, "Đã cập nhật bảng phí chờ");
+    let waiting_updated = WaitingFeeRate::query()
+        .with(WaitingFeeRate::tiers)
+        .find_or_fail(waiting.id)
+        .await?;
+    assert_eq!(waiting_updated.tiers.len(), 2);
+    assert!(
+        waiting_updated
+            .tiers
+            .iter()
+            .any(|tier| tier.fee == Decimal::from(90_000))
+    );
+    assert!(
+        waiting_updated
+            .tiers
+            .iter()
+            .any(|tier| tier.fee == Decimal::from(110_000) && tier.free_minutes == 45)
+    );
+    queue.assert_pushed::<RecalculateCustomerCharges>();
 
     Ok(())
 }

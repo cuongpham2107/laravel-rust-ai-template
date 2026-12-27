@@ -1,9 +1,9 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use laravel::auth::{Ability, Access, Authenticated};
-use laravel::db::{self, Builder};
+use laravel::db::{self, Builder, Json};
 use laravel::http::{Download, Query};
-use laravel::model::ModelNotFound;
+use laravel::model::{ModelNotFound, create, update};
 use laravel::numeric::Decimal;
 use laravel::prelude::*;
 use laravel::time::civil::Date;
@@ -12,7 +12,9 @@ use serde::{Deserialize, Serialize};
 
 use halogen::action::{ActionDefinition, ActionResult, Actions, EditAction, FooterAction, InputField, ResourceAction};
 use halogen::entries::{Infolist, TextEntry};
-use halogen::form::{DatePicker, DateTimePicker, Form, Hidden, Select, Tab, Tabs, TextInput, Textarea, Toggle};
+use halogen::form::{
+    DatePicker, DateTimePicker, Form, Hidden, Repeater, Select, Tab, TableColumn, Tabs, TextInput, Textarea, Toggle,
+};
 use halogen::table::{
     DateFilter, QueryFilter, SelectFilter, SortDirection, Tab as TableTab, Table, TableQuery, TextColumn,
 };
@@ -580,6 +582,32 @@ impl halogen::Action<TripResource> for AddTripCheckpoint {
     }
 }
 
+fn checkpoint_type_key(kind: CheckpointType) -> &'static str {
+    match kind {
+        CheckpointType::Started => "started",
+        CheckpointType::ArrivedPickup => "arrived_pickup",
+        CheckpointType::LeftPickup => "left_pickup",
+        CheckpointType::ArrivedDelivery => "arrived_delivery",
+        CheckpointType::Completed => "completed",
+        CheckpointType::DriverSwap => "driver_swap",
+        CheckpointType::End => "end",
+        CheckpointType::Cancelled => "cancelled",
+    }
+}
+
+fn checkpoint_type_options() -> [(&'static str, &'static str); 8] {
+    [
+        ("started", "Bắt đầu"),
+        ("arrived_pickup", "Đến lấy hàng"),
+        ("left_pickup", "Rời lấy hàng"),
+        ("arrived_delivery", "Đến giao hàng"),
+        ("completed", "Hoàn thành"),
+        ("driver_swap", "Đảo lái"),
+        ("end", "Kết thúc"),
+        ("cancelled", "Hủy"),
+    ]
+}
+
 fn parse_checkpoint_type(raw: &str) -> Option<CheckpointType> {
     match raw.trim().to_ascii_lowercase().as_str() {
         "started" | "bắt đầu" | "bat dau" => Some(CheckpointType::Started),
@@ -592,6 +620,135 @@ fn parse_checkpoint_type(raw: &str) -> Option<CheckpointType> {
         "cancelled" | "canceled" | "hủy" | "huy" | "hủy chuyến" => Some(CheckpointType::Cancelled),
         _ => None,
     }
+}
+
+fn route_stop_label(stop: &RouteStop) -> String {
+    let place = stop
+        .location
+        .try_loaded()
+        .and_then(Option::as_ref)
+        .map(|location| match location.code.as_deref() {
+            Some(code) if !code.is_empty() => format!("{code} - {}", location.name),
+            _ => location.name.clone(),
+        })
+        .or_else(|| stop.address.clone())
+        .unwrap_or_else(|| format!("Điểm #{}", stop.id));
+    format!("{place} (#{})", stop.id)
+}
+
+async fn search_route_stops(search: String) -> laravel::Result<Vec<(u64, String)>> {
+    let keyword = search.trim().to_lowercase();
+    let stops = RouteStop::query().with(RouteStop::location).get().await?;
+    Ok(stops
+        .into_iter()
+        .map(|stop| {
+            let label = route_stop_label(&stop);
+            (stop.id, label)
+        })
+        .filter(|(_, label)| keyword.is_empty() || label.to_lowercase().contains(&keyword))
+        .take(50)
+        .collect())
+}
+
+async fn label_route_stop(id: u64) -> laravel::Result<Option<String>> {
+    Ok(RouteStop::query()
+        .with(RouteStop::location)
+        .find(id)
+        .await?
+        .map(|stop| route_stop_label(&stop)))
+}
+
+#[derive(Clone, Debug, halogen::Input, Serialize, Deserialize)]
+pub struct TripCheckpointRowInput {
+    #[serde(default)]
+    pub id: Option<u64>,
+    pub checkpoint_type: String,
+    #[serde(default)]
+    pub order_id: Option<u64>,
+    #[serde(default)]
+    pub driver_id: Option<u64>,
+    #[serde(default)]
+    pub km_reading: Option<Decimal>,
+    #[serde(default)]
+    pub occurred_at: Option<Timestamp>,
+    #[serde(default)]
+    pub stop_id: Option<u64>,
+}
+
+impl TripCheckpointRowInput {
+    pub const ID: InputField<Self, Option<u64>> = InputField::new("id");
+    pub const CHECKPOINT_TYPE: InputField<Self, String> = InputField::new("checkpoint_type");
+    pub const ORDER_ID: InputField<Self, Option<u64>> = InputField::new("order_id");
+    pub const DRIVER_ID: InputField<Self, Option<u64>> = InputField::new("driver_id");
+    pub const KM_READING: InputField<Self, Option<Decimal>> = InputField::new("km_reading");
+    pub const OCCURRED_AT: InputField<Self, Option<Timestamp>> = InputField::new("occurred_at");
+    pub const STOP_ID: InputField<Self, Option<u64>> = InputField::new("stop_id");
+}
+
+fn checkpoint_row(trip: &Trip, checkpoint: &TripCheckpoint) -> TripCheckpointRowInput {
+    TripCheckpointRowInput {
+        id: Some(checkpoint.id),
+        checkpoint_type: checkpoint_type_key(checkpoint.checkpoint_type).to_owned(),
+        order_id: trip.order_id,
+        driver_id: checkpoint.driver_id,
+        km_reading: checkpoint.km_reading.clone(),
+        occurred_at: Some(checkpoint.adjusted_at.unwrap_or(checkpoint.occurred_at)),
+        stop_id: checkpoint.stop_id,
+    }
+}
+
+fn checkpoint_rows(trip: &Trip) -> Json<Vec<TripCheckpointRowInput>> {
+    let mut checkpoints = trip.checkpoints.iter().collect::<Vec<_>>();
+    checkpoints.sort_by_key(|checkpoint| (checkpoint.occurred_at, checkpoint.id));
+    Json(
+        checkpoints
+            .into_iter()
+            .map(|checkpoint| checkpoint_row(trip, checkpoint))
+            .collect(),
+    )
+}
+
+fn checkpoint_repeater<M: 'static>(
+    column: InputField<M, Json<Vec<TripCheckpointRowInput>>>,
+) -> Repeater<M, TripCheckpointRowInput> {
+    Repeater::new(column)
+        .label("Mốc hành trình")
+        .add_action_label("Thêm mốc hành trình")
+        .without_reordering()
+        .compact()
+        .column_span_full()
+        .table([
+            TableColumn::new("Mã").hidden_header_label(),
+            TableColumn::new("Loại"),
+            TableColumn::new("Đơn hàng"),
+            TableColumn::new("Tài xế"),
+            TableColumn::new("Km"),
+            TableColumn::new("Giờ"),
+            TableColumn::new("Điểm"),
+        ])
+        .schema(|item: Form<TripCheckpointRowInput>| {
+            item.columns(7).components((
+                Hidden::new(TripCheckpointRowInput::ID),
+                Select::new(TripCheckpointRowInput::CHECKPOINT_TYPE)
+                    .label("Loại")
+                    .options(checkpoint_type_options())
+                    .required(),
+                Select::new(TripCheckpointRowInput::ORDER_ID)
+                    .label("Đơn hàng")
+                    .search_results_with(search_orders)
+                    .option_label_with(label_order),
+                Select::new(TripCheckpointRowInput::DRIVER_ID)
+                    .label("Tài xế")
+                    .search_results_with(search_drivers)
+                    .option_label_with(label_driver),
+                TextInput::new(TripCheckpointRowInput::KM_READING).label("Km").numeric(),
+                DateTimePicker::new(TripCheckpointRowInput::OCCURRED_AT).label("Giờ"),
+                Select::new(TripCheckpointRowInput::STOP_ID)
+                    .label("Điểm")
+                    .search_results_with(search_route_stops)
+                    .option_label_with(label_route_stop),
+            ))
+        })
 }
 
 fn default_next_checkpoint_key(trip: &Trip) -> String {
@@ -645,14 +802,27 @@ impl halogen::Action<TripResource> for EditTripCheckpoint {
     fn definition(
         definition: ActionDefinition<Trip, EditTripCheckpointInput>,
     ) -> ActionDefinition<Trip, EditTripCheckpointInput> {
-        definition.label("Sửa mốc lịch sử").icon(Icon::Pencil).schema((
-            TextInput::new(EditTripCheckpointInput::CHECKPOINT_ID)
-                .label("Mã mốc")
-                .integer()
-                .required(),
-            TextInput::new(EditTripCheckpointInput::KM_READING).label("Số km"),
-            DateTimePicker::new(EditTripCheckpointInput::ADJUSTED_AT).label("Giờ điều chỉnh"),
-        ))
+        definition
+            .label("Sửa mốc lịch sử")
+            .icon(Icon::Pencil)
+            .fill_with(|trip, _: &User| {
+                let mut checkpoints = trip.checkpoints.iter().collect::<Vec<_>>();
+                checkpoints.sort_by_key(|checkpoint| (checkpoint.occurred_at, checkpoint.id));
+                let checkpoint = checkpoints.last().copied();
+                EditTripCheckpointInput {
+                    checkpoint_id: checkpoint.map_or(0, |checkpoint| checkpoint.id),
+                    km_reading: checkpoint.and_then(|checkpoint| checkpoint.km_reading.clone()),
+                    adjusted_at: checkpoint.and_then(|checkpoint| checkpoint.adjusted_at),
+                }
+            })
+            .schema((
+                TextInput::new(EditTripCheckpointInput::CHECKPOINT_ID)
+                    .label("Mã mốc")
+                    .integer()
+                    .required(),
+                TextInput::new(EditTripCheckpointInput::KM_READING).label("Số km"),
+                DateTimePicker::new(EditTripCheckpointInput::ADJUSTED_AT).label("Giờ điều chỉnh"),
+            ))
     }
 
     async fn authorize(user: &User, trip: &Trip) -> laravel::Result<Access> {
@@ -772,7 +942,7 @@ impl halogen::Action<TripResource> for CancelRunningTrip {
     }
 }
 
-#[derive(halogen::Input, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, halogen::Input, Serialize, Deserialize)]
 pub struct ResolveKmReportActionInput {
     #[serde(default)]
     pub report_id: Option<u64>,
@@ -788,16 +958,19 @@ pub struct ResolveKmReportActionInput {
     pub previous_new_km: Option<Decimal>,
     #[serde(default)]
     pub admin_note: Option<String>,
+    #[serde(default)]
+    pub checkpoints: Json<Vec<TripCheckpointRowInput>>,
 }
 
 impl ResolveKmReportActionInput {
-    const REPORT_ID: InputField<Self, Option<u64>> = InputField::new("report_id");
-    const CHECKPOINT_ID: InputField<Self, Option<u64>> = InputField::new("checkpoint_id");
-    const NEW_KM: InputField<Self, Option<Decimal>> = InputField::new("new_km");
-    const PENDING_START_KM: InputField<Self, Option<Decimal>> = InputField::new("pending_start_km");
-    const PREVIOUS_CHECKPOINT_ID: InputField<Self, Option<u64>> = InputField::new("previous_checkpoint_id");
-    const PREVIOUS_NEW_KM: InputField<Self, Option<Decimal>> = InputField::new("previous_new_km");
-    const ADMIN_NOTE: InputField<Self, Option<String>> = InputField::new("admin_note");
+    pub const REPORT_ID: InputField<Self, Option<u64>> = InputField::new("report_id");
+    pub const CHECKPOINT_ID: InputField<Self, Option<u64>> = InputField::new("checkpoint_id");
+    pub const NEW_KM: InputField<Self, Option<Decimal>> = InputField::new("new_km");
+    pub const PENDING_START_KM: InputField<Self, Option<Decimal>> = InputField::new("pending_start_km");
+    pub const PREVIOUS_CHECKPOINT_ID: InputField<Self, Option<u64>> = InputField::new("previous_checkpoint_id");
+    pub const PREVIOUS_NEW_KM: InputField<Self, Option<Decimal>> = InputField::new("previous_new_km");
+    pub const ADMIN_NOTE: InputField<Self, Option<String>> = InputField::new("admin_note");
+    pub const CHECKPOINTS: InputField<Self, Json<Vec<TripCheckpointRowInput>>> = InputField::new("checkpoints");
 }
 
 #[derive(halogen::Action)]
@@ -818,6 +991,22 @@ impl halogen::Action<TripResource> for ResolveTripKmReport {
                     .iter()
                     .any(|report| report.status == KmReportStatus::Pending)
             })
+            .fill_with(|trip, _: &User| {
+                let pending = trip
+                    .km_reports
+                    .iter()
+                    .find(|report| report.status == KmReportStatus::Pending);
+                ResolveKmReportActionInput {
+                    report_id: pending.map(|report| report.id),
+                    checkpoint_id: pending.and_then(|report| report.checkpoint_id),
+                    new_km: pending.map(|report| report.reported_km.clone()),
+                    pending_start_km: None,
+                    previous_checkpoint_id: None,
+                    previous_new_km: None,
+                    admin_note: None,
+                    checkpoints: checkpoint_rows(trip),
+                }
+            })
             .schema((
                 TextInput::new(ResolveKmReportActionInput::REPORT_ID)
                     .label("Mã báo cáo")
@@ -832,6 +1021,7 @@ impl halogen::Action<TripResource> for ResolveTripKmReport {
                     .integer(),
                 TextInput::new(ResolveKmReportActionInput::PREVIOUS_NEW_KM).label("Km mốc cuối chuyến trước"),
                 Textarea::new(ResolveKmReportActionInput::ADMIN_NOTE).label("Ghi chú xử lý"),
+                checkpoint_repeater(ResolveKmReportActionInput::CHECKPOINTS),
             ))
     }
 
@@ -856,12 +1046,37 @@ impl halogen::Action<TripResource> for ResolveTripKmReport {
             }
         };
 
-        let corrections = match (input.checkpoint_id, input.new_km) {
-            (Some(checkpoint_id), Some(new_km)) => {
-                vec![crate::actions::km_reports::CheckpointCorrection { checkpoint_id, new_km }]
+        let mut corrections = Vec::new();
+        if !input.checkpoints.0.is_empty() {
+            let existing = TripCheckpoint::query()
+                .filter(TripCheckpoint::trip_id.eq(trip.id))
+                .get()
+                .await?;
+            for row in &input.checkpoints.0 {
+                let Some(id) = row.id else {
+                    continue;
+                };
+                let Some(checkpoint) = existing.iter().find(|checkpoint| checkpoint.id == id) else {
+                    continue;
+                };
+                let Some(new_km) = row.km_reading.clone() else {
+                    continue;
+                };
+                if checkpoint.km_reading.as_ref() != Some(&new_km) {
+                    corrections.push(crate::actions::km_reports::CheckpointCorrection {
+                        checkpoint_id: id,
+                        new_km,
+                    });
+                }
             }
-            _ => Vec::new(),
-        };
+        }
+        if let (Some(checkpoint_id), Some(new_km)) = (input.checkpoint_id, input.new_km.clone())
+            && !corrections
+                .iter()
+                .any(|correction| correction.checkpoint_id == checkpoint_id)
+        {
+            corrections.push(crate::actions::km_reports::CheckpointCorrection { checkpoint_id, new_km });
+        }
         let previous_trip_correction = match (input.previous_checkpoint_id, input.previous_new_km) {
             (Some(checkpoint_id), Some(new_km)) => {
                 Some(crate::actions::km_reports::CheckpointCorrection { checkpoint_id, new_km })
@@ -1354,7 +1569,7 @@ impl ResourceAction<TripResource> for CreateBdscTripAction {
     }
 }
 
-#[derive(halogen::Input, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, halogen::Input, Serialize, Deserialize)]
 pub struct EditTripInput {
     #[serde(default)]
     pub vehicle_id: Option<u64>,
@@ -1365,27 +1580,72 @@ pub struct EditTripInput {
     #[serde(default)]
     pub planned_at: Option<Timestamp>,
     #[serde(default)]
+    pub start_km: Option<Decimal>,
+    #[serde(default)]
+    pub end_km: Option<Decimal>,
+    #[serde(default)]
+    pub started_at: Option<Timestamp>,
+    #[serde(default)]
+    pub ended_at: Option<Timestamp>,
+    #[serde(default)]
     pub note: Option<String>,
     #[serde(default)]
-    pub checkpoint_id: Option<u64>,
-    #[serde(default)]
-    pub km_reading: Option<Decimal>,
-    #[serde(default)]
-    pub adjusted_at: Option<Timestamp>,
-    #[serde(default)]
-    pub delete_checkpoint_id: Option<u64>,
+    pub checkpoints: Json<Vec<TripCheckpointRowInput>>,
 }
 
 impl EditTripInput {
-    const VEHICLE_ID: InputField<Self, Option<u64>> = InputField::new("vehicle_id");
-    const DRIVER_ID: InputField<Self, Option<u64>> = InputField::new("driver_id");
-    const EXTERNAL_DRIVER_NAME: InputField<Self, Option<String>> = InputField::new("external_driver_name");
-    const PLANNED_AT: InputField<Self, Option<Timestamp>> = InputField::new("planned_at");
-    const NOTE: InputField<Self, Option<String>> = InputField::new("note");
-    const CHECKPOINT_ID: InputField<Self, Option<u64>> = InputField::new("checkpoint_id");
-    const KM_READING: InputField<Self, Option<Decimal>> = InputField::new("km_reading");
-    const ADJUSTED_AT: InputField<Self, Option<Timestamp>> = InputField::new("adjusted_at");
-    const DELETE_CHECKPOINT_ID: InputField<Self, Option<u64>> = InputField::new("delete_checkpoint_id");
+    pub const VEHICLE_ID: InputField<Self, Option<u64>> = InputField::new("vehicle_id");
+    pub const DRIVER_ID: InputField<Self, Option<u64>> = InputField::new("driver_id");
+    pub const EXTERNAL_DRIVER_NAME: InputField<Self, Option<String>> = InputField::new("external_driver_name");
+    pub const PLANNED_AT: InputField<Self, Option<Timestamp>> = InputField::new("planned_at");
+    pub const START_KM: InputField<Self, Option<Decimal>> = InputField::new("start_km");
+    pub const END_KM: InputField<Self, Option<Decimal>> = InputField::new("end_km");
+    pub const STARTED_AT: InputField<Self, Option<Timestamp>> = InputField::new("started_at");
+    pub const ENDED_AT: InputField<Self, Option<Timestamp>> = InputField::new("ended_at");
+    pub const NOTE: InputField<Self, Option<String>> = InputField::new("note");
+    pub const CHECKPOINTS: InputField<Self, Json<Vec<TripCheckpointRowInput>>> = InputField::new("checkpoints");
+}
+
+fn edit_trip_fill(trip: &Trip) -> EditTripInput {
+    let mut legs = trip.legs.iter().collect::<Vec<_>>();
+    legs.sort_by_key(|leg| (leg.sequence, leg.id));
+    let first_leg = legs.first().copied();
+    let last_leg = legs.last().copied();
+    let mut checkpoints = trip.checkpoints.iter().collect::<Vec<_>>();
+    checkpoints.sort_by_key(|checkpoint| (checkpoint.occurred_at, checkpoint.id));
+    let started_km = checkpoints
+        .iter()
+        .find(|checkpoint| checkpoint.checkpoint_type == CheckpointType::Started)
+        .and_then(|checkpoint| checkpoint.km_reading.clone());
+    let last_checkpoint = checkpoints.last().copied();
+    let start_km = first_leg
+        .and_then(|leg| leg.start_km.clone())
+        .or(started_km)
+        .or_else(|| checkpoints.first().and_then(|checkpoint| checkpoint.km_reading.clone()));
+    let end_km = last_leg
+        .and_then(|leg| leg.end_km.clone())
+        .or_else(|| last_checkpoint.and_then(|checkpoint| checkpoint.km_reading.clone()));
+    let started_at = trip
+        .started_at
+        .or_else(|| first_leg.and_then(|leg| leg.started_at))
+        .or_else(|| checkpoints.first().map(|checkpoint| checkpoint.occurred_at));
+    let ended_at = last_leg
+        .and_then(|leg| leg.ended_at)
+        .or(trip.completed_at)
+        .or_else(|| last_checkpoint.map(|checkpoint| checkpoint.adjusted_at.unwrap_or(checkpoint.occurred_at)));
+
+    EditTripInput {
+        vehicle_id: Some(trip.vehicle_id),
+        driver_id: trip.driver_id,
+        external_driver_name: trip.external_driver_name.clone(),
+        planned_at: trip.planned_at,
+        start_km,
+        end_km,
+        started_at,
+        ended_at,
+        note: trip.note.clone(),
+        checkpoints: checkpoint_rows(trip),
+    }
 }
 
 #[derive(halogen::Action)]
@@ -1402,6 +1662,7 @@ impl halogen::Action<TripResource> for EditTripAction {
             .modal_width(Width::FiveExtraLarge)
             .modal_heading("Sửa chuyến")
             .modal_submit_action_label("Lưu thay đổi")
+            .fill_with(|trip, _: &User| edit_trip_fill(trip))
             .schema((Tabs::new()
                 .tab(
                     Tab::new("Thông tin chuyến").icon(Icon::FileText).columns(4).schema((
@@ -1417,20 +1678,17 @@ impl halogen::Action<TripResource> for EditTripAction {
                             .label("Lái xe thuê ngoài")
                             .max_length(255),
                         DateTimePicker::new(EditTripInput::PLANNED_AT).label("Giờ dự kiến"),
+                        TextInput::new(EditTripInput::START_KM).label("Km bắt đầu").numeric(),
+                        TextInput::new(EditTripInput::END_KM).label("Km kết thúc").numeric(),
+                        DateTimePicker::new(EditTripInput::STARTED_AT).label("Bắt đầu"),
+                        DateTimePicker::new(EditTripInput::ENDED_AT).label("Kết thúc"),
                         Textarea::new(EditTripInput::NOTE).label("Ghi chú").column_span_full(),
                     )),
                 )
                 .tab(
-                    Tab::new("Sửa mốc lịch sử").columns(2).schema((
-                        TextInput::new(EditTripInput::CHECKPOINT_ID)
-                            .label("Mã mốc cần sửa")
-                            .integer(),
-                        TextInput::new(EditTripInput::KM_READING).label("Km mốc"),
-                        DateTimePicker::new(EditTripInput::ADJUSTED_AT).label("Giờ điều chỉnh"),
-                        TextInput::new(EditTripInput::DELETE_CHECKPOINT_ID)
-                            .label("Mã mốc cần xóa")
-                            .integer(),
-                    )),
+                    Tab::new("Mốc hành trình")
+                        .columns(1)
+                        .schema((checkpoint_repeater(EditTripInput::CHECKPOINTS),)),
                 ),))
     }
 
@@ -1438,8 +1696,9 @@ impl halogen::Action<TripResource> for EditTripAction {
         Ability::check(TripPolicy::update, Some(user), trip).await
     }
 
-    async fn handle(trip: &mut Trip, user: &User, input: EditTripInput) -> laravel::Result<ActionResult> {
+    async fn handle(trip: &mut Trip, _user: &User, input: EditTripInput) -> laravel::Result<ActionResult> {
         let trip_id = trip.id;
+        let checkpoints = input.checkpoints.0.clone();
         Box::pin(db::transaction(async |_| {
             let mut trip = Trip::query().lock_for_update().find_or_fail(trip_id).await?;
             let mut save = trip.update();
@@ -1468,6 +1727,14 @@ impl halogen::Action<TripResource> for EditTripAction {
                 save = save.planned_at(planned_at);
                 changed = true;
             }
+            if let Some(started_at) = input.started_at {
+                save = save.started_at(Some(started_at));
+                changed = true;
+            }
+            if let Some(ended_at) = input.ended_at {
+                save = save.completed_at(Some(ended_at));
+                changed = true;
+            }
             if let Some(note) = input.note.clone() {
                 save = save.note(note);
                 changed = true;
@@ -1479,24 +1746,181 @@ impl halogen::Action<TripResource> for EditTripAction {
         }))
         .await?;
 
-        let mut edits = Vec::new();
-        if let Some(checkpoint_id) = input.checkpoint_id {
-            edits.push(CheckpointEdit {
-                checkpoint_id,
-                adjusted_at: input.adjusted_at,
-                km_reading: input.km_reading,
-            });
-        }
-        let mut deletes = Vec::new();
-        if let Some(checkpoint_id) = input.delete_checkpoint_id {
-            deletes.push(checkpoint_id);
-        }
-        if !edits.is_empty() || !deletes.is_empty() {
-            apply_checkpoint_edits(trip_id, CheckpointEdits { edits, deletes }, user).await?;
-        }
+        sync_trip_checkpoints(trip_id, checkpoints).await?;
 
         Ok(ActionResult::success("Đã cập nhật chuyến đi."))
     }
+}
+
+async fn validate_checkpoint_stop_for_trip(
+    trip: &Trip,
+    checkpoint_type: CheckpointType,
+    stop_id: Option<u64>,
+) -> laravel::Result<()> {
+    let needs_stop = matches!(
+        checkpoint_type,
+        CheckpointType::ArrivedPickup
+            | CheckpointType::LeftPickup
+            | CheckpointType::ArrivedDelivery
+            | CheckpointType::Completed
+    );
+    match (needs_stop, stop_id) {
+        (true, None) => {
+            return Err(CheckpointEditError::InvalidChain {
+                message: "Loại mốc này cần chọn điểm dừng.".to_owned(),
+            }
+            .into());
+        }
+        (false, Some(_)) => {
+            return Err(CheckpointEditError::InvalidChain {
+                message: "Loại mốc này không được gắn điểm dừng.".to_owned(),
+            }
+            .into());
+        }
+        _ => {}
+    }
+    if let Some(stop_id) = stop_id {
+        let Some(order_id) = trip.order_id else {
+            return Err(CheckpointEditError::InvalidChain {
+                message: "Chuyến này không có đơn để gắn điểm dừng.".to_owned(),
+            }
+            .into());
+        };
+        let Some(stop) = RouteStop::find(stop_id).await? else {
+            return Err(CheckpointEditError::InvalidChain {
+                message: "Điểm dừng không tồn tại.".to_owned(),
+            }
+            .into());
+        };
+        let expected = if matches!(
+            checkpoint_type,
+            CheckpointType::ArrivedPickup | CheckpointType::LeftPickup
+        ) {
+            StopKind::Pickup
+        } else {
+            StopKind::Delivery
+        };
+        if stop.order_id != Some(order_id) || stop.kind != expected {
+            return Err(CheckpointEditError::InvalidChain {
+                message: "Điểm dừng không thuộc đơn của chuyến hoặc sai loại.".to_owned(),
+            }
+            .into());
+        }
+    }
+    Ok(())
+}
+
+async fn sync_trip_checkpoints(trip_id: u64, rows: Vec<TripCheckpointRowInput>) -> laravel::Result<()> {
+    db::transaction_with_attempts(3, async |_| {
+        let trip = Trip::query().lock_for_update().find_or_fail(trip_id).await?;
+        let existing = TripCheckpoint::query()
+            .filter(TripCheckpoint::trip_id.eq(trip_id))
+            .order_by(TripCheckpoint::occurred_at.asc())
+            .order_by(TripCheckpoint::id.asc())
+            .lock_for_update()
+            .get()
+            .await?;
+        let existing_by_id: HashMap<u64, TripCheckpoint> = existing
+            .iter()
+            .map(|checkpoint| (checkpoint.id, checkpoint.clone()))
+            .collect();
+        let mut kept_ids: HashSet<u64> = HashSet::new();
+
+        for row in &rows {
+            let checkpoint_type =
+                parse_checkpoint_type(&row.checkpoint_type).ok_or_else(|| CheckpointEditError::InvalidChain {
+                    message: "Loại mốc không hợp lệ.".to_owned(),
+                })?;
+            if !is_checkpoint_allowed(trip.kind, checkpoint_type) {
+                return Err(CheckpointEditError::InvalidChain {
+                    message: "Loại mốc này không hợp lệ cho chuyến rỗng hoặc bảo dưỡng.".to_owned(),
+                }
+                .into());
+            }
+            if let Some(km) = &row.km_reading
+                && *km < Decimal::from(0)
+            {
+                return Err(CheckpointEditError::NegativeKm.into());
+            }
+            validate_checkpoint_stop_for_trip(&trip, checkpoint_type, row.stop_id).await?;
+
+            if let Some(id) = row.id {
+                let Some(mut original) = existing_by_id.get(&id).cloned() else {
+                    return Err(CheckpointEditError::CheckpointNotInTrip.into());
+                };
+                if !kept_ids.insert(id) {
+                    return Err(CheckpointEditError::InvalidChain {
+                        message: format!("Mốc #{id} bị trùng trong danh sách."),
+                    }
+                    .into());
+                }
+                let occurred_at = original.occurred_at;
+                let adjusted_at = match row.occurred_at {
+                    Some(time) if time != original.adjusted_at.unwrap_or(original.occurred_at) => {
+                        if time == original.occurred_at { None } else { Some(time) }
+                    }
+                    _ => original.adjusted_at,
+                };
+                update!(original {
+                    checkpoint_type,
+                    stop_id: row.stop_id,
+                    driver_id: row.driver_id,
+                    km_reading: row.km_reading.clone(),
+                    occurred_at,
+                    adjusted_at,
+                })
+                .await?;
+            } else {
+                let occurred_at = row.occurred_at.unwrap_or_else(|| laravel::now().timestamp());
+                create!(TripCheckpoint {
+                    trip_id: trip.id,
+                    stop_id: row.stop_id,
+                    checkpoint_type,
+                    occurred_at,
+                    km_reading: row.km_reading.clone(),
+                    driver_id: row.driver_id,
+                    vehicle_id: Some(trip.vehicle_id),
+                })
+                .await?;
+            }
+        }
+
+        for checkpoint in &existing {
+            if !kept_ids.contains(&checkpoint.id) {
+                checkpoint.clone().delete().await?;
+            }
+        }
+
+        let checkpoints = TripCheckpoint::query()
+            .filter(TripCheckpoint::trip_id.eq(trip_id))
+            .order_by(TripCheckpoint::occurred_at.asc())
+            .order_by(TripCheckpoint::id.asc())
+            .get()
+            .await?;
+        validate_checkpoint_time_order(&checkpoints)?;
+        crate::actions::checkpoint_edits::validate_checkpoint_sequence(
+            trip.kind,
+            &checkpoints,
+            laravel::now().timestamp(),
+        )?;
+        Box::pin(checkpoints::recompute_trip(&trip)).await?;
+        Ok(())
+    })
+    .await
+}
+
+fn validate_checkpoint_time_order(checkpoints: &[TripCheckpoint]) -> laravel::Result<()> {
+    let mut previous: Option<Timestamp> = None;
+    for checkpoint in checkpoints {
+        let at = checkpoint.adjusted_at.unwrap_or(checkpoint.occurred_at);
+        if let Some(previous) = previous
+            && at < previous
+        {
+            return Err(CheckpointEditError::TimeWentBackwards.into());
+        }
+        previous = Some(at);
+    }
+    Ok(())
 }
 
 #[derive(halogen::Input, Serialize, Deserialize)]
@@ -1613,6 +2037,25 @@ impl halogen::Action<TripResource> for ReassignDriverAction {
             .modal_heading("Gán lại tài xế")
             .modal_description("Chọn tài xế mới, km bàn giao và tùy chọn tạo chuyến không hàng quay đầu")
             .visible_with(|trip| trip.status == TripStatus::Handover)
+            .fill_with(|trip, _: &User| {
+                let mut checkpoints = trip.checkpoints.iter().collect::<Vec<_>>();
+                checkpoints.sort_by_key(|checkpoint| (checkpoint.occurred_at, checkpoint.id));
+                let mut legs = trip.legs.iter().collect::<Vec<_>>();
+                legs.sort_by_key(|leg| (leg.sequence, leg.id));
+                let handover_km = checkpoints
+                    .last()
+                    .and_then(|checkpoint| checkpoint.km_reading.clone())
+                    .or_else(|| legs.last().and_then(|leg| leg.end_km.clone()));
+                ReassignDriverActionInput {
+                    new_driver_id: trip.driver_id.unwrap_or_default(),
+                    handover_km,
+                    reason: trip.note.clone().unwrap_or_default(),
+                    create_return_trip: false,
+                    return_vehicle_id: Some(trip.vehicle_id),
+                    start_location_id: None,
+                    end_location_id: None,
+                }
+            })
             .schema((
                 Select::new(ReassignDriverActionInput::NEW_DRIVER_ID)
                     .label("Tài xế mới")
@@ -1700,6 +2143,10 @@ impl halogen::Action<TripResource> for ReassignTransportAction {
             .modal_heading("Gán lại xe & lái")
             .modal_description("Đổi phương tiện và lái xe cho chuyến chưa kết thúc")
             .visible_with(|trip| trip.status == TripStatus::Pending)
+            .fill_with(|trip, _: &User| ReassignTransportActionInput {
+                vehicle_id: trip.vehicle_id,
+                driver_id: trip.driver_id,
+            })
             .schema((
                 Select::new(ReassignTransportActionInput::VEHICLE_ID)
                     .label("Phương tiện")
