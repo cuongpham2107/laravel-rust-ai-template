@@ -550,7 +550,8 @@ impl halogen::Action<TripResource> for AddTripCheckpoint {
                     .required(),
                 DateTimePicker::new(AddTripCheckpointInput::OCCURRED_AT)
                     .label("Thời gian")
-                    .native(),
+                    .native()
+                    .without_seconds(),
                 TextInput::new(AddTripCheckpointInput::STOP_ID)
                     .label("Mã điểm dừng")
                     .integer(),
@@ -720,7 +721,6 @@ fn checkpoint_repeater<M: 'static>(
         .compact()
         .column_span_full()
         .table([
-            TableColumn::new("Mã").hidden_header_label(),
             TableColumn::new("Loại"),
             TableColumn::new("Đơn hàng"),
             TableColumn::new("Tài xế"),
@@ -730,7 +730,6 @@ fn checkpoint_repeater<M: 'static>(
         ])
         .schema(|item: Form<TripCheckpointRowInput>| {
             item.columns(7).components((
-                Hidden::new(TripCheckpointRowInput::ID),
                 Select::new(TripCheckpointRowInput::CHECKPOINT_TYPE)
                     .label("Loại")
                     .options(checkpoint_type_options())
@@ -746,7 +745,8 @@ fn checkpoint_repeater<M: 'static>(
                 TextInput::new(TripCheckpointRowInput::KM_READING).label("Km").numeric(),
                 DateTimePicker::new(TripCheckpointRowInput::OCCURRED_AT)
                     .label("Giờ")
-                    .native(),
+                    .native()
+                    .without_seconds(),
                 Select::new(TripCheckpointRowInput::STOP_ID)
                     .label("Điểm")
                     .search_results_with(search_route_stops)
@@ -827,7 +827,8 @@ impl halogen::Action<TripResource> for EditTripCheckpoint {
                 TextInput::new(EditTripCheckpointInput::KM_READING).label("Số km"),
                 DateTimePicker::new(EditTripCheckpointInput::ADJUSTED_AT)
                     .label("Giờ điều chỉnh")
-                    .native(),
+                    .native()
+                    .without_seconds(),
             ))
     }
 
@@ -1476,7 +1477,8 @@ impl ResourceAction<TripResource> for CreateBdscTripAction {
                             .option_label_with(label_location),
                         DateTimePicker::new(CreateBdscTripInput::PLANNED_AT)
                             .label("Thời gian dự kiến")
-                            .native(),
+                            .native()
+                            .without_seconds(),
                         Textarea::new(CreateBdscTripInput::NOTE)
                             .label("Ghi chú")
                             .column_span_full(),
@@ -1687,11 +1689,18 @@ impl halogen::Action<TripResource> for EditTripAction {
                             .max_length(255),
                         DateTimePicker::new(EditTripInput::PLANNED_AT)
                             .label("Giờ dự kiến")
-                            .native(),
+                            .native()
+                            .without_seconds(),
                         TextInput::new(EditTripInput::START_KM).label("Km bắt đầu").numeric(),
                         TextInput::new(EditTripInput::END_KM).label("Km kết thúc").numeric(),
-                        DateTimePicker::new(EditTripInput::STARTED_AT).label("Bắt đầu").native(),
-                        DateTimePicker::new(EditTripInput::ENDED_AT).label("Kết thúc").native(),
+                        DateTimePicker::new(EditTripInput::STARTED_AT)
+                            .label("Bắt đầu")
+                            .native()
+                            .without_seconds(),
+                        DateTimePicker::new(EditTripInput::ENDED_AT)
+                            .label("Kết thúc")
+                            .native()
+                            .without_seconds(),
                         Textarea::new(EditTripInput::NOTE).label("Ghi chú").column_span_full(),
                     )),
                 )
@@ -2545,7 +2554,10 @@ impl halogen::ResourceHooks for TripResource {
                         .label("Đơn hàng")
                         .search_results_with(search_orders)
                         .option_label_with(label_order),
-                    DateTimePicker::new(Trip::planned_at).label("Giờ dự kiến").native(),
+                    DateTimePicker::new(Trip::planned_at)
+                        .label("Giờ dự kiến")
+                        .native()
+                        .without_seconds(),
                     Textarea::new(Trip::note).label("Ghi chú"),
                     TextInput::new(Trip::maintenance_job_id)
                         .label("Mã phiếu bảo dưỡng")

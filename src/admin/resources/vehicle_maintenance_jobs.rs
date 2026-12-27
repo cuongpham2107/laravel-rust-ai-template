@@ -292,7 +292,8 @@ impl halogen::Action<VehicleMaintenanceJobResource> for UpdateMaintenancePlanAct
                 DatePicker::new(UpdateMaintenancePlanInput::PLANNED_DATE).label("Ngày dự kiến"),
                 DateTimePicker::new(UpdateMaintenancePlanInput::PLANNED_AT)
                     .label("Giờ dự kiến")
-                    .native(),
+                    .native()
+                    .without_seconds(),
                 TextInput::new(UpdateMaintenancePlanInput::GARAGE).label("Gara"),
                 Select::new(UpdateMaintenancePlanInput::PRIORITY)
                     .label("Ưu tiên")
@@ -528,7 +529,8 @@ impl halogen::ResourceHooks for VehicleMaintenanceJobResource {
                 DatePicker::new(VehicleMaintenanceJob::next_service_date).label("Bảo dưỡng tiếp theo"),
                 DateTimePicker::new(VehicleMaintenanceJob::completed_at)
                     .label("Hoàn thành lúc")
-                    .native(),
+                    .native()
+                    .without_seconds(),
             )),
             Section::new("Chi phí & ghi chú").columns(2).schema((
                 TextInput::new(VehicleMaintenanceJob::estimated_cost)
